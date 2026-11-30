@@ -315,6 +315,15 @@ body.tv-mode .aj-legend { font-size: 14px; }
 #aj-tabs .adm-cat b:empty { display: none; }
 .aj-tasks-sum { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .aj-template { font-family: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark); margin-bottom: 4px; }
+.ewt-section.aj-remind { border-left: 4px solid var(--orange); }
+.aj-remind-body { columns: 2 260px; column-gap: 26px; }
+.aj-remind-body > div { break-inside: avoid; padding-top: 10px; }
+.aj-remind-body .aj-glabel { margin-top: 0; }
+.aj-remind-head { display: flex; align-items: flex-start; gap: 10px; }
+.aj-remind-lead { flex: 1; min-width: 0; font-weight: 650; font-size: 15px; line-height: 1.35; }
+.aj-remind-lead small { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--gray); font-weight: 650; margin-bottom: 3px; }
+.aj-remind .aj-notes-ul { margin: 4px 0 0; }
+.aj-remind .aj-notes-ul li { font-size: 14px; line-height: 1.45; margin: 5px 0; overflow-wrap: anywhere; }
 .aj-task { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--hairline); }
 .aj-task input[type="checkbox"] { width: 22px; height: 22px; margin: 1px 0 0; flex-shrink: 0; accent-color: var(--orange); }
 .aj-task-body { min-width: 0; flex: 1; }
@@ -2501,6 +2510,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
     </div>
     </div>
     <div id="aj-pane-tasks" style="display:none">
+      <div class="ewt-section aj-remind" id="aj-remind"></div>
       <div class="ewt-section">
         <div id="aj-tasks-head"></div>
         <div id="aj-tasks-list"></div>
@@ -2508,11 +2518,8 @@ body.tv-mode .aj-legend { font-size: 14px; }
       <div class="ewt-section aj-form" id="aj-tform" style="display:none">
         <h3 id="aj-tform-title">Add an action item</h3>
         <input type="text" id="aj-tform-text" placeholder="What needs to happen" autocomplete="off">
-        <div class="seg" id="aj-tform-phase">
-          <button type="button" data-aj-phase="1st move">1st move</button>
-          <button type="button" data-aj-phase="2nd move">2nd move</button>
-          <button type="button" data-aj-phase="3rd move">3rd move</button>
-          <button type="button" data-aj-phase="General" class="on">General</button>
+        <div class="aj-dates" style="grid-template-columns:1fr">
+          <label>Section<select id="aj-tform-phase" aria-label="Section"></select></label>
         </div>
         <div class="aj-dates">
           <label>Assigned to<select id="aj-tform-assignee"><option value="">— unassigned —</option></select></label>
@@ -10588,12 +10595,74 @@ let ajTformPhase = 'General';
 const AJ_BOARDS = {};       // code -> board doc
 const AJ_BOARD_AT = {};     // code -> ms fetched
 // Must match api/shared/boardTemplates.js — the server inserts, the client previews.
-const BOARD_PHASES = ['1st move', '2nd move', '3rd move', 'General'];
 const BOARD_TEMPLATES = {
   '1st move': ['Plans sent to the model guys', 'Job book created', 'Walk the site with the superintendent', 'Bench the building', 'Finished floor on the pad confirmed with the PM', 'Lime scheduled (note the date)', 'Erosion control in place'],
   '2nd move': ['Walk with the concrete guy before demob', 'Landscape plans received', 'Walk with the landscaper before mobilizing', 'Plan changes checked', 'Rock / base scheduled'],
   '3rd move': ['Backfill curbs', 'Grade sidewalks', 'Free-spread topsoil', 'Final walk with the superintendent', 'Machines called off / equipment released'],
 };
+// Job start-up checklist: the server puts it on a job's action items by itself the
+// first time the job is made active (and an admin can add it from the dropdown).
+// One template, three sections; each section is a phase on the board.
+const BOARD_START_KEY = 'Job start-up';
+const BOARD_START = {
+  'Set up the job': [
+    'Proctors pulled once clear of Dig Alert (results take 5–7 days)',
+    'Site calibrated — surveyors gave at least 4 elevated corners covering the perimeter of the work area',
+    'Calibration results shared with the super / foreman',
+    'Topo method decided — fly the drone (site clear of vegetation), walk it or drive it',
+    'Engineer’s topo checked — yards in the contract at bid compared to existing conditions',
+    'Topo uploaded to Works Manager and the PM team alerted',
+    'Water decided — hard line, booster pump or long haul (closest to the hydrant and fill area is best)',
+    'Site studied and perimeter walked — every existing utility we work near or over identified and addressed',
+    'Power poles checked for power drops — where is the electricity going?',
+    'Gas lines — crossing instructions from the gas company in hand before any tractor crosses (or no gas lines on site)',
+    'Starting point staked and fill prepared',
+  ],
+  'Study the details': [
+    'Job book / proposal studied — the budget and scope',
+    'Soils report studied — the rules of the dirt',
+    'Job strategy developed and shared with the super — starting point all the way to finish',
+    'Takeoff and cut / fill reviewed — quantity windows asked for if not already in the takeoff',
+    'Scope lines in the contract read — understand why we are on site',
+    'Most challenging area of the job identified and sequenced into the overall strategy',
+    'Model checked against the plans',
+  ],
+  'Stay on schedule': [
+    'Finish machines sequenced — the finish comes with you as the O/X moves across the site',
+    'Lime ordered ahead of time',
+    'Survey scheduled to set the FF pin on the finish pad — BEFORE we lime',
+  ],
+};
+const BOARD_START_N = Object.keys(BOARD_START).reduce((n, k) => n + BOARD_START[k].length, 0);
+const BOARD_PHASES = Object.keys(BOARD_START).concat(['1st move', '2nd move', '3rd move', 'General']);
+// The part of the start-up thinking that is not a check-off item: habits and rules
+// to keep in front of whoever runs the job. Shown above the action items.
+const BOARD_REMINDERS = {
+  lead: 'Your job needs to run SAFE, ACCURATE and then FAST — never out of that order.',
+  groups: [
+    ['Set up the job', [
+      'Don’t assume. If you see something, chase it down.',
+      'Never assume it is safe to cross a gas line with any of our tractors. The gas company gives us crossing instructions — ALWAYS.',
+      'We want the site calibration as accurate as possible.',
+    ]],
+    ['Study the details', [
+      'It is ALWAYS our job to beat the budget. Use your tools and your team to get there — Field Assistant, communication with the PM and super.',
+      'The soils report tells us the rules of the dirt. The job book / proposal tells us the budget and scope.',
+      'Visualize the job from the starting point all the way to the finish.',
+      'Our job is to think ahead — so do it.',
+    ]],
+    ['Manage the machines / stay on schedule', [
+      'We have been studying the job; the operators haven’t. Communicate the daily strategy and tasks in a way they understand — jokes, crayons, finger paint. We have to communicate in a positive way to get our job done.',
+      'Visualize the night before what you will be doing the next day.',
+      'Challenge your strategy — make sure you are on the best path.',
+      'Communicate progress with the lab man and track lifts. Some lab guys don’t test — make them. This is quality control of our work.',
+      'Create a positive relationship with our mechanics. Involving them in your plans or machine needs ahead of time goes a long way for their schedule.',
+      'If you’re struggling, bring in the team. Communicate.',
+    ]],
+  ],
+};
+// The lead line always shows; the rest starts folded so the checklist stays on screen.
+let ajRemindOpen = (function () { try { return localStorage.getItem('ebcc_aj_remind') === '1'; } catch (_) { return false; } })();
 function ajAgo(iso) {
   if (!iso) return '';
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -10702,6 +10771,19 @@ function ajPost(body) {
   return fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => r.json().then(j => ({ ok: r.ok && j && j.ok, j: j })).catch(() => ({ ok: false, j: null })))
     .catch(() => ({ ok: false, j: null }));
+}
+// Making a job active: the server also puts the job start-up checklist on its
+// action items, the first time only. Returns true when items were just added.
+function ajActivateAsk(p) {
+  return 'Make "' + p.name + '" an active job? It will show under Active Jobs for everyone.\n\n' +
+    'The first time a job goes active, the ' + BOARD_START_KEY + ' checklist (' + BOARD_START_N + ' items) is added to its Action Items.';
+}
+function ajActivated(p, j) {
+  p.active = true;
+  if (j && j.board) p.board = j.board;
+  const added = !!(j && j.checklistAdded > 0);
+  if (added) { delete AJ_BOARDS[p.code]; delete AJ_BOARD_AT[p.code]; }   // the saved copy is out of date
+  return added;
 }
 // Called whenever the project list reloads.
 function ajRefresh() {
@@ -10945,7 +11027,22 @@ function ajFillAssignees(selected) {
 }
 function ajSetTformPhase(ph) {
   ajTformPhase = BOARD_PHASES.includes(ph) ? ph : 'General';
-  document.querySelectorAll('#aj-tform-phase [data-aj-phase]').forEach(b => b.classList.toggle('on', b.getAttribute('data-aj-phase') === ajTformPhase));
+  const sel = document.getElementById('aj-tform-phase');
+  if (!sel.options.length) sel.innerHTML = BOARD_PHASES.map(x => '<option value="' + escAttr(x) + '">' + escHTML(x) + '</option>').join('');
+  sel.value = ajTformPhase;
+}
+// Reminders card above the action items: the lead line always shows, the rest opens
+// on a tap (remembered on this device).
+function ajRenderReminders() {
+  const el = document.getElementById('aj-remind'); if (!el) return;
+  const n = BOARD_REMINDERS.groups.reduce((a, g) => a + g[1].length, 0);
+  el.innerHTML =
+    '<div class="aj-remind-head">' +
+      '<div class="aj-remind-lead"><small>Reminders</small>' + escHTML(BOARD_REMINDERS.lead) + '</div>' +
+      '<button type="button" class="btn aj-mini" id="aj-remind-toggle" aria-expanded="' + (ajRemindOpen ? 'true' : 'false') + '">' + (ajRemindOpen ? 'Hide' : 'Show ' + n + ' more') + '</button>' +
+    '</div>' +
+    (ajRemindOpen ? '<div class="aj-remind-body">' + BOARD_REMINDERS.groups.map(g =>
+      '<div><div class="aj-glabel">' + escHTML(g[0]) + '</div><ul class="aj-notes-ul">' + g[1].map(t => '<li>' + escHTML(t) + '</li>').join('') + '</ul></div>').join('') + '</div>' : '');
 }
 function ajTformReset() {
   ajTformId = null;
@@ -10978,6 +11075,8 @@ function ajRenderTasks() {
   const head = document.getElementById('aj-tasks-head'), list = document.getElementById('aj-tasks-list');
   const b = AJ_BOARDS[p.code];
   document.getElementById('aj-tform').style.display = admin ? '' : 'none';
+  if (!document.getElementById('aj-tform-phase').options.length) ajSetTformPhase(ajTformPhase);   // first draw fills the section picker
+  ajRenderReminders();
   if (!b) { head.innerHTML = ''; list.innerHTML = '<div class="empty">Loading…</div>'; return; }
   const tasks = b.tasks || [];
   const me = ajMeEmail(), today = ajToday();
@@ -10990,7 +11089,8 @@ function ajRenderTasks() {
     '<div class="aj-tasks-sum"><h3 style="margin:0">Action items</h3><span class="aj-tjs">' + (tasks.length ? doneN + ' of ' + tasks.length + ' done' : 'Nothing here yet') + '</span></div>' +
     '<div class="adm-cats" style="margin:8px 0 10px">' + [['all', 'All'], ['mine', 'Mine'], ['open', 'Open'], ['done', 'Done']].map(x =>
       '<button type="button" class="adm-cat' + (ajTaskFilter === x[0] ? ' on' : '') + '" data-aj-tf="' + x[0] + '">' + x[1] + ' <b>' + counts[x[0]] + '</b></button>').join('') + '</div>' +
-    (admin ? '<select id="aj-template" class="aj-template"><option value="">Add a checklist…</option>' + Object.keys(BOARD_TEMPLATES).map(k =>
+    (admin ? '<select id="aj-template" class="aj-template"><option value="">Add a checklist…</option>' +
+      '<option value="' + escAttr(BOARD_START_KEY) + '">' + escHTML(BOARD_START_KEY) + ' checklist (' + BOARD_START_N + ' items)</option>' + Object.keys(BOARD_TEMPLATES).map(k =>
       '<option value="' + escAttr(k) + '">' + escHTML(k) + ' checklist (' + BOARD_TEMPLATES[k].length + ' items)</option>').join('') + '</select>' : '');
   const shown = tasks.filter(t => ajTaskFilter === 'mine' ? (t.assignee && t.assignee.email === me) : ajTaskFilter === 'open' ? !t.done : ajTaskFilter === 'done' ? t.done : true);
   const row = t => {
@@ -11007,11 +11107,14 @@ function ajRenderTasks() {
       '</div>' +
     '</div>';
   };
-  const byPhase = BOARD_PHASES.map(ph => {
+  // Known sections in their set order; anything filed under a section this copy of
+  // the app has never heard of still shows, after them.
+  const extra = shown.map(t => t.phase).filter((ph, i, a) => !BOARD_PHASES.includes(ph) && a.indexOf(ph) === i);
+  const byPhase = BOARD_PHASES.concat(extra).map(ph => {
     const xs = shown.filter(t => t.phase === ph).sort((a, b) => (a.done - b.done) || (a.due || '9').localeCompare(b.due || '9') || String(a.createdAt).localeCompare(String(b.createdAt)));
     if (!xs.length) return '';
     const open = xs.filter(t => !t.done).length;
-    return '<div class="aj-glabel">' + ph + ' (' + (open ? open + ' open' : 'all done') + ')</div>' + xs.map(row).join('');
+    return '<div class="aj-glabel">' + escHTML(ph) + ' (' + (open ? open + ' open' : 'all done') + ')</div>' + xs.map(row).join('');
   }).join('');
   list.innerHTML = byPhase || '<div class="empty">' + (tasks.length ? 'Nothing matches that filter.' : (admin ? 'Add an action item below, or start from a checklist.' : 'No action items yet.')) + '</div>';
   // notes
@@ -11565,21 +11668,22 @@ function ajSaveSchedule(next) {
   const picker = projCombo('aj-proj-combo', 'aj-proj-results', p => {
     if (!p) return;
     if (p.active) { picker.clear(); alert(p.name + ' is already active.'); return; }
-    if (!confirm('Make "' + p.name + '" an active job? It will show under Active Jobs for everyone.')) { picker.clear(); return; }
+    if (!confirm(ajActivateAsk(p))) { picker.clear(); return; }
     ajPost({ mode: 'setActive', code: p.code, active: true }).then(out => {
       picker.clear();
       if (!out.ok) { alert((out.j && out.j.error) || 'Could not update the job.'); return; }
-      p.active = true;
+      ajActivated(p, out.j);
       ajRenderHome();
     });
   });
   document.getElementById('aj-tabs').addEventListener('click', e => { const b = e.target.closest('[data-aj-tab]'); if (b) ajShowTab(b.getAttribute('data-aj-tab')); });
   document.getElementById('aj-activate').addEventListener('click', () => {
     const p = ajProj(); if (!p) return;
-    if (!confirm('Make "' + p.name + '" an active job? It will show under Active Jobs for everyone.')) return;
+    if (!confirm(ajActivateAsk(p))) return;
     ajPost({ mode: 'setActive', code: p.code, active: true }).then(out => {
       if (!out.ok) { alert((out.j && out.j.error) || 'Could not update the job.'); return; }
-      p.active = true; ajRenderDetail();
+      // Land on the action items when the start-up checklist was just added to them.
+      if (ajActivated(p, out.j) && ajCode === p.code) ajShowTab('tasks'); else ajRenderDetail();
     });
   });
   // Action items pane
@@ -11587,10 +11691,12 @@ function ajSaveSchedule(next) {
   tasksPane.addEventListener('change', e => {
     const cb = e.target.closest('[data-aj-task]');
     if (cb) { ajTaskToggle(cb.getAttribute('data-aj-task'), cb.checked); return; }
+    if (e.target.id === 'aj-tform-phase') { ajSetTformPhase(e.target.value); return; }
     if (e.target.id === 'aj-template') {
       const ph = e.target.value; e.target.value = '';
       const p = ajProj(); if (!ph || !p) return;
-      if (!confirm('Add the ' + ph + ' checklist (' + BOARD_TEMPLATES[ph].length + ' items)? Items already on the list are skipped.')) return;
+      const tplN = ph === BOARD_START_KEY ? BOARD_START_N : BOARD_TEMPLATES[ph].length;
+      if (!confirm('Add the ' + ph + ' checklist (' + tplN + ' items)? Items already on the list are skipped.')) return;
       ajBoardPost({ mode: 'addTemplate', code: p.code, phase: ph }).then(out => {
         if (!out.ok) { alert((out.j && out.j.error) || 'Could not add the checklist.'); return; }
         ajAdoptBoard(p.code, out.j.board); ajRenderPane();
@@ -11603,8 +11709,11 @@ function ajSaveSchedule(next) {
     if (tf) { ajTaskFilter = tf.getAttribute('data-aj-tf'); ajRenderTasks(); return; }
     const ed = e.target.closest('[data-aj-task-edit]');
     if (ed) { const t = (AJ_BOARDS[p.code].tasks || []).find(x => x.id === ed.getAttribute('data-aj-task-edit')); if (t) ajTformLoad(t); return; }
-    const ph = e.target.closest('[data-aj-phase]');
-    if (ph) { ajSetTformPhase(ph.getAttribute('data-aj-phase')); return; }
+    if (e.target.id === 'aj-remind-toggle') {
+      ajRemindOpen = !ajRemindOpen;
+      try { localStorage.setItem('ebcc_aj_remind', ajRemindOpen ? '1' : '0'); } catch (_) {}
+      ajRenderReminders(); return;
+    }
     if (e.target.id === 'aj-tform-cancel') { ajTformReset(); return; }
     if (e.target.id === 'aj-tform-delete') {
       const t = (AJ_BOARDS[p.code].tasks || []).find(x => x.id === ajTformId); if (!t) return;

@@ -74,6 +74,26 @@ function JobMap-Json { return '{"ok":true,"map":' + (ConvertTo-Json -InputObject
 function New-BoardId { return ([guid]::NewGuid().ToString('N').Substring(0, 10)) }
 function Board-Recompute { $open = @($script:board.tasks | Where-Object { -not $_.done }).Count; $script:board.summary.open = $open; $script:board.summary.done = @($script:board.tasks).Count - $open; $script:board.summary.updatedAt = (Get-Date).ToUniversalTime().ToString('o'); $script:board.updatedAt = $script:board.summary.updatedAt }
 function Board-Json { return (ConvertTo-Json -InputObject $script:board -Depth 10 -Compress) }
+# Job start-up checklist: read from the real server module so the mock never drifts from it.
+$script:startItems = @()
+try {
+  $tplSrc = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'api\shared\boardTemplates.js'), [Text.Encoding]::UTF8)
+  $tplBlk = [regex]::Match($tplSrc, '(?s)const START_CHECKLIST = \{(.*?)\n\};').Groups[1].Value
+  $tplPh = ''
+  foreach ($ln in ($tplBlk -split "`n")) {
+    $m1 = [regex]::Match($ln, "^\s*'([^']+)':\s*\[")
+    if ($m1.Success) { $tplPh = $m1.Groups[1].Value; continue }
+    $m2 = [regex]::Match($ln, "^\s*'(.+)',\s*$")
+    if ($m2.Success -and $tplPh) { $script:startItems += [pscustomobject]@{ phase = $tplPh; text = $m2.Groups[1].Value } }
+  }
+} catch { Write-Host "start checklist not loaded: $_" }
+# Boards of jobs made active in this mock session (code -> board), each seeded with that checklist.
+$script:startBoards = @{}
+function New-StartBoard($code) {
+  $now = (Get-Date).ToUniversalTime().ToString('o'); $me = [pscustomobject]@{ email = 'travis@earthbasics.net'; name = 'Travis Pecoy' }
+  $tasks = @($script:startItems | ForEach-Object { [pscustomobject]@{ id = (New-BoardId); text = $_.text; phase = $_.phase; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now } })
+  return [pscustomobject]@{ id = "board:$code"; type = 'project_board'; code = $code; tasks = $tasks; notes = ''; notesBy = ''; notesAt = ''; minutes = @(); contacts = @(); summary = [pscustomobject]@{ open = $tasks.Count; done = 0; updatedAt = $now }; updatedAt = $now; startChecklistAt = $now }
+}
 Write-Host "EBCC dev preview on http://localhost:$Port/  root=$Root  (MOCK admin auth)"
 while ($listener.IsListening) {
   try {
@@ -143,12 +163,16 @@ while ($listener.IsListening) {
         $json = '{"ok":true,"project":{"code":"26-292-03","name":"PROSPER RETAIL"},"summary":"Two CAT657 scrapers, a D6 dozer and a water truck go to Prosper Retail for three weeks starting ' + $d1 + ', with Gabriel Arriaga on the D6.","questions":["Who runs the scrapers?"],"entries":[{"kind":"machine","name":"Scraper: CAT657","qty":2,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Dozer: CAT D6","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Water Truck","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"person","name":"Gabriel Arriaga","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":"Dozer: CAT D6"}]}'
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'GET') {
         if ($req.Url.Query -like '*code=26-292-03*') { $json = '{"board":' + (Board-Json) + '}' }
+        elseif ($script:startBoards.ContainsKey([string]$req.QueryString['code'])) { $json = '{"board":' + (ConvertTo-Json -InputObject $script:startBoards[[string]$req.QueryString['code']] -Depth 10 -Compress) + '}' }
         else { $code = ($req.QueryString['code']); $json = '{"board":{"id":"board:' + $code + '","type":"project_board","code":"' + $code + '","tasks":[],"notes":"","notesBy":"","notesAt":"","minutes":[],"contacts":[],"summary":{"open":0,"done":0,"updatedAt":""},"updatedAt":""}}' }
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'POST') {
         $rb = New-Object IO.StreamReader($req.InputStream); $bb = $rb.ReadToEnd(); $rb.Close()
         $b = $bb | ConvertFrom-Json
         $now = (Get-Date).ToUniversalTime().ToString('o'); $me = [pscustomobject]@{ email = 'travis@earthbasics.net'; name = 'Travis Pecoy' }
         $added = $null
+        # A job made active in this session has its own board: work on that one, then put the sample back.
+        $mainBoard = $script:board; $own = $script:startBoards.ContainsKey([string]$b.code)
+        if ($own) { $script:board = $script:startBoards[[string]$b.code] }
         switch ($b.mode) {
           'upsertTask' {
             $t = $b.task; $cur = $null; if ($t.id) { $cur = $script:board.tasks | Where-Object { $_.id -eq $t.id } }
@@ -158,9 +182,11 @@ while ($listener.IsListening) {
           'addTemplate' {
             $tpl = @{ '1st move' = @('Plans sent to the model guys','Job book created','Walk the site with the superintendent','Bench the building','Finished floor on the pad confirmed with the PM','Lime scheduled (note the date)','Erosion control in place'); '2nd move' = @('Walk with the concrete guy before demob','Landscape plans received','Walk with the landscaper before mobilizing','Plan changes checked','Rock / base scheduled'); '3rd move' = @('Backfill curbs','Grade sidewalks','Free-spread topsoil','Final walk with the superintendent','Machines called off / equipment released') }
             $added = 0
-            foreach ($txt in $tpl[$b.phase]) {
-              $dup = $script:board.tasks | Where-Object { $_.phase -eq $b.phase -and $_.text.ToLower() -eq $txt.ToLower() }
-              if (-not $dup) { $script:board.tasks = @($script:board.tasks) + [pscustomobject]@{ id = (New-BoardId); text = $txt; phase = $b.phase; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now }; $added++ }
+            $want = @($tpl[$b.phase] | ForEach-Object { [pscustomobject]@{ phase = $b.phase; text = $_ } })
+            if ($b.phase -eq 'Job start-up') { $want = $script:startItems }
+            foreach ($it in $want) {
+              $dup = $script:board.tasks | Where-Object { $_.phase -eq $it.phase -and $_.text.ToLower() -eq $it.text.ToLower() }
+              if (-not $dup) { $script:board.tasks = @($script:board.tasks) + [pscustomobject]@{ id = (New-BoardId); text = $it.text; phase = $it.phase; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now }; $added++ }
             }
           }
           'deleteTask' { $script:board.tasks = @($script:board.tasks | Where-Object { $_.id -ne $b.id }) }
@@ -177,6 +203,7 @@ while ($listener.IsListening) {
         Board-Recompute
         $extra = ''; if ($added -ne $null) { $extra = ',"added":' + $added }
         $json = '{"ok":true,"board":' + (Board-Json) + $extra + '}'
+        if ($own) { $script:startBoards[[string]$b.code] = $script:board; $script:board = $mainBoard }
       } elseif ($path -eq '/api/projects' -and $req.HttpMethod -eq 'DELETE') {
         $json = '{"ok":true}'
       } elseif ($path -eq '/api/projects' -and $req.HttpMethod -eq 'POST') {
@@ -185,7 +212,16 @@ while ($listener.IsListening) {
         elseif ($pbody -like '*setState*') { $json = '{"ok":true,"state":"TX"}' }
         elseif ($pbody -like '*setDates*') { $json = '{"ok":true,"start":"2026-10-01","finish":"2026-10-30"}' }
         elseif ($pbody -like '*setForeman*') { $json = '{"ok":true,"foreman":{"email":"maria.lopez@earthbasics.net","name":"Maria Lopez"}}' }
-        elseif ($pbody -like '*setActive*') { $json = '{"ok":true,"active":true}' }
+        elseif ($pbody -like '*setActive*') {
+          # Like the real server: the first time a job goes active its board gets the start-up checklist.
+          $pb = $pbody | ConvertFrom-Json; $pc = [string]$pb.code
+          if (-not $pb.active) { $json = '{"ok":true,"active":false}' }
+          elseif ($script:startBoards.ContainsKey($pc)) { $json = '{"ok":true,"active":true,"checklistAdded":0}' }
+          else {
+            $script:startBoards[$pc] = New-StartBoard $pc
+            $json = '{"ok":true,"active":true,"checklistAdded":' + @($script:startBoards[$pc].tasks).Count + ',"board":' + (ConvertTo-Json -InputObject $script:startBoards[$pc].summary -Compress) + '}'
+          }
+        }
         elseif ($pbody -like '*setSchedule*') { $json = '{"ok":true}' }
         else { $json = '{"ok":true,"project":{"code":"NEW","name":"NEW"}}' }
       } elseif ($path -eq '/api/projects') {

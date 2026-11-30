@@ -9,41 +9,27 @@
 //      delta applied under an etag-checked replace, so two people editing at
 //      once can't clobber each other.
 //   admin only : upsertTask {task} · addTemplate {phase} · deleteTask {id}
+//                (the job start-up checklist is also added by /api/projects,
+//                 by itself, the first time a job is made active)
 //                setNotes {notes} · upsertMinutes {entry} · deleteMinutes {id}
 //                setContacts {contacts[]}
 //   any user   : toggleTask {id, done}   (records who / when)
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
-const { safeName } = require('../shared/blob');
 const { readDoc, findProject } = require('../shared/projects');
-const { BOARD_TEMPLATES, BOARD_PHASES } = require('../shared/boardTemplates');
+const { BOARD_PHASES } = require('../shared/boardTemplates');
+const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, recompute, addTemplate } = require('../shared/board');
 
-const DOC_PK = '__shared__';
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CAP = { tasks: 300, minutes: 100, contacts: 50, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
+const CAP = { tasks: TASK_CAP, minutes: 100, contacts: 50, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
 const ADMIN_MODES = new Set(['upsertTask', 'addTemplate', 'deleteTask', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
 
-const boardId = (code) => 'board:' + safeName(String(code).toLowerCase());
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
-const who = (me) => ({ email: me.email, name: me.name || me.email });
-const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
 
-function emptyBoard(code) {
-  return {
-    id: boardId(code), ownerId: DOC_PK, type: 'project_board', code,
-    tasks: [], notes: '', notesBy: '', notesAt: '', minutes: [], contacts: [],
-    summary: { open: 0, done: 0, updatedAt: '' }, updatedAt: '',
-  };
-}
 function publicBoard(doc) {
   const out = {};
   Object.keys(doc).forEach((k) => { if (k[0] !== '_' && k !== 'ownerId') out[k] = doc[k]; });
   return out;
-}
-function recompute(doc, now) {
-  const open = doc.tasks.filter((t) => !t.done).length;
-  doc.summary = { open, done: doc.tasks.length - open, updatedAt: now };
-  doc.updatedAt = now;
 }
 function cleanAssignee(a) {
   if (!a || typeof a !== 'object') return null;
@@ -73,16 +59,9 @@ function apply(doc, body, me, now) {
     return {};
   }
   if (mode === 'addTemplate') {
-    const phase = String(body.phase || '');
-    const items = BOARD_TEMPLATES[phase];
-    if (!items) return { error: 'Unknown template.', status: 400 };
-    const have = new Set(doc.tasks.map((x) => x.phase + '|' + x.text.toLowerCase()));
-    let added = 0;
-    items.forEach((text) => {
-      if (have.has(phase + '|' + text.toLowerCase()) || doc.tasks.length >= CAP.tasks) return;
-      doc.tasks.push({ id: newId(), text, phase, assignee: null, due: '', done: false, doneBy: null, doneAt: '', createdBy: who(me), createdAt: now, updatedAt: now });
-      added++;
-    });
+    // `phase` names the template: a move ('1st move' …) or the job start-up checklist.
+    const added = addTemplate(doc, String(body.phase || ''), me, now);
+    if (added == null) return { error: 'Unknown template.', status: 400 };
     return { added };
   }
   if (mode === 'deleteTask') {

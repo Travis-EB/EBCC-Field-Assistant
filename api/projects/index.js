@@ -19,6 +19,7 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getJobBooksContainer, safeName } = require('../shared/blob');
 const { DOC_ID, DOC_PK, readDoc, updateProject } = require('../shared/projects');
+const { seedStartChecklist } = require('../shared/board');
 
 // Starter job books provided by Travis (2026-08)
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
@@ -174,12 +175,25 @@ module.exports = async function (context, req) {
         const code = String((body && body.code) || '').trim();
         if (!code) return json(context, 400, { error: 'code required.' });
         const active = !!(body && body.active);
+        let wasActive = false;
         const p = await updateProject(records, code, (x) => {
+          wasActive = !!x.active;
           if (active) { x.active = true; x.activeSetBy = me.email; x.activeSetAt = new Date().toISOString(); }
           else { delete x.active; delete x.activeSetBy; delete x.activeSetAt; }
         });
         if (!p) return json(context, 404, { error: 'Project not found.' });
-        return json(context, 200, { ok: true, active });
+        const out = { ok: true, active };
+        // A job going active gets the job start-up checklist on its action items —
+        // once per job. If that write fails the job is still active; an admin can
+        // add the checklist from the Action Items tab.
+        if (active && !wasActive) {
+          try {
+            const seeded = await seedStartChecklist(records, p.code, me);
+            out.checklistAdded = seeded.added;
+            if (seeded.summary) out.board = seeded.summary;
+          } catch (e) { context.log.warn('projects start checklist: ' + (e.message || e)); }
+        }
+        return json(context, 200, out);
       }
 
       // ---- deactivate / reactivate (admin) — a finished job moves to the Deactivated
