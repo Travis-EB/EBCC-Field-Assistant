@@ -24,6 +24,9 @@ $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()
 $ticketCounter = 21099
+# Sign-in failure modes for testing the auth gate. Switch with GET /_authmode?m=<mode>:
+#   ok (default) | signedout | reject401 | html | err500 | flaky (reject401 until the next sign-in)
+$script:authMode = 'ok'
 # Mock per-job board (Active Jobs hub). Mutated in memory by POST /api/project-board.
 $d0 = (Get-Date).ToString('yyyy-MM-dd'); $dm3 = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd'); $dp4 = (Get-Date).AddDays(4).ToString('yyyy-MM-dd'); $dm1 = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
 $boardJson = '{"id":"board:26-292-03","type":"project_board","code":"26-292-03","tasks":[' +
@@ -116,6 +119,31 @@ while ($listener.IsListening) {
         $ok = [Text.Encoding]::UTF8.GetBytes('saved')
         $res.OutputStream.Write($ok,0,$ok.Length); $res.Close(); continue
       } catch { try { $res.StatusCode = 500; $res.Close() } catch {}; continue }
+    }
+    if ($path -eq '/_authmode') {
+      $m = [string]$req.QueryString['m']; if ($m) { $script:authMode = $m }
+      $ab = [Text.Encoding]::UTF8.GetBytes($script:authMode); $res.StatusCode = 200; $res.ContentType = 'text/plain'
+      $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
+    }
+    if ($script:authMode -ne 'ok' -and ($path -eq '/.auth/me' -or $path -eq '/api/me' -or $path -like '/.auth/login/*')) {
+      $code = 200; $ctype = 'application/json'; $loc = ''
+      $principal = '{"clientPrincipal":{"identityProvider":"aad","userId":"dev-admin","userDetails":"travis@earthbasics.net","userRoles":["anonymous","authenticated"],"claims":[{"typ":"name","val":"Travis Pecoy"}]}}'
+      if ($path -like '/.auth/login/*') {
+        # A fresh sign-in: 'flaky' heals on it, the other modes stay broken.
+        if ($script:authMode -eq 'flaky') { $script:authMode = 'ok' }
+        $code = 302; $loc = '/'; $body = ''
+      } elseif ($path -eq '/.auth/me') {
+        $body = if ($script:authMode -eq 'signedout') { '{"clientPrincipal":null}' } else { $principal }
+      } else {
+        switch ($script:authMode) {
+          'html'   { $ctype = 'text/html'; $body = '<!DOCTYPE html><html><body>Sign in with Microsoft</body></html>' }
+          'err500' { $code = 500; $ctype = 'text/plain'; $body = 'Backend call failure' }
+          default  { $code = 401; $body = '{"authenticated":false}' }
+        }
+      }
+      $ab = [Text.Encoding]::UTF8.GetBytes($body); $res.StatusCode = $code; $res.ContentType = $ctype
+      if ($loc) { $res.RedirectLocation = $loc }
+      $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
     if ($path -like '/api/*' -or $path -like '/.auth/*') {
       $json = '{"ok":true}'

@@ -55,6 +55,14 @@ p.sub { font-size: 13px; color: rgba(255,255,255,0.75); margin-top: 6px; line-he
 .btn:active { transform: translateY(1px); }
 .ms-logo { width: 18px; height: 18px; display: inline-block; }
 .foot { margin-top: 20px; font-size: 11px; color: rgba(255,255,255,0.55); }
+.stuck {
+  margin-top: 18px; padding: 12px 14px; text-align: left;
+  background: rgba(0,0,0,0.22); border: 1px solid rgba(255,255,255,0.18); border-radius: 12px;
+  font-size: 12.5px; line-height: 1.5; color: rgba(255,255,255,0.9);
+}
+.stuck b { display: block; margin-bottom: 2px; color: #fff; }
+.stuck a { color: #fff; font-weight: 600; }
+.stuck pre { margin-top: 8px; font: 10.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; color: rgba(255,255,255,0.7); user-select: text; -webkit-user-select: text; }
 </style>
 </head>
 <body>
@@ -71,13 +79,51 @@ p.sub { font-size: 13px; color: rgba(255,255,255,0.75); margin-top: 6px; line-he
       </svg>
       Sign in with Microsoft
     </a>
+    <div class="stuck" id="stuck" hidden>
+      <b>Signed in, but the app is not letting you through.</b>
+      Microsoft says you are signed in, but the app's server is not confirming it.
+      Tap <b style="display:inline">Sign in with Microsoft</b> to try again, or
+      <a href="/">open the app and work from this device</a>.
+      <pre id="stuck-detail"></pre>
+    </div>
     <div class="foot">Earth Basics Contracting · Authorized users only</div>
   </div>
   <script>
-    // If already authenticated, skip the login screen.
-    fetch('/.auth/me').then(r => r.ok ? r.json() : null).then(d => {
-      if (d && d.clientPrincipal) window.location.replace('/');
-    }).catch(function(){});
+    // Already signed in? Skip this screen — but only when the app's own server
+    // confirms the sign-in. The app sends the browser here whenever its server
+    // does not recognise the user, so forwarding on Microsoft's answer alone
+    // makes the two pages bounce off each other forever.
+    (function () {
+      var KEY = 'ebcc_login_fwd';
+      function recent() {
+        try {
+          return JSON.parse(sessionStorage.getItem(KEY) || '[]').filter(function (t) { return Math.abs(Date.now() - t) < 60000; });
+        } catch (e) { return []; }
+      }
+      function stuck(detail) {
+        document.getElementById('stuck-detail').textContent = detail;
+        document.getElementById('stuck').hidden = false;
+      }
+      fetch('/.auth/me', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+        if (!d || !d.clientPrincipal) return;
+        return fetch('/api/me', { cache: 'no-store' }).then(function (r) {
+          return r.text().then(function (txt) {
+            var me = null;
+            try { me = JSON.parse(txt); } catch (e) {}
+            var detail = new Date().toLocaleString() + ' · /api/me ' + r.status + ' · ' + String(txt).replace(/\s+/g, ' ').slice(0, 300);
+            var ok = me && typeof me === 'object' && me.authenticated !== false && (me.userId || me.disabled);
+            if (!ok) { stuck(detail); return; }
+            // Belt and braces: even with a good answer, never forward more than
+            // twice a minute.
+            var fwd = recent();
+            if (fwd.length >= 2) { stuck(detail + ' · forwarded ' + fwd.length + 'x'); return; }
+            fwd.push(Date.now());
+            try { sessionStorage.setItem(KEY, JSON.stringify(fwd)); } catch (e) {}
+            window.location.replace('/');
+          });
+        });
+      }).catch(function () {});
+    })();
   </script>
 </body>
 </html>

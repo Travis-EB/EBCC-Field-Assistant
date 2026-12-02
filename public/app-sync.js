@@ -68,59 +68,239 @@
   }
 
   // ---------- auth gate ----------
+  // Two answers decide what happens at start-up:
+  //   /.auth/me  — does Microsoft sign-in say this browser is signed in?
+  //   /api/me    — does OUR server recognise the user?
+  // The sign-in page forwards a signed-in browser straight back here, so this
+  // gate must never send a signed-in browser there: when the two answers
+  // disagree that is an endless app -> sign-in -> app loop. In that case try one
+  // fresh sign-in, and if the server still will not answer, run on this
+  // device's data and say so.
+  var RELOGIN_KEY = 'ebcc_relogin_at';
+  var RELOGIN_URL = '/.auth/login/aad?post_login_redirect_uri=/';
+  var RELOGIN_EVERY_MS = 10 * 60 * 1000;
+  var retryTimer = null;
+  var retryDelay = 15000;
+  var lastIdentity = null;
+
+  function fetchIdentity() {
+    return fetch('/.auth/me', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (auth) {
+        // 'yes' / 'no' only when the sign-in layer actually answered.
+        var signedIn = (auth && typeof auth === 'object' && 'clientPrincipal' in auth)
+          ? (auth.clientPrincipal ? 'yes' : 'no') : 'unknown';
+        // Read the user's full name from the login ticket claims and pass it along
+        // so the server can store a friendly display name instead of the email.
+        var name = '';
+        try {
+          var claims = (auth && auth.clientPrincipal && auth.clientPrincipal.claims) || [];
+          for (var i = 0; i < claims.length; i++) {
+            var t = claims[i].typ;
+            if (t === 'name' || t === 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name') {
+              name = claims[i].val || '';
+              break;
+            }
+          }
+        } catch (e) {}
+        return apiFetch('/api/me' + (name ? '?name=' + encodeURIComponent(name.slice(0, 80)) : ''), { cache: 'no-store' })
+          .then(function (r) {
+            return r.text().then(function (txt) {
+              var me = null;
+              try { me = JSON.parse(txt); } catch (e) {}
+              if (!me || typeof me !== 'object') me = null;
+              return { signedIn: signedIn, status: r.status, txt: txt, me: me };
+            });
+          });
+      });
+  }
+
+  // What the two answers add up to.
+  function judgeIdentity(id) {
+    var me = id.me;
+    if (me && me.authenticated !== false && (me.disabled || me.userId)) return 'ok';
+    var rejected = id.status === 401 || id.status === 403 || (me && me.authenticated === false);
+    if (id.signedIn === 'yes') {
+      // Signed in with Microsoft, but our server did not hand back an identity.
+      if (rejected || (!me && id.status < 500)) return 'unrecognised';
+      return 'trouble';
+    }
+    if (me && me.authenticated !== false) return 'trouble'; // a server error it reported as JSON
+    // The sign-in layer did not answer either and the server is erroring: an
+    // outage, not a signed-out user — the sign-in page could not help.
+    if (id.signedIn === 'unknown' && !rejected && id.status >= 500) return 'trouble';
+    return 'signin';
+  }
+
   function boot() {
     var debug = /[?&]debug=1/.test(window.location.search);
-    var status = 0;
-    // Read the user's full name from the login ticket claims (/.auth/me) and pass it
-    // along so the server can store a friendly display name instead of the email.
-    fetch('/.auth/me').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
-    .then(function (auth) {
-      var name = '';
-      try {
-        var claims = (auth && auth.clientPrincipal && auth.clientPrincipal.claims) || [];
-        for (var i = 0; i < claims.length; i++) {
-          var t = claims[i].typ;
-          if (t === 'name' || t === 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name') {
-            name = claims[i].val || '';
-            break;
-          }
-        }
-      } catch (e) {}
-      return apiFetch('/api/me' + (name ? '?name=' + encodeURIComponent(name.slice(0, 80)) : ''));
-    }).then(function (r) {
-      status = r.status;
-      return r.text();
-    }).then(function (txt) {
-      var me = null;
-      try { me = JSON.parse(txt); } catch (e) {}
-      if (debug) showDebug(status, txt);
-      if (status === 401 || (me && me.authenticated === false)) {
+    fetchIdentity().then(function (id) {
+      lastIdentity = id;
+      if (debug) showDebug(id.status, '/.auth/me signed in: ' + id.signedIn + ' | ' + id.txt);
+      var verdict = judgeIdentity(id);
+      if (verdict === 'ok') { signedInAs(id.me); return; }
+      if (verdict === 'signin') {
         if (!debug) window.location.replace('/login.html');
         return;
       }
-      if (!me) {
-        // Non-JSON response means the auth layer redirected us (expired session).
-        // Don't run half-featured — send the user back through sign-in.
-        if (!debug) window.location.replace('/login.html');
+      if (verdict === 'unrecognised' && !debug && reloginAllowed()) {
+        // A fresh sign-in ticket clears a stale session; Microsoft does it
+        // without a prompt when the account is already signed in. Once per
+        // ten minutes at most, so this can never become a loop of its own.
+        try { origSetItem(RELOGIN_KEY, String(Date.now())); } catch (e) {}
+        window.location.replace(RELOGIN_URL);
         return;
       }
-      if (me.disabled) { showDisabled(me); return; }
-      ME = me;
-      window.EBCC_ME = me; // page features (e.g. JHA "Prepared By") read the signed-in name
-      maybeRequireName(me);
-
-      renderAccountMenu(me);
-      renderProfileTab(me);
-      if (me.isAdmin) enableAdmin();
-      hydrateFromServer().then(function () {
-        installSyncHooks();
-        flushPending();
-      });
+      runOnDevice(verdict);
     }).catch(function (e) {
       // Offline: let the app run on local data. Sync will retry when back online.
-      if (debug) showDebug(status, 'fetch failed: ' + (e && e.message));
+      if (debug) showDebug(0, 'fetch failed: ' + (e && e.message));
       installSyncHooks();
     });
+  }
+
+  function reloginAllowed() {
+    var last = 0;
+    try { last = parseInt(localStorage.getItem(RELOGIN_KEY) || '0', 10) || 0; } catch (e) { return false; }
+    return Math.abs(Date.now() - last) > RELOGIN_EVERY_MS;
+  }
+
+  function signedInAs(me) {
+    if (me.disabled) { showDisabled(me); return; }
+    ME = me;
+    window.EBCC_ME = me; // page features (e.g. JHA "Prepared By") read the signed-in name
+    maybeRequireName(me);
+
+    renderAccountMenu(me);
+    renderProfileTab(me);
+    if (me.isAdmin) enableAdmin();
+    hydrateFromServer().then(function () {
+      installSyncHooks();
+      flushPending();
+    });
+  }
+
+  // The server is not giving us an identity. Keep the app usable on what this
+  // device already holds (nothing is pushed while ME is empty — changes stay
+  // flagged as pending), tell the user, and keep checking in the background.
+  var deviceModeListening = false;
+  function runOnDevice(verdict) {
+    installSyncHooks();
+    showServerNotice(verdict);
+    scheduleIdentityRetry();
+    if (deviceModeListening) return;
+    deviceModeListening = true;
+    window.addEventListener('online', function () { checkIdentityAgain(false); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') checkIdentityAgain(false);
+    });
+  }
+
+  function scheduleIdentityRetry() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () { checkIdentityAgain(false); }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 5 * 60 * 1000);
+  }
+
+  var checkingIdentity = false;
+  var serverIsBack = false;
+  function checkIdentityAgain(byHand) {
+    if (ME || checkingIdentity || serverIsBack) return;
+    checkingIdentity = true;
+    var note = document.getElementById('server-notice-msg');
+    if (byHand && note) note.textContent = 'Checking…';
+    fetchIdentity().then(function (id) {
+      checkingIdentity = false;
+      lastIdentity = id;
+      var verdict = judgeIdentity(id);
+      if (verdict === 'ok') {
+        clearTimeout(retryTimer);
+        // A full reload is the safe way back in: it loads the server's data
+        // before anything on screen can be saved over it. Never reload under
+        // someone who may be mid-entry — offer it instead.
+        if (byHand) { window.location.reload(); return; }
+        serverIsBack = true;
+        showServerNotice('back');
+        return;
+      }
+      if (verdict === 'signin') { window.location.replace('/login.html'); return; }
+      showServerNotice(verdict);
+      scheduleIdentityRetry();
+    }).catch(function () {
+      checkingIdentity = false;
+      if (byHand) showServerNotice('offline');
+      scheduleIdentityRetry();
+    });
+  }
+
+  function showServerNotice(kind) {
+    var bar = document.getElementById('server-notice');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'server-notice';
+      bar.setAttribute('role', 'status');
+      bar.style.cssText = 'position:sticky;top:0;z-index:1200;background:#92400e;color:#fff;padding:10px 14px;font:13px/1.45 Inter,system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.25)';
+      var btn = 'font:600 12px/1 Inter,system-ui,sans-serif;padding:8px 11px;border-radius:7px;border:1px solid rgba(255,255,255,.55);background:transparent;color:#fff;cursor:pointer;text-decoration:none;display:inline-block';
+      bar.innerHTML =
+        '<div style="max-width:980px;margin:0 auto">' +
+          '<div id="server-notice-msg" style="font-weight:600"></div>' +
+          '<div id="server-notice-sub" style="opacity:.9;margin-top:2px"></div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">' +
+            '<button type="button" id="server-notice-retry" style="' + btn + ';background:#fff;color:#92400e;border-color:#fff">Try again</button>' +
+            '<a id="server-notice-signin" href="' + RELOGIN_URL + '" style="' + btn + '">Sign in again</a>' +
+            '<button type="button" id="server-notice-more" style="' + btn + '">Details</button>' +
+          '</div>' +
+          '<pre id="server-notice-detail" style="display:none;margin:8px 0 0;padding:8px 10px;background:rgba(0,0,0,.28);border-radius:7px;font:11px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:30vh;overflow:auto;user-select:text;-webkit-user-select:text"></pre>' +
+        '</div>';
+      document.body.insertBefore(bar, document.body.firstChild);
+      document.getElementById('server-notice-retry').addEventListener('click', function () {
+        if (bar.getAttribute('data-kind') === 'back') { window.location.reload(); return; }
+        checkIdentityAgain(true);
+      });
+      document.getElementById('server-notice-more').addEventListener('click', function () {
+        var d = document.getElementById('server-notice-detail');
+        d.style.display = d.style.display === 'none' ? 'block' : 'none';
+      });
+    }
+    bar.setAttribute('data-kind', kind);
+    var msg = document.getElementById('server-notice-msg');
+    var sub = document.getElementById('server-notice-sub');
+    var retry = document.getElementById('server-notice-retry');
+    var signin = document.getElementById('server-notice-signin');
+    var more = document.getElementById('server-notice-more');
+    retry.textContent = 'Try again';
+    signin.style.display = 'inline-block';
+    more.style.display = 'inline-block';
+    bar.style.background = '#92400e';
+    retry.style.color = '#92400e';
+    var local = 'You can keep working — what you enter is saved on this device and syncs once the server answers. Sending and Job Books need the server.';
+    if (kind === 'back') {
+      bar.style.background = '#065f46';
+      retry.style.color = '#065f46';
+      msg.textContent = 'The server is back.';
+      sub.textContent = 'Reload to reconnect and sync what you entered.';
+      retry.textContent = 'Reload';
+      signin.style.display = 'none';
+      more.style.display = 'none';
+      document.getElementById('server-notice-detail').style.display = 'none';
+    } else if (kind === 'offline') {
+      msg.textContent = 'No connection to the server.';
+      sub.textContent = local;
+    } else if (kind === 'unrecognised') {
+      msg.textContent = 'You are signed in, but the server is not recognising your sign-in.';
+      sub.textContent = local;
+    } else {
+      msg.textContent = 'The server is not answering properly.';
+      sub.textContent = local;
+    }
+    var id = lastIdentity || {};
+    var d = document.getElementById('server-notice-detail');
+    d.textContent = 'Send this to Travis:\n' +
+      new Date().toLocaleString() + '\n' +
+      'Microsoft sign-in: ' + (id.signedIn || '?') + '\n' +
+      '/api/me status: ' + (id.status == null ? '?' : id.status) + '\n' +
+      String(id.txt == null ? '' : id.txt).replace(/\s+/g, ' ').slice(0, 600);
   }
 
   // ---------- first-login name gate ----------
@@ -455,7 +635,10 @@
   }
 
   // ---------- push local -> server ----------
+  var syncHooksInstalled = false;
   function installSyncHooks() {
+    if (syncHooksInstalled) return;
+    syncHooksInstalled = true;
     var origSet = origSetItem;
     localStorage.setItem = function (key, value) {
       origSet(key, value);
@@ -538,6 +721,14 @@
     }
     return apiFetch('/api/records', { method: 'POST', body: { type: type, data: data } })
       .then(function (r) {
+        // Only a JSON answer from our own API counts as saved. A lapsed sign-in
+        // answers with the sign-in PAGE (HTTP 200, HTML) after a redirect —
+        // treating that as success would drop the "not yet synced" flag.
+        var isJson = /json/i.test((r.headers && r.headers.get('content-type')) || '');
+        if (r.ok && !isJson) {
+          setSyncStatus('Not synced — sign in again', '#dc2626');
+          return;
+        }
         if (r.ok) {
           var p = getPending(); delete p[lsKey]; setPending(p);
           if (Object.keys(getPending()).length === 0) setSyncStatus('All changes saved', '#059669');
