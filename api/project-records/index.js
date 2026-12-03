@@ -5,8 +5,11 @@
 // view (no signature images, no inline PDFs) plus short-lived read links for
 // the archived PDFs / photos in the private ewt-pdfs store.
 //
-// GET ?code= -> { jha:[…], talks:[…], incidents:[…], generatedAt }
+// GET ?code= -> { jha:[…], talks:[…], incidents:[…], archived:[…], sssp:[…], generatedAt }
 // Any signed-in, non-disabled user (company safety records are shared).
+// archived: safety PDFs in the job's Safety folder that no record accounts for
+// (the record aged off the filer's account, or never reached it) — so a report
+// that exists in Job Books always shows here too. sssp: the job's SSSP files.
 //
 // POST { code, mode:'backfillSafety' } (ADMIN) -> copies the archived JHA, tailgate-talk
 // and incident-report PDFs already filed on this job into its Job Book Safety
@@ -14,12 +17,13 @@
 // there; 100 copies per call ({ more:true } when there are more to do).
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getEwtContainer, getJobBooksContainer } = require('../shared/blob');
-const { jhaFileName, incidentFileName, talkFileName, safetyPath } = require('../shared/jobBookSafety');
+const { jhaFileName, incidentFileName, legacyIncidentFileName, talkFileName, safetyPath,
+  numberIncidents, stampAllIncidentNumbers, listSafetyFolder, jobSafetyFiles } = require('../shared/safety');
 const { BlobSASPermissions } = require('@azure/storage-blob');
 const { readDoc, findProject } = require('../shared/projects');
 
 const TYPES = ['jha_records', 'incident_reports', 'toolbox_records'];
-const MAX_PER_TYPE = 50;
+const MAX_PER_TYPE = 300;   // the screen shows the latest few per group and opens the rest on request
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n || 200);
 const yesKeys = (o) => Object.keys(o && typeof o === 'object' ? o : {}).filter((k) => o[k] === true);
 
@@ -74,6 +78,9 @@ module.exports = async function (context, req) {
       const src = await getEwtContainer();
       const dst = await getJobBooksContainer();
       const docs = await fetchItems(records, p.code, context.log);
+      const allIr = [];
+      docs.forEach((d) => { if (d.type === 'incident_reports') d.items.forEach((r) => { if (r && r.id) allIr.push(r); }); });
+      if (allIr.length) { const n = await numberIncidents(context.log, records, allIr); if (n.created) await stampAllIncidentNumbers(context.log, records); }
       let copied = 0, skipped = 0, missing = 0, more = false;
       outer:
       for (const d of docs) {
@@ -84,10 +91,12 @@ module.exports = async function (context, req) {
           const who = names[d.ownerId] || d.ownerEmail;
           const name = d.type === 'jha_records' ? jhaFileName(r.date, who)
             : d.type === 'toolbox_records' ? talkFileName(r.date, who, r.id)
-            : incidentFileName(r.date, r.type, r.id);
+            : incidentFileName(r.date, r.type, r.id, r.number);
           const target = dst.getBlockBlobClient(safetyPath(p.code, name));
           try {
             if (await target.exists()) { skipped++; continue; }
+            // filed under its pre-numbering name: already here
+            if (d.type === 'incident_reports' && await dst.getBlockBlobClient(safetyPath(p.code, legacyIncidentFileName(r.date, r.type, r.id))).exists()) { skipped++; continue; }
             const from = src.getBlockBlobClient(blob);
             if (!(await from.exists())) { missing++; continue; }
             if (copied >= 100) { more = true; break outer; }
@@ -132,7 +141,19 @@ module.exports = async function (context, req) {
     };
 
     const docs = await fetchItems(records, p.code, context.log);
-    const out = { jha: [], talks: [], incidents: [], generatedAt: new Date().toISOString() };
+    // Incident numbers (IR-26-001) come from the registry.
+    const allIr = [];
+    docs.forEach((d) => { if (d.type === 'incident_reports') d.items.forEach((r) => { if (r && r.id) allIr.push(r); }); });
+    if (allIr.some((r) => !r.number)) { const n = await numberIncidents(context.log, records, allIr); if (n.created) await stampAllIncidentNumbers(context.log, records); }
+    const out = { jha: [], talks: [], incidents: [], archived: [], sssp: [], generatedAt: new Date().toISOString() };
+    // What the job's records account for, to spot Safety-folder PDFs that have none.
+    const known = { jha: [], talks: [], incidents: [] };
+    docs.forEach((d) => d.items.forEach((r) => {
+      if (!r) return;
+      if (d.type === 'jha_records') known.jha.push({ date: str(r.date, 10), who: [names[d.ownerId], d.ownerEmail, r.preparedBy] });
+      else if (d.type === 'toolbox_records') known.talks.push({ date: str(r.date, 10), id: r.id });
+      else known.incidents.push({ date: str(r.date, 10), id: r.id, number: r.number || '' });
+    }));
     for (const d of docs) {
       const owner = d.ownerId, ownerName = names[owner] || d.ownerEmail || owner;
       for (const r of d.items) {
@@ -156,7 +177,7 @@ module.exports = async function (context, req) {
           for (const b of blobs.slice(0, 12)) { const u = await link(b && b.path); if (u) photoUrls.push(u); }
           const thumbs = Array.isArray(r.photos) ? r.photos : [];
           out.incidents.push(Object.assign(base, {
-            time: str(r.time, 10), type: str(r.type, 40), reporter: str(r.reporter, 80), involved: str(r.involved, 200), location: str(r.location, 200),
+            number: str(r.number, 20), time: str(r.time, 10), type: str(r.type, 40), reporter: str(r.reporter, 80), involved: str(r.involved, 200), location: str(r.location, 200),
             desc: str(r.desc, 500), injury: str(r.injury, 300), action: str(r.action, 300), witnesses: str(r.witnesses, 200),
             photoCount: Math.max(blobs.length, thumbs.length), photoUrls, thumb: thumbs[0] && thumbs[0].thumb ? String(thumbs[0].thumb).slice(0, 60000) : '',
             // follow-up log (read-only here; entries are added from the report or Manage Users)
@@ -168,6 +189,28 @@ module.exports = async function (context, req) {
     }
     const newest = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.sentTs).localeCompare(String(a.sentTs));
     ['jha', 'talks', 'incidents'].forEach((k) => { out[k].sort(newest); out[k] = out[k].slice(0, MAX_PER_TYPE); });
+
+    // The job's Safety folder: SSSPs, and PDFs no record above accounts for.
+    try {
+      const jb = await getJobBooksContainer();
+      const sorted = jobSafetyFiles(await listSafetyFolder(jb, p.code), known);
+      const jbLink = async (name) => {
+        try {
+          return await jb.getBlockBlobClient(safetyPath(p.code, name)).generateSasUrl({
+            permissions: BlobSASPermissions.parse('r'),
+            expiresOn: new Date(Date.now() + 15 * 60 * 1000),
+            contentDisposition: 'inline; filename="' + String(name).replace(/["\\]/g, '') + '"',
+          });
+        } catch (e) { return null; }
+      };
+      const saved = (f) => { try { return f.lastModified ? new Date(f.lastModified).toISOString() : ''; } catch (e) { return ''; } };
+      for (const a of sorted.archived.slice(0, MAX_PER_TYPE)) {
+        out.archived.push({ kind: a.kind, date: a.date, who: str(a.who, 80), type: str(a.type, 60), number: a.number, name: a.name, size: a.size, savedAt: saved(a), pdfUrl: await jbLink(a.name) });
+      }
+      out.archived.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.savedAt).localeCompare(String(a.savedAt)));
+      for (const f of sorted.sssp.slice(0, 60)) out.sssp.push({ name: f.name, size: f.size, savedAt: saved(f), url: await jbLink(f.name) });
+      out.sssp.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+    } catch (e) { context.log.warn('project-records safety folder: ' + (e.message || e)); }
     return json(context, 200, out);
   } catch (e) {
     context.log.error('project-records', e);

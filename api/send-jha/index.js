@@ -4,7 +4,9 @@
 //
 // Body: { subject, text, recipients[], fileName, pdf (data URI or base64),
 //         summary: { jhaId, date, projectCode, projectName, preparedBy,
-//                    contractor, signedCount, rosterCount, injuredNames[] } }
+//                    contractor, signedCount, rosterCount, injuredNames[] },
+//         record? }   — the JHA as the phone holds it; the send files it on the
+//                       account itself so it never depends on the phone's sync
 // Reply: { ok:true, sent:true|false, reason?, archived:bool, pdfBlob }
 //   sent:false means the caller should fall back to the device share sheet;
 //   the PDF is archived either way (when blob storage is up).
@@ -16,7 +18,7 @@
 const { getContainers, getPrincipal, ensureUser, json } = require('../shared/auth');
 const { getEwtContainer, safeName } = require('../shared/blob');
 const { sendGraphMail } = require('../shared/mail');
-const { putSafetyCopy, jhaFileName } = require('../shared/jobBookSafety');
+const { putSafetyCopy, jhaFileName, fileSentRecord } = require('../shared/safety');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -78,32 +80,24 @@ module.exports = async function (context, req) {
     mail = await sendGraphMail(context, { fromEmail: me.email, subject, text, recipients, fileName, pdfB64 });
   }
 
-  // ---- Stamp the JHA in the user's synced records (never blocks the reply) ----
+  // ---- File + stamp the JHA on the user's account (never blocks the reply) ----
+  let onAccount = false;
   try {
-    const jhaId = str(s.jhaId, 60);
-    if (jhaId) {
-      const now = new Date().toISOString();
-      const { records } = await getContainers();
-      const docId = me.id + ':jha_records';
-      let doc = null;
-      try { doc = (await records.item(docId, me.id).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
-      if (doc && Array.isArray(doc.data)) {
-        const j = doc.data.find((x) => x && x.id === jhaId);
-        if (j) {
-          j.emailedTo = recipients;
-          j.sent = !!mail.sent;
-          j.sentTs = now;
-          if (pdfBlobPath) j.pdfBlob = pdfBlobPath;
-          j.updatedAt = now;
-          doc.updatedAt = now;
-          await records.items.upsert(doc);
-        }
-      }
-    }
+    const { records } = await getContainers();
+    const stored = await fileSentRecord(context.log, records, {
+      ownerId: me.id, ownerEmail: me.email, type: 'jha_records', id: str(s.jhaId, 60), record: body.record,
+      stamp: (j, now) => {
+        // A copy saved with nobody picked must not hide that it was emailed earlier.
+        if (recipients.length || !j.sent) { j.emailedTo = recipients; j.sent = !!mail.sent; }
+        j.sentTs = now;
+        if (pdfBlobPath) j.pdfBlob = pdfBlobPath;
+      },
+    });
+    onAccount = !!stored;
   } catch (e) {
     context.log.error('send-jha record stamp', e);
   }
 
-  if (mail.sent) return json(context, 200, { ok: true, sent: true, recipients: recipients, archived: !!pdfBlobPath, pdfBlob: pdfBlobPath, jobBook: !!jobBookFile });
-  return json(context, 200, { ok: true, sent: false, reason: mail.reason, detail: mail.detail, archived: !!pdfBlobPath, pdfBlob: pdfBlobPath, jobBook: !!jobBookFile });
+  if (mail.sent) return json(context, 200, { ok: true, sent: true, recipients: recipients, archived: !!pdfBlobPath, pdfBlob: pdfBlobPath, jobBook: !!jobBookFile, onAccount });
+  return json(context, 200, { ok: true, sent: false, reason: mail.reason, detail: mail.detail, archived: !!pdfBlobPath, pdfBlob: pdfBlobPath, jobBook: !!jobBookFile, onAccount });
 };

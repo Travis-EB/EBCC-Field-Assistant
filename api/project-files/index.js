@@ -6,9 +6,21 @@
 // GET    ?project=<code>&name=<file>  -> streams the file
 // POST   { project, name, contentType, data } (data = base64 or data URI) -> uploads
 // DELETE ?project=<code>&name=<file>  -> admin only
-const { getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
+const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
+const { noteSsspUpload } = require('../shared/safety');
 const { getJobBooksContainer, safeName, safeFileName } = require('../shared/blob');
 const { BlobSASPermissions } = require('@azure/storage-blob');
+
+// An SSSP is a file in the job's Safety folder whose name starts "SSSP". Each
+// upload is noted on the uploader's account (and on the blob) so it shows under
+// that person in Manage Users, the way JHAs, talks and incident reports do.
+const isSssp = (folder, name) => folder === 'Safety' && /^sssp/i.test(String(name || ''));
+async function noteSssp(context, me, project, name, remove, forUserId) {
+  try {
+    const { records } = await getContainers();
+    await noteSsspUpload(context.log, records, forUserId ? { id: forUserId } : me, project, name, remove);
+  } catch (e) { context.log.warn('sssp note: ' + (e.message || e)); }
+}
 
 const MAX_SINGLE_B64 = 12 * 1024 * 1024; // small files come up in one shot (~9MB real)
 const MAX_CHUNK_B64 = 8 * 1024 * 1024;   // large files arrive as staged 4MB blocks
@@ -175,7 +187,8 @@ module.exports = async function (context, req) {
       if (mode === 'commit') {
         const blockIds = Array.isArray(body.blockIds) ? body.blockIds.map(String) : [];
         if (!blockIds.length || blockIds.length > 200) return json(context, 400, { error: 'Bad block list.' });
-        await bc.commitBlockList(blockIds, { blobHTTPHeaders: { blobContentType: contentType } });
+        await bc.commitBlockList(blockIds, Object.assign({ blobHTTPHeaders: { blobContentType: contentType } }, isSssp(folder, name) ? { metadata: { uploadedby: String(me.id) } } : {}));
+        if (isSssp(folder, name)) await noteSssp(context, me, project, name, false);
         return json(context, 200, { ok: true, name: name });
       }
 
@@ -184,9 +197,10 @@ module.exports = async function (context, req) {
       if (b64.startsWith('data:')) b64 = b64.slice(b64.indexOf(',') + 1);
       if (b64.length < 4) return json(context, 400, { error: 'Empty file.' });
       if (b64.length > MAX_SINGLE_B64) return json(context, 400, { error: 'Too large for single upload — use staged blocks.' });
-      await bc.uploadData(Buffer.from(b64, 'base64'), {
+      await bc.uploadData(Buffer.from(b64, 'base64'), Object.assign({
         blobHTTPHeaders: { blobContentType: contentType },
-      });
+      }, isSssp(folder, name) ? { metadata: { uploadedby: String(me.id) } } : {}));
+      if (isSssp(folder, name)) await noteSssp(context, me, project, name, false);
       return json(context, 200, { ok: true, name: name });
     }
 
@@ -196,7 +210,11 @@ module.exports = async function (context, req) {
       const name = safeFileName((req.query && req.query.name) || '');
       const folder = safeFileName((req.query && req.query.folder) || '');
       if (!project || !name) return json(context, 400, { error: 'project and name required.' });
-      try { await container.getBlockBlobClient(project + '/' + (folder ? folder + '/' : '') + name).delete(); } catch (e) { if (e.statusCode !== 404) throw e; }
+      const gone = container.getBlockBlobClient(project + '/' + (folder ? folder + '/' : '') + name);
+      let uploader = '';
+      if (isSssp(folder, name)) { try { uploader = ((await gone.getProperties()).metadata || {}).uploadedby || ''; } catch (e) { /* already gone, or no tag */ } }
+      try { await gone.delete(); } catch (e) { if (e.statusCode !== 404) throw e; }
+      if (uploader) await noteSssp(context, me, project, name, true, uploader);
       return json(context, 200, { ok: true });
     }
 

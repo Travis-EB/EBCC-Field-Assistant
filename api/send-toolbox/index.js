@@ -9,7 +9,7 @@
 const { getContainers, getPrincipal, ensureUser, json } = require('../shared/auth');
 const { getEwtContainer, safeName } = require('../shared/blob');
 const { sendGraphMail } = require('../shared/mail');
-const { putSafetyCopy, talkFileName } = require('../shared/jobBookSafety');
+const { putSafetyCopy, talkFileName, fileSentRecord } = require('../shared/safety');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -116,34 +116,27 @@ module.exports = async function (context, req) {
   let mail = { ok: false, reason: 'no-recipients' };
   if (recipients.length) mail = await sendGraphMail(context, { fromEmail: me.email, subject, text, recipients, fileName, pdfB64, attachments });
 
-  // ---- Stamp the report in the user's synced records (never blocks the reply) ----
+  // ---- File + stamp the talk on the user's account (never blocks the reply) ----
+  // body.record is the talk as the phone holds it; the send files it itself so
+  // it never depends on the phone's own sync.
+  let onAccount = false;
   try {
-    const recordId = str(s.recordId, 60);
-    if (recordId) {
-      const now = new Date().toISOString();
-      const { records } = await getContainers();
-      const docId = me.id + ':toolbox_records';
-      let doc = null;
-      try { doc = (await records.item(docId, me.id).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
-      if (doc && Array.isArray(doc.data)) {
-        const r = doc.data.find((x) => x && x.id === recordId);
-        if (r) {
-          r.emailedTo = recipients;
-          r.sent = !!mail.sent;
-          r.sentTs = now;
-          if (pdfBlobPath) r.pdfBlob = pdfBlobPath;
-          if (photoBlobs.length) r.photoBlobs = photoBlobs;
-          r.updatedAt = now;
-          doc.updatedAt = now;
-          await records.items.upsert(doc);
-        }
-      }
-    }
+    const { records } = await getContainers();
+    const stored = await fileSentRecord(context.log, records, {
+      ownerId: me.id, ownerEmail: me.email, type: 'toolbox_records', id: str(s.recordId, 60), record: body.record,
+      stamp: (r, now) => {
+        if (recipients.length || !r.sent) { r.emailedTo = recipients; r.sent = !!mail.sent; }
+        r.sentTs = now;
+        if (pdfBlobPath) r.pdfBlob = pdfBlobPath;
+        if (photoBlobs.length) r.photoBlobs = photoBlobs;
+      },
+    });
+    onAccount = !!stored;
   } catch (e) {
     context.log.error('send-toolbox record stamp', e);
   }
 
-  const out = { ok: true, recipients, archived: !!pdfBlobPath, jobBook: !!jobBookFile, pdfBlob: pdfBlobPath, photoBlobs, photosArchived: photoBlobs.length, photosAttached: attachments.length };
+  const out = { ok: true, recipients, archived: !!pdfBlobPath, jobBook: !!jobBookFile, onAccount, pdfBlob: pdfBlobPath, photoBlobs, photosArchived: photoBlobs.length, photosAttached: attachments.length };
   if (mail.sent) return json(context, 200, Object.assign(out, { sent: true }));
   return json(context, 200, Object.assign(out, { sent: false, reason: mail.reason, detail: mail.detail }));
 };

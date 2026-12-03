@@ -2596,7 +2596,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
     <div id="aj-pane-safety" style="display:none">
       <div class="ewt-section">
         <div class="aj-tasks-sum"><h3 style="margin:0">Safety records on this job</h3><span class="aj-tjs" id="aj-saf-sum"></span><button type="button" class="btn aj-mini" id="aj-saf-refresh" style="margin-left:auto">Refresh</button></div>
-        <div class="ewt-hint">Every JHA, tailgate talk and incident report anyone has filed against this job. Open PDF shows the signed copy.</div>
+        <div class="ewt-hint">Every JHA, tailgate talk and incident report anyone has filed against this job, plus the job’s SSSP. Open PDF shows the signed copy.</div>
         <div id="aj-saf-list"><div class="empty">Loading…</div></div>
       </div>
     </div>
@@ -8762,10 +8762,13 @@ function jbSafetyParse(f) {
   const out = { f: f, group: g.id, day: '', title: name, sub: jbFmtSize(f.size) + (f.lastModified ? ' · saved ' + new Date(f.lastModified).toLocaleDateString() : ''), sort: saved };
   if (!g.dated) return out;
   // "JHA 2026-11-18 - Tony Blood.pdf", "Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf",
-  // "Incident 2026-11-18 - Injury - a1b2.pdf" (the names the app gives them when they are sent)
+  // "Incident 2026-11-18 - IR-26-007 - Injury.pdf" (the names the app gives them when they are sent;
+  // incident reports from before numbering are "Incident 2026-11-18 - Injury - a1b2.pdf")
   const m = /^(?:JHA|Tailgate Talk|Incident) (\d{4}-\d{2}-\d{2}) - (.+?)(?: - ([A-Za-z0-9]{4}))?\.pdf$/i.exec(name);
   if (!m) return out;   // named by hand: keep the file name, order it by when it was saved
-  const what = g.id === 'jha' && m[3] ? m[2] + ' - ' + m[3] : m[2];
+  let what = g.id === 'jha' && m[3] ? m[2] + ' - ' + m[3] : m[2];
+  // "IR-26-007 - Vehicle _ Equipment" -> "IR-26-007 · Vehicle / Equipment" (a file name cannot hold the slash)
+  if (g.id === 'incident') what = what.replace(/ _ /g, ' / ').replace(/^(IR-\d{2}-\d{3,}) - /i, '$1 · ');
   out.day = m[1];
   // this year's records drop the year so the line stays short on a phone
   const thisYear = m[1].slice(0, 4) === String(new Date().getFullYear());
@@ -10436,6 +10439,7 @@ document.getElementById('jha-send-btn').addEventListener('click', async () => {
           signedCount: sos.filter(s => s.sig).length, rosterCount: sos.length,
           injuredNames: sos.filter(s => s.injured === 'yes').map(s => s.name),
         },
+        record: j,   // the server files the JHA on the account with the PDF — no waiting on this phone's sync
       }),
     });
     const res = await r.json().catch(() => null);
@@ -11196,26 +11200,65 @@ function ajRenderSafety() {
   if (!c || !c.data) { list.innerHTML = '<div class="empty">Loading…</div>'; sum.textContent = ''; return; }
   const d = c.data;
   if (d.error) { list.innerHTML = '<div class="empty">Could not load the records — tap Refresh to try again.</div>'; sum.textContent = ''; return; }
-  const jha = d.jha || [], talks = d.talks || [], irs = d.incidents || [];
-  sum.textContent = (jha.length + talks.length + irs.length) ? jha.length + ' JHA' + (jha.length === 1 ? '' : 's') + ' · ' + talks.length + ' talk' + (talks.length === 1 ? '' : 's') + ' · ' + irs.length + ' incident' + (irs.length === 1 ? '' : 's') : 'Nothing filed yet';
+  const jha = d.jha || [], talks = d.talks || [], irs = d.incidents || [], sssp = d.sssp || [];
+  // PDFs in the job's Safety folder that have no record behind them (the record
+  // aged off the filer's account, or has not synced from the phone that filed it)
+  const arch = k => (d.archived || []).filter(x => x.kind === k);
+  const aJha = arch('jha'), aTalk = arch('talk'), aIr = arch('incident');
+  const nJha = jha.length + aJha.length, nTalk = talks.length + aTalk.length, nIr = irs.length + aIr.length;
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  sum.textContent = (nJha + nTalk + nIr + sssp.length)
+    ? plural(nJha, 'JHA', 'JHAs') + ' · ' + plural(nTalk, 'talk', 'talks') + ' · ' + plural(nIr, 'incident', 'incidents') + (sssp.length ? ' · ' + plural(sssp.length, 'SSSP', 'SSSPs') : '')
+    : 'Nothing filed yet';
   const sent = r => r.sentTs ? '<div class="aj-tjs">' + (r.sent ? 'Emailed ' : 'Saved ') + ajAgo(r.sentTs) + (r.emailedTo && r.emailedTo.length ? ' to ' + escHTML(r.emailedTo.join(', ')) : '') + '</div>' : '';
   const pdf = r => r.pdfUrl ? '<a class="btn aj-mini" href="' + escAttr(r.pdfUrl) + '" target="_blank" rel="noopener">Open PDF</a>' : '<span class="aj-tjs">PDF not archived</span>';
   const card = (kind, cls, title, r, body) =>
     '<details class="aj-min"><summary><span class="aj-kind' + cls + '">' + kind + '</span><span class="aj-min-date">' + ajFmt(r.date) + '</span><span class="aj-min-title">' + escHTML(title) + '</span><span class="aj-tjs">' + escHTML(r.ownerName || '') + '</span></summary>' +
     '<div class="aj-saf-body">' + body + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + pdf(r) + '</div>' + sent(r) + '</div></details>';
   const line = (k, v) => v ? '<div><span class="aj-tjs">' + k + ':</span> ' + escHTML(v) + '</div>' : '';
+  // A PDF with no record: all we know is what its file name says.
+  const ARCH_NOTE = '<div class="aj-tjs">Archived PDF — the details are in the PDF. The full record is not on the filer’s account: it is older than the account keeps, or it has not synced from the phone that filed it yet.</div>';
+  const slash = t => String(t || '').replace(/ _ /g, ' / ');
+  const archCard = (kind, cls, x) => card(kind, cls,
+    (kind === 'Incident' ? (x.number ? x.number + ' · ' : '') + (slash(x.type) || 'Incident') : (x.who || kind)) + ' · PDF only',
+    { date: x.date, ownerName: '', pdfUrl: x.pdfUrl }, ARCH_NOTE);
+  // newest first within a group, records and PDF-only rows together; long groups open in full on request
+  const group = (id, label, cards) => {
+    if (!cards.length) return '';
+    cards.sort((x, y) => String(y.date).localeCompare(String(x.date)));
+    const all = !!ajSafAll[p.code + ':' + id] || cards.length <= AJ_SAF_PREVIEW + 2;
+    return '<div class="aj-glabel">' + label + ' (' + cards.length + ')</div>' + (all ? cards : cards.slice(0, AJ_SAF_PREVIEW)).map(c => c.html).join('') +
+      (all ? '' : '<button type="button" class="btn aj-mini" data-aj-saf-all="' + id + '" style="margin:2px 0 10px">Show all ' + cards.length + '</button>');
+  };
   let html = '';
-  if (jha.length) html += '<div class="aj-glabel">JHAs (' + jha.length + ')</div>' + jha.map(r => card('JHA', ' is-jha', (r.preparedBy ? 'Prepared by ' + r.preparedBy : 'JHA') + ' · ' + r.signedCount + ' of ' + r.total + ' signed' + (r.injuredCount ? ' · ⚠ ' + r.injuredCount + ' injured' : ''), r,
-    line('Work', r.description) + line('Hazards marked yes', (r.hazards || []).join(', ')) + (r.steps ? '<div><span class="aj-tjs">Steps:</span> ' + r.steps + '</div>' : ''))).join('');
-  if (talks.length) html += '<div class="aj-glabel">Tailgate talks (' + talks.length + ')</div>' + talks.map(r => card('Talk', ' is-la', (r.leader ? r.leader + ' · ' : '') + r.attendees + ' attendee' + (r.attendees === 1 ? '' : 's'), r,
-    line('Topics', (r.topics || []).join(', ')) + line('Comments', r.comments))).join('');
-  if (irs.length) html += '<div class="aj-glabel">Incident reports (' + irs.length + ')</div>' + irs.map(r => card('Incident', ' is-ir', (r.type || 'Incident') + (r.time ? ' · ' + r.time : '') + (r.involved ? ' · ' + r.involved : '') + (irUpdates(r).length ? ' · ' + irUpdates(r).length + ' update' + (irUpdates(r).length === 1 ? '' : 's') : ''), r,
-    line('What happened', r.desc) + line('Where', r.location) + line('Injuries', r.injury) + line('Action taken', r.action) + line('Reported by', r.reporter) +
+  if (sssp.length) html += '<div class="aj-glabel">SSSP’s (' + sssp.length + ')</div>' + sssp.map(x =>
+    '<div class="aj-min" style="display:flex;align-items:center;gap:10px;padding:10px 12px"><span class="aj-kind is-jha">SSSP</span>' +
+    '<span class="aj-min-title" style="flex:1;min-width:0">' + escHTML(String(x.name).replace(/^sssp\s*-\s*/i, '').replace(/\.[a-z0-9]+$/i, '') || x.name) + '</span>' +
+    '<span class="aj-tjs">' + (x.savedAt ? ajAgo(x.savedAt) : '') + '</span>' +
+    (x.url ? '<a class="btn aj-mini" href="' + escAttr(x.url) + '" target="_blank" rel="noopener">Open</a>' : '') + '</div>').join('');
+  html += group('jha', 'JHAs', jha.map(r => ({ date: r.date, html: card('JHA', ' is-jha', (r.preparedBy ? 'Prepared by ' + r.preparedBy : 'JHA') + ' · ' + r.signedCount + ' of ' + r.total + ' signed' + (r.injuredCount ? ' · ⚠ ' + r.injuredCount + ' injured' : ''), r,
+    line('Work', r.description) + line('Hazards marked yes', (r.hazards || []).join(', ')) + (r.steps ? '<div><span class="aj-tjs">Steps:</span> ' + r.steps + '</div>' : '')) }))
+    .concat(aJha.map(x => ({ date: x.date, html: archCard('JHA', ' is-jha', x) }))));
+  html += group('talk', 'Tailgate talks', talks.map(r => ({ date: r.date, html: card('Talk', ' is-la', (r.leader ? r.leader + ' · ' : '') + r.attendees + ' attendee' + (r.attendees === 1 ? '' : 's'), r,
+    line('Topics', (r.topics || []).join(', ')) + line('Comments', r.comments)) }))
+    .concat(aTalk.map(x => ({ date: x.date, html: archCard('Talk', ' is-la', x) }))));
+  html += group('incident', 'Incident reports', irs.map(r => ({ date: r.date, html: card('Incident', ' is-ir', (r.number ? r.number + ' · ' : '') + (r.type || 'Incident') + (r.time ? ' · ' + r.time : '') + (r.involved ? ' · ' + r.involved : '') + (irUpdates(r).length ? ' · ' + irUpdates(r).length + ' update' + (irUpdates(r).length === 1 ? '' : 's') : ''), r,
+    line('Report No.', r.number) + line('What happened', r.desc) + line('Where', r.location) + line('Injuries', r.injury) + line('Action taken', r.action) + line('Reported by', r.reporter) +
     ((r.photoUrls && r.photoUrls.length) ? '<div class="aj-saf-photos">' + r.photoUrls.map(u => '<a href="' + escAttr(u) + '" target="_blank" rel="noopener"><img src="' + escAttr(u) + '" loading="lazy" alt="Incident photo"></a>').join('') + '</div>'
       : (r.thumb ? '<div class="aj-saf-photos"><img src="' + escAttr(r.thumb) + '" alt="Incident photo"></div>' : '')) +
-    (irUpdates(r).length ? '<div style="margin-top:8px"><div class="aj-tjs" style="font-weight:700">Follow-up log (' + irUpdates(r).length + ')</div>' + irLogHtml(r) + '</div>' : ''))).join('');
-  list.innerHTML = html || '<div class="empty">No JHAs, tailgate talks or incident reports have been filed against this job yet.</div>';
+    (irUpdates(r).length ? '<div style="margin-top:8px"><div class="aj-tjs" style="font-weight:700">Follow-up log (' + irUpdates(r).length + ')</div>' + irLogHtml(r) + '</div>' : '')) }))
+    .concat(aIr.map(x => ({ date: x.date, html: archCard('Incident', ' is-ir', x) }))));
+  list.innerHTML = html || '<div class="empty">No JHAs, tailgate talks, incident reports or SSSPs have been filed against this job yet.</div>';
 }
+const AJ_SAF_PREVIEW = 10;   // rows shown per group before "Show all"
+const ajSafAll = {};          // "<code>:<group>" -> showing every row
+document.addEventListener('click', (e) => {
+  const t = e.target.closest ? e.target.closest('[data-aj-saf-all]') : null;
+  const p = t && ajProj();
+  if (!p) return;
+  ajSafAll[p.code + ':' + t.getAttribute('data-aj-saf-all')] = true;
+  ajRenderSafety();
+});
 // ---- Site photos (job-books/<code>/Site Photos/<date>-<stamp>-<n>.jpg) ----
 const AJ_PHOTO_FOLDER = 'Site Photos';
 const AJ_PHOTOS = {};   // code -> { at, files, loading }
@@ -11984,7 +12027,7 @@ function irRenderList() {
     html += mine.map(r => {
       const snippet = String(r.desc || '').slice(0, 70);
       return '<div class="equipment-card" style="grid-template-columns:1fr auto' + (r.status === 'draft' ? ' auto' : '') + ';cursor:pointer" data-ir-open="' + escAttr(r.id) + '">' +
-        '<div><div class="name">' + escHTML(jhaFmtDate(r.date)) + (r.time ? ' · ' + escHTML(r.time) : '') + (r.type ? ' · ' + escHTML(r.type) : '') + '</div>' +
+        '<div><div class="name">' + (r.number ? escHTML(r.number) + ' · ' : '') + escHTML(jhaFmtDate(r.date)) + (r.time ? ' · ' + escHTML(r.time) : '') + (r.type ? ' · ' + escHTML(r.type) : '') + '</div>' +
         '<div class="rate">' +
           (r.status === 'draft'
             ? '<span style="color:#d97706;font-weight:700">Draft — not submitted</span> · '
@@ -12028,7 +12071,7 @@ function irOpenEditor(id) {
   irCurrentId = id;
   document.getElementById('ir-picker').style.display = 'none';
   document.getElementById('ir-editor').style.display = '';
-  document.getElementById('ir-ed-title').textContent = 'Incident Report — ' + (irIsOffsite(r) ? 'Off-site' : (r.projectName || r.projectCode));
+  document.getElementById('ir-ed-title').textContent = 'Incident Report' + (r.number ? ' ' + r.number : '') + ' — ' + (irIsOffsite(r) ? 'Off-site' : (r.projectName || r.projectCode));
   document.getElementById('ir-location-label').textContent = irIsOffsite(r) ? 'Where it happened' : 'Location on site';
   document.getElementById('ir-location').placeholder = irIsOffsite(r) ? 'e.g. the shop, Hwy 380 near Prosper, Riverside pit' : 'e.g. north pad, haul road near the scale';
   document.getElementById('ir-date').value = r.date || '';
@@ -12139,7 +12182,7 @@ function irFormatText(r, latest) {
   const lines = [];
   if (latest) lines.push('UPDATE added ' + irFmtStamp(latest.ts) + ' by ' + (latest.by || 'Unknown') + ':', latest.text, '',
     'The original report is below, unchanged, followed by the full log. The PDF is attached.', '', '----------------------------------------', '');
-  lines.push('EBCC INCIDENT REPORT');
+  lines.push('EBCC INCIDENT REPORT' + (r.number ? ' ' + r.number : ''));
   lines.push('Project: ' + irProjLabel(r));
   lines.push('Date: ' + jhaFmtDate(r.date) + (r.time ? ' ' + r.time : '') + ' · Reported by: ' + (r.reporter || '—'));
   lines.push('Type: ' + (r.type || '—'));
@@ -12200,14 +12243,16 @@ async function irBuildPDF(r, photoData) {
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(...INK);
   doc.text('Incident Report', M, y + 12);
+  // the company-wide report number, top right, so a printed copy can be matched to the app
+  if (r.number) { doc.setFontSize(11.5); doc.text('No. ' + String(r.number), W - M, y + 4, { align: 'right' }); }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GRAY);
-  doc.text('EBCC Field Assistant', W - M, y + 12, { align: 'right' });
+  doc.text('EBCC Field Assistant', W - M, y + (r.number ? 16 : 12), { align: 'right' });
   y += 22;
   doc.setDrawColor(...PEACH); doc.setLineWidth(1.5); doc.line(M, y, W - M, y);
   y += 20;
 
   doc.setFontSize(9.5); doc.setTextColor(...INK);
-  [
+  (r.number ? [['Report No.', String(r.number)]] : []).concat([
     ['Project', irProjLabel(r)],
     ['Date / Time', jhaFmtDate(r.date) + (r.time ? '  ' + r.time : '')],
     ['Reported By', r.reporter || '—'],
@@ -12215,7 +12260,7 @@ async function irBuildPDF(r, photoData) {
     ['Person(s) Involved', r.involved || '—'],
     ['Location', r.location || '—'],
     ['Witnesses', r.witnesses || '—'],
-  ].forEach(pair => {
+  ]).forEach(pair => {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...INK);
     const t = doc.splitTextToSize(clean(pair[1]) || '—', CW - 118 - PAD);
     ensure(t.length * LH);
@@ -12293,21 +12338,48 @@ async function irBuildPDF(r, photoData) {
 // irPostPdf builds and posts; opts.update is the log entry that prompted the
 // send (subject and lead-in say UPDATE), opts.ownerId is whose report it is
 // when an admin adds to someone else's log from Manage Users.
+// Every incident report has a company-wide number (IR-26-001: year, then the
+// count for that year). The server hands it out — asked for before the PDF is
+// built so the number is printed on it. If the server cannot be reached the
+// report still goes; it is numbered when it lands.
+async function irNumber(rec) {
+  if (rec.number) return rec.number;
+  try {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+    const r = await fetch('/api/send-incident', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
+      body: JSON.stringify({ mode: 'number', summary: { reportId: rec.id, date: rec.date, time: rec.time } }) });
+    if (timer) clearTimeout(timer);
+    const j = await r.json().catch(() => null);
+    if (j && j.ok && j.number) {
+      rec.number = j.number;
+      irStampSubmitted(rec.id, x => { x.number = j.number; });
+      return j.number;
+    }
+  } catch (e) {}
+  return '';
+}
 async function irPostPdf(rec, recipients, opts) {
   opts = opts || {};
+  await irNumber(rec);
   const pending = opts.ownerId ? [] : irPendingGet(rec.id);   // full-size photos still on this device
   const pdfPhotos = pending.length ? pending : (rec.photos || []).map(p => p.thumb || p.data).filter(Boolean);
   let doc;
   try { doc = await irBuildPDF(rec, pdfPhotos); }
   catch (e) { const err = new Error(e && e.message ? e.message : String(e)); err.irPdf = true; throw err; }
-  const fileName = 'Incident_' + (irIsOffsite(rec) ? 'Offsite' : String(rec.projectCode || 'project').replace(/[^a-z0-9]/gi, '_')) + '_' + (rec.date || '') + '.pdf';
-  const subject = 'Incident Report' + (opts.update ? ' UPDATE' : '') + ' - ' + (irIsOffsite(rec) ? 'Off-site' : (rec.projectName || rec.projectCode || '')) + ' - ' + jhaFmtDate(rec.date) + (rec.type ? ' - ' + rec.type : '');
+  const fileName = 'Incident_' + (rec.number ? rec.number + '_' : '') + (irIsOffsite(rec) ? 'Offsite' : String(rec.projectCode || 'project').replace(/[^a-z0-9]/gi, '_')) + '_' + (rec.date || '') + '.pdf';
+  const subject = 'Incident Report' + (rec.number ? ' ' + rec.number : '') + (opts.update ? ' UPDATE' : '') + ' - ' + (irIsOffsite(rec) ? 'Off-site' : (rec.projectName || rec.projectCode || '')) + ' - ' + jhaFmtDate(rec.date) + (rec.type ? ' - ' + rec.type : '');
+  // The report itself rides along, so the server files it on the account with
+  // the PDF — it does not wait for this phone's own sync. (Not when an admin
+  // re-issues someone else's report: that one is already on its owner's account.)
+  const mine = opts.ownerId ? null : (irReadSubmitted().find(x => x.id === rec.id) || null);
   const body = {
     subject, text: irFormatText(rec, opts.update || null), recipients, fileName, pdf: doc.output('datauristring'),
     summary: { reportId: rec.id, date: rec.date, projectCode: rec.projectCode, projectName: rec.projectName, type: rec.type },
     photos: pending,                                              // originals to archive + attach
     photoBlobs: (rec.photoBlobs || []).map(p => p && p.path).filter(Boolean),   // already archived — re-attach from the store
   };
+  if (mine) body.record = mine;
   if (opts.ownerId) body.ownerId = opts.ownerId;
   const r = await fetch('/api/send-incident', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const res = await r.json().catch(() => null);
@@ -12315,7 +12387,9 @@ async function irPostPdf(rec, recipients, opts) {
 }
 async function irSendPdf(rec, recipients, opts) {
   const el = document.getElementById('ir-send-status');
-  const setStatus = (msg, color) => { if (el) { el.textContent = msg; el.style.color = color || 'var(--dark)'; } };
+  // opts.quiet: sent in the background (see safetySweep) — only talk on screen if this report is the one open
+  const onScreen = () => !(opts && opts.quiet) || irCurrentId === rec.id;
+  const setStatus = (msg, color) => { if (el && onScreen()) { el.textContent = msg; el.style.color = color || 'var(--dark)'; } };
   setStatus(opts && opts.update ? 'Emailing the updated report…' : 'Emailing…', 'var(--gray)');
   let out;
   try { out = await irPostPdf(rec, recipients, opts); }
@@ -12332,11 +12406,16 @@ async function irSendPdf(rec, recipients, opts) {
       x.sentTs = new Date().toISOString();
       if (res.pdfBlob) x.pdfBlob = res.pdfBlob;
       if (Array.isArray(res.photoBlobs) && res.photoBlobs.length) x.photoBlobs = res.photoBlobs;
+      if (res.number) x.number = res.number;
+      delete x.pendingTo;
     });
     // Originals reached the store — the device copy is no longer needed.
     if (res.archived && Array.isArray(res.photoBlobs) && res.photoBlobs.length >= pending.length) irPendingSet(rec.id, null);
-    if (stamped && irCurrentId === rec.id) irRenderPhotos(Object.assign({}, stamped, { status: 'submitted' }));
-    if (res.sent || res.reason === 'no-recipients') { irRenderSendStatus(stamped); return; }
+    if (stamped && irCurrentId === rec.id) {
+      irRenderPhotos(Object.assign({}, stamped, { status: 'submitted' }));
+      document.getElementById('ir-ed-title').textContent = 'Incident Report' + (stamped.number ? ' ' + stamped.number : '') + ' — ' + (irIsOffsite(stamped) ? 'Off-site' : (stamped.projectName || stamped.projectCode));
+    }
+    if (res.sent || res.reason === 'no-recipients') { if (onScreen()) irRenderSendStatus(stamped); return; }
     setStatus('Email service unavailable (' + (res.reason || 'unknown') + ') — the report is saved on your account; use "Email PDF again" later.', 'var(--red)');
     return;
   }
@@ -12882,9 +12961,11 @@ function tbBuildPDF(r) {
   }
   return doc;
 }
-async function tbSendPdf(rec, recipients) {
+async function tbSendPdf(rec, recipients, opts) {
   const el = document.getElementById('tb-send-status');
-  const setStatus = (m, c) => { if (el) { el.textContent = m; el.style.color = c || 'var(--dark)'; } };
+  // opts.quiet: sent in the background (see safetySweep) — only talk on screen if this talk is the one open
+  const onScreen = () => !(opts && opts.quiet) || tbCurrentId === rec.id;
+  const setStatus = (m, c) => { if (el && onScreen()) { el.textContent = m; el.style.color = c || 'var(--dark)'; } };
   let doc;
   try { doc = tbBuildPDF(rec); } catch (e) { setStatus('Could not build the PDF: ' + (e && e.message ? e.message : e), 'var(--red)'); return; }
   const fileName = 'TailgateTalk_' + String(rec.projectCode || 'project').replace(/[^a-z0-9]/gi, '_') + '_' + (rec.date || '') + '.pdf';
@@ -12894,12 +12975,13 @@ async function tbSendPdf(rec, recipients) {
     const r = await fetch('/api/send-toolbox', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ subject, text: tbFormatText(rec), recipients, fileName, pdf: doc.output('datauristring'),
-        summary: { recordId: rec.id, date: rec.date, projectCode: rec.projectCode, projectName: rec.projectName, attendees: (rec.signoffs || []).length } }),
+        summary: { recordId: rec.id, date: rec.date, projectCode: rec.projectCode, projectName: rec.projectName, attendees: (rec.signoffs || []).length },
+        record: tbReadSubmitted().find(x => x.id === rec.id) || undefined }),   // the server files the talk on the account with the PDF
     });
     const res = await r.json().catch(() => null);
     if (res && res.ok) {
-      const stamped = tbStampSubmitted(rec.id, x => { x.emailedTo = res.recipients || recipients; x.sent = !!res.sent; x.sentTs = new Date().toISOString(); if (res.pdfBlob) x.pdfBlob = res.pdfBlob; });
-      if (res.sent || res.reason === 'no-recipients') { tbRenderSendStatus(stamped); return; }
+      const stamped = tbStampSubmitted(rec.id, x => { x.emailedTo = res.recipients || recipients; x.sent = !!res.sent; x.sentTs = new Date().toISOString(); if (res.pdfBlob) x.pdfBlob = res.pdfBlob; delete x.pendingTo; });
+      if (res.sent || res.reason === 'no-recipients') { if (onScreen()) tbRenderSendStatus(stamped); return; }
       setStatus('Email service unavailable (' + (res.reason || 'unknown') + ') — the record is saved on your account; use "Email PDF again" later.', 'var(--red)');
       return;
     }
@@ -12967,6 +13049,7 @@ document.getElementById('tb-submit').addEventListener('click', () => {
   const rec = Object.assign({}, r);
   delete rec.status;
   rec.submittedAt = new Date().toISOString(); rec.updatedAt = rec.submittedAt;
+  if (recipients.length) rec.pendingTo = recipients;   // who it is for, if it has to be sent later (offline now)
   const submitted = tbReadSubmitted(); submitted.push(rec); tbWriteSubmitted(submitted);
   tbWriteDrafts(tbReadDrafts().filter(x => x.id !== r.id));
   tbOpenEditor(rec.id);
@@ -13042,6 +13125,7 @@ document.getElementById('ir-submit').addEventListener('click', () => {
     delete rec.status;
     rec.submittedAt = new Date().toISOString();
     rec.updatedAt = rec.submittedAt;
+    if (recipients.length) rec.pendingTo = recipients;   // who it is for, if it has to be sent later (offline now)
     // Full-size photos stay on this device (pending upload) — the synced
     // record carries small thumbnails so the account doc stays light.
     const fulls = (r.photos || []).map(p => p.data).filter(Boolean);
@@ -13082,6 +13166,86 @@ window.addEventListener('ebcc-ir-updated', () => {
   if (cur && cur.status === 'submitted') irRenderLog(cur);
 });
 window.addEventListener('pagehide', irFlushFields);
+
+// ============================================================
+// Safety outbox — nothing filed should be left sitting on a phone.
+// Runs once the app has signed in and pulled the account (so a send
+// the server already has is never repeated), and again when signal
+// comes back:
+//   - an incident report or tailgate talk submitted with no signal
+//     goes out now (PDF archived, Job Book copy, email to whoever it
+//     was for — the office always gets incident reports);
+//   - a JHA from an earlier day that was signed but never emailed —
+//     or signed again after its last copy — gets a copy saved for the
+//     office and the Job Book. Nobody is emailed by this; that stays
+//     the foreman's call.
+// ============================================================
+let safetySweepBusy = false;
+function jhaStampById(id, fn) {
+  const all = jhaRead();
+  const j = all.find(x => x.id === id);
+  if (!j) return null;
+  fn(j);
+  j.updatedAt = new Date().toISOString();
+  jhaWriteAll(all);
+  return j;
+}
+async function jhaFileCopy(j) {
+  let doc;
+  try { doc = jhaBuildPDF(j); } catch (e) { return false; }
+  const sos = j.signoffs || [];
+  const r = await fetch('/api/send-jha', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      subject: 'JHA - ' + (j.projectName || j.projectCode || '') + ' - ' + jhaFmtDate(j.date), text: jhaFormatText(j), recipients: [],
+      fileName: 'JHA_' + String(j.projectCode || 'project').replace(/[^a-z0-9]/gi, '_') + '_' + (j.date || '') + '.pdf', pdf: doc.output('datauristring'),
+      summary: { jhaId: j.id, date: j.date, projectCode: j.projectCode, projectName: j.projectName, preparedBy: j.preparedBy, contractor: j.contractor,
+        signedCount: sos.filter(s => s.sig).length, rosterCount: sos.length, injuredNames: sos.filter(s => s.injured === 'yes').map(s => s.name) },
+      record: j,
+    }),
+  });
+  const res = await r.json().catch(() => null);
+  if (!res || !res.ok || !res.archived) return false;
+  // keep "emailed to …" from an earlier send — this copy went to nobody
+  jhaStampById(j.id, x => { x.sentTs = new Date().toISOString(); if (res.pdfBlob) x.pdfBlob = res.pdfBlob; if (x.sent == null) { x.sent = false; x.emailedTo = []; } });
+  return true;
+}
+async function safetySweep() {
+  if (safetySweepBusy || !navigator.onLine || !window.EBCC_ME) return;
+  safetySweepBusy = true;
+  try {
+    // only what was submitted in the last two weeks — an old straggler is not
+    // sprung on the office out of the blue; "Email PDF again" still sends it
+    const recent = Date.now() - 14 * 86400000;
+    const unsent = x => x && x.id && !x.pdfBlob && !x.sentTs && Date.parse(x.submittedAt || '') > recent;
+    for (const r of irReadSubmitted().filter(unsent).slice(0, 3)) {
+      try { await irSendPdf(r, Array.isArray(r.pendingTo) ? r.pendingTo : [], { quiet: true }); } catch (e) {}
+    }
+    for (const r of tbReadSubmitted().filter(unsent).slice(0, 3)) {
+      try { await tbSendPdf(r, Array.isArray(r.pendingTo) ? r.pendingTo : [], { quiet: true }); } catch (e) {}
+    }
+    const today = jhaToday();
+    const from = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+    const due = jhaRead().filter(j => {
+      if (!j || !j.id || !j.projectCode || !j.date || j.date >= today || j.date < from) return false;
+      const sos = j.signoffs || [];
+      if (!sos.some(x => x && x.sig) || sos.some(x => x && x.sigTrimmed)) return false;
+      if (!j.pdfBlob) return true;
+      const sentAt = Date.parse(j.sentTs || ''), changedAt = Date.parse(j.updatedAt || '');
+      return isFinite(sentAt) && isFinite(changedAt) && changedAt - sentAt > 2 * 60 * 1000;   // signed again after the last copy
+    }).sort((x, y) => String(y.date).localeCompare(String(x.date))).slice(0, 2);
+    for (const j of due) { try { await jhaFileCopy(j); } catch (e) {} }
+  } finally {
+    safetySweepBusy = false;
+  }
+}
+// app-sync fires 'ebcc-ready' once it has signed in and merged the account's records.
+window.addEventListener('ebcc-ready', () => setTimeout(safetySweep, 4000));
+window.addEventListener('online', () => {
+  // pull first: a send the server already has must not go twice
+  ['ebcc-ir-pull', 'ebcc-tb-pull', 'ebcc-jha-pull'].forEach(n => { try { window.dispatchEvent(new CustomEvent(n)); } catch (e) {} });
+  setTimeout(safetySweep, 9000);
+});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') irFlushFields(); });
 
 </script>

@@ -4,7 +4,14 @@
 // the user picked, and the matching report in incident_reports is stamped.
 //
 // Body: { subject, text, recipients[], fileName, pdf (data URI or base64),
-//         summary: { reportId, date, projectCode, projectName, type }, ownerId? }
+//         summary: { reportId, date, projectCode, projectName, type }, ownerId?,
+//         record? }
+// record: the report as the phone holds it. The send files it on the account
+// itself, so a report whose PDF went out is always on the account too — it no
+// longer depends on the phone's own sync having run.
+// Body { mode:'number', summary:{ reportId, date, time } } -> { ok, number }:
+// the report's company-wide number (IR-26-001), asked for before the PDF is
+// built so the number is printed on it.
 // ownerId (ADMIN only): an admin who added to someone else's follow-up log
 // re-issues that person's PDF — it is archived in the owner's folder and the
 // owner's record is stamped; the email still goes from the admin's mailbox.
@@ -12,7 +19,7 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getEwtContainer, safeName } = require('../shared/blob');
 const { sendGraphMail } = require('../shared/mail');
-const { putSafetyCopy, incidentFileName } = require('../shared/jobBookSafety');
+const { putSafetyCopy, incidentFileName, legacyIncidentFileName, fileSentRecord, numberIncidents } = require('../shared/safety');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Incident reports always reach the office — Travis's call (2026-10-28).
@@ -34,6 +41,20 @@ module.exports = async function (context, req) {
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch (_) { body = null; } }
   if (!body || typeof body !== 'object') return json(context, 400, { ok: false, error: 'Bad request.' });
+
+  const s0 = body.summary && typeof body.summary === 'object' ? body.summary : {};
+  const reportId0 = String(s0.reportId == null ? '' : s0.reportId).slice(0, 60);
+  // The report's number. One registry for the whole company; never throws.
+  const numberFor = async () => {
+    if (!/^ir_[a-z0-9]{6,40}$/i.test(reportId0)) return '';
+    const ref = { id: reportId0, date: String(s0.date || '').slice(0, 10), time: String(s0.time || '').slice(0, 5), submittedAt: new Date().toISOString() };
+    try { const { records } = await getContainers(); await numberIncidents(context.log, records, [ref]); } catch (e) { context.log.warn('send-incident number: ' + (e.message || e)); }
+    return ref.number || '';
+  };
+  if (body.mode === 'number') {
+    const number = await numberFor();
+    return json(context, number ? 200 : 400, number ? { ok: true, number } : { ok: false, error: 'No number available.' });
+  }
 
   const recipients = Array.from(new Set(ALWAYS_TO.concat(
     (Array.isArray(body.recipients) ? body.recipients : []).map((r) => String(r).trim().toLowerCase())
@@ -82,10 +103,12 @@ module.exports = async function (context, req) {
   }
 
   // ---- Second copy under the job: Job Books > Safety. Off-site incidents have no job. ----
+  const number = await numberFor();
   let jobBookFile = '';
   try {
     const { records } = await getContainers();
-    jobBookFile = await putSafetyCopy(context.log, records, str(s.projectCode, 40), incidentFileName(s.date, s.type, s.reportId), Buffer.from(pdfB64, 'base64'));
+    jobBookFile = await putSafetyCopy(context.log, records, str(s.projectCode, 40), incidentFileName(s.date, s.type, s.reportId, number),
+      Buffer.from(pdfB64, 'base64'), legacyIncidentFileName(s.date, s.type, s.reportId));
   } catch (e) { context.log.warn('send-incident job book copy: ' + (e.message || e)); }
   // Photos: `photos` are new originals (data URIs) to archive; `photoBlobs`
   // are paths already archived by an earlier send — re-attached from the store.
@@ -137,34 +160,30 @@ module.exports = async function (context, req) {
   let mail = { ok: false, reason: 'no-recipients' };
   if (recipients.length) mail = await sendGraphMail(context, { fromEmail: me.email, subject, text, recipients, fileName, pdfB64, attachments });
 
-  // ---- Stamp the report in the user's synced records (never blocks the reply) ----
+  // ---- File + stamp the report on the owner's account (never blocks the reply) ----
+  // The phone's copy rides along in body.record, so the report is on the
+  // account even if that phone's own sync never runs.
+  let onAccount = false;
   try {
-    const reportId = str(s.reportId, 60);
-    if (reportId) {
-      const now = new Date().toISOString();
-      const { records } = await getContainers();
-      const docId = ownerId + ':incident_reports';
-      let doc = null;
-      try { doc = (await records.item(docId, ownerId).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
-      if (doc && Array.isArray(doc.data)) {
-        const r = doc.data.find((x) => x && x.id === reportId);
-        if (r) {
-          r.emailedTo = recipients;
-          r.sent = !!mail.sent;
-          r.sentTs = now;
-          if (pdfBlobPath) r.pdfBlob = pdfBlobPath;
-          if (photoBlobs.length) r.photoBlobs = photoBlobs;
-          r.updatedAt = now;
-          doc.updatedAt = now;
-          await records.items.upsert(doc);
-        }
-      }
-    }
+    const { records } = await getContainers();
+    const stored = await fileSentRecord(context.log, records, {
+      ownerId, ownerEmail: ownerId === me.id ? me.email : '', type: 'incident_reports', id: str(s.reportId, 60),
+      record: body.record, allowInsert: ownerId === me.id,
+      stamp: (r, now) => {
+        r.emailedTo = recipients;
+        r.sent = !!mail.sent;
+        r.sentTs = now;
+        if (pdfBlobPath) r.pdfBlob = pdfBlobPath;
+        if (photoBlobs.length) r.photoBlobs = photoBlobs;
+        if (number) r.number = number;
+      },
+    });
+    onAccount = !!stored;
   } catch (e) {
     context.log.error('send-incident record stamp', e);
   }
 
-  const out = { ok: true, recipients, archived: !!pdfBlobPath, jobBook: !!jobBookFile, pdfBlob: pdfBlobPath, photoBlobs, photosArchived: photoBlobs.length, photosAttached: attachments.length };
+  const out = { ok: true, recipients, archived: !!pdfBlobPath, jobBook: !!jobBookFile, onAccount, number, pdfBlob: pdfBlobPath, photoBlobs, photosArchived: photoBlobs.length, photosAttached: attachments.length };
   if (mail.sent) return json(context, 200, Object.assign(out, { sent: true }));
   return json(context, 200, Object.assign(out, { sent: false, reason: mail.reason, detail: mail.detail }));
 };

@@ -154,9 +154,12 @@
       }
       runOnDevice(verdict);
     }).catch(function (e) {
-      // Offline: let the app run on local data. Sync will retry when back online.
+      // Offline: let the app run on local data, and keep checking for the
+      // server. The moment it answers the app signs in and syncs — without
+      // that, anything filed after signal came back went out as a PDF but
+      // never reached the account (the sync only runs once signed in).
       if (debug) showDebug(0, 'fetch failed: ' + (e && e.message));
-      installSyncHooks();
+      runOnDevice('');
     });
   }
 
@@ -178,6 +181,9 @@
     hydrateFromServer().then(function () {
       installSyncHooks();
       flushPending();
+      // Signed in and merged with the account: the page sends any safety
+      // record that is still owed a PDF (see safetySweep in index.html).
+      try { window.dispatchEvent(new CustomEvent('ebcc-ready')); } catch (e) {}
     });
   }
 
@@ -187,7 +193,7 @@
   var deviceModeListening = false;
   function runOnDevice(verdict) {
     installSyncHooks();
-    showServerNotice(verdict);
+    if (verdict) showServerNotice(verdict);   // '' = plain offline start: no notice, just keep watching
     scheduleIdentityRetry();
     if (deviceModeListening) return;
     deviceModeListening = true;
@@ -216,12 +222,14 @@
       var verdict = judgeIdentity(id);
       if (verdict === 'ok') {
         clearTimeout(retryTimer);
-        // A full reload is the safe way back in: it loads the server's data
-        // before anything on screen can be saved over it. Never reload under
-        // someone who may be mid-entry — offer it instead.
         if (byHand) { window.location.reload(); return; }
+        // Sign in right here, in the background. Everything entered meanwhile
+        // is flagged "not yet synced" and goes up now. (This used to wait for
+        // someone to tap Reload — a report filed before they did had its PDF
+        // sent but never reached the account.)
         serverIsBack = true;
-        showServerNotice('back');
+        if (document.getElementById('server-notice')) showServerNotice('back');
+        signedInAs(id.me);
         return;
       }
       if (verdict === 'signin') { window.location.replace('/login.html'); return; }
@@ -270,6 +278,7 @@
     var signin = document.getElementById('server-notice-signin');
     var more = document.getElementById('server-notice-more');
     retry.textContent = 'Try again';
+    retry.style.display = 'inline-block';
     signin.style.display = 'inline-block';
     more.style.display = 'inline-block';
     bar.style.background = '#92400e';
@@ -278,10 +287,11 @@
     if (kind === 'back') {
       bar.style.background = '#065f46';
       retry.style.color = '#065f46';
-      msg.textContent = 'The server is back.';
-      sub.textContent = 'Reload to reconnect and sync what you entered.';
-      retry.textContent = 'Reload';
+      msg.textContent = 'The server is back — you are signed in.';
+      sub.textContent = 'What you entered is syncing now.';
+      retry.style.display = 'none';
       signin.style.display = 'none';
+      setTimeout(function () { var gone = document.getElementById('server-notice'); if (gone && gone.getAttribute('data-kind') === 'back') gone.remove(); }, 8000);
       more.style.display = 'none';
       document.getElementById('server-notice-detail').style.display = 'none';
     } else if (kind === 'offline') {
@@ -1096,7 +1106,7 @@
     box.innerHTML = head + '<p style="color:var(--gray);font-size:13px;padding:8px 0">Loading ' + esc(name) + '’s records…</p>';
     document.getElementById('admin-detail-close').addEventListener('click', back);
     window.scrollTo(0, 0);
-    apiFetch('/api/records?userId=' + encodeURIComponent(userId)).then(function (r) { return r.ok ? r.json() : null; }).then(function (res) {
+    apiFetch('/api/records?userId=' + encodeURIComponent(userId) + '&archive=1').then(function (r) { return r.ok ? r.json() : null; }).then(function (res) {
       if (ADMIN_EWT_OWNER !== userId || box.style.display === 'none') return; // navigated away meanwhile
       if (!res) {
         box.innerHTML = head + '<p style="color:var(--red)">Could not load records.</p>';
@@ -1108,6 +1118,12 @@
       var tickets = arr('trucking_tickets'), trkSends = arr('trucking_sends'), sends = arr('load_count_sends'), ewt = arr('ewt_records');
       var loadCount = (rec.load_count && rec.load_count.data) || null;
       var jhas = arr('jha_records'), irs = arr('incident_reports'), tbs = arr('toolbox_records');
+      // Safety PDFs in this person's archive with no record on the account, and the SSSPs they uploaded
+      var arch = res.archive || {};
+      var aJha = arch.jha || [], aTb = arch.talks || [], aIr = arch.incidents || [];
+      var sssp = arr('sssp_uploads');
+      ADMIN_ARCH_CACHE = [];
+      var both = function (n, listHtml, extra) { return (n ? listHtml : '') + extra || none(); };
       var cpyP = arr('cpy_posts'), flatP = arr('flat_posts'), limeP = arr('lime_posts'), fbP = arr('flexbase_posts');
       // { title, html, empty, n } per section; n feeds the category tab counts
       var S = function (title, html, empty, n) { return { title: title, html: html, empty: empty, n: empty ? 0 : (n == null ? 1 : n) }; };
@@ -1120,9 +1136,10 @@
           S('Extra Work Tickets (' + ewt.length + ')', ewtHtml(ewt), !ewt.length, ewt.length)
         ] },
         { id: 'safety', label: 'Safety', secs: [
-          S('Tailgate Talks (' + tbs.length + ')' + updatedTag(rec.toolbox_records), tbAdminHtml(tbs), !tbs.length, tbs.length),
-          S('JHA’s (' + jhas.length + ')' + updatedTag(rec.jha_records), jhaAdminHtml(jhas), !jhas.length, jhas.length),
-          S('Incident Reports (' + irs.length + ')' + updatedTag(rec.incident_reports), irAdminHtml(irs), !irs.length, irs.length)
+          S('Tailgate Talks (' + (tbs.length + aTb.length) + ')' + updatedTag(rec.toolbox_records), both(tbs.length, tbAdminHtml(tbs), archiveHtml(aTb, 'talk')), !(tbs.length + aTb.length), tbs.length + aTb.length),
+          S('JHA’s (' + (jhas.length + aJha.length) + ')' + updatedTag(rec.jha_records), both(jhas.length, jhaAdminHtml(jhas), archiveHtml(aJha, 'jha')), !(jhas.length + aJha.length), jhas.length + aJha.length),
+          S('Incident Reports (' + (irs.length + aIr.length) + ')' + updatedTag(rec.incident_reports), both(irs.length, irAdminHtml(irs), archiveHtml(aIr, 'incident')), !(irs.length + aIr.length), irs.length + aIr.length),
+          S('SSSP’s uploaded (' + sssp.length + ')', ssspAdminHtml(sssp), !sssp.length, sssp.length)
         ] },
         { id: 'posts', label: 'Spreads & Calcs', secs: [
           S('Cost Per Yard (' + cpyP.length + ')' + updatedTag(rec.cpy_posts), spreadsHtml(cpyP), !cpyP.length, cpyP.length),
@@ -1568,6 +1585,75 @@
     }).join('');
   }
 
+  // Archived safety PDFs with no record on the account. Every JHA, tailgate
+  // talk and incident report that is sent leaves a PDF in the person's archive;
+  // the record normally sits beside it. When it does not — it aged off the
+  // account, or the phone that filed it has not synced it yet — the PDF is
+  // still listed here, so nothing that was filed is ever missing from this page.
+  var ADMIN_ARCH_CACHE = [];
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-arch-pdf]') : null;
+    if (!b) return;
+    var a = ADMIN_ARCH_CACHE[+b.getAttribute('data-arch-pdf')];
+    if (!a) return;
+    apiFetch('/api/ewt-pdf?user=' + encodeURIComponent(ADMIN_EWT_OWNER) + '&name=' + encodeURIComponent(a.name))
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(function (buf) { openPdfBytes(buf); })
+      .catch(function () { alert('Could not load this PDF.'); });
+  });
+  function archiveHtml(list, kind) {
+    if (!Array.isArray(list) || !list.length) return '';
+    var why = kind === 'incident'
+      ? 'Filed and sent, but the report itself is not on this account yet — it is still on the phone that filed it. It lands here by itself the next time they open the app, and its follow-up log opens then. The PDF has the full report.'
+      : 'Filed and sent, but the record is not on this account — it is older than the account keeps, or it has not synced from the phone that filed it. The PDF is the signed copy.';
+    var rows = list.map(function (a) {
+      var i = ADMIN_ARCH_CACHE.push(a) - 1;
+      var proj = a.projectCode === 'OFFSITE' ? 'Off-site' : ((a.projectName ? a.projectName + ' ' : '') + '(' + (a.projectCode || '—') + ')');
+      var saved = '';
+      try { saved = a.savedAt ? new Date(a.savedAt).toLocaleString([], { month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' }) : ''; } catch (e) {}
+      return '<div class="adm-row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 0;border-top:1px solid var(--light-gray)">' +
+        '<span style="font-weight:600">' + esc(a.date || '—') + '</span>' +
+        '<span style="flex:1;min-width:140px">' + esc(proj) + '</span>' +
+        (saved ? '<span style="font-size:11px;color:var(--gray)">sent ' + esc(saved) + '</span>' : '') +
+        '<button type="button" data-arch-pdf="' + i + '" style="' + admBtn + '">Open PDF</button>' +
+      '</div>';
+    }).join('');
+    return '<div class="adm-group" data-filter="archived pdf only">' +
+      '<div style="margin:10px 0 2px;font-weight:700">PDF only — not on the account (' + list.length + ')</div>' +
+      '<div style="font-size:11px;color:var(--gray);margin-bottom:4px">' + why + '</div>' + rows + '</div>';
+  }
+  // SSSPs this person uploaded (the file lives in the job's Safety folder).
+  var ADMIN_SSSP_CACHE = [];
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-sssp-open]') : null;
+    if (!b) return;
+    var x = ADMIN_SSSP_CACHE[+b.getAttribute('data-sssp-open')];
+    if (!x) return;
+    var tab = window.open('', '_blank');   // opened in the tap itself, so the browser allows it
+    apiFetch('/api/project-files?project=' + encodeURIComponent(x.projectCode) + '&folder=Safety&name=' + encodeURIComponent(x.name) + '&sas=1')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.url) throw new Error('no link');
+        if (tab) tab.location = j.url; else window.location.href = j.url;
+      })
+      .catch(function () { if (tab) tab.close(); alert('Could not open this file — it may have been removed from the Job Book.'); });
+  });
+  function ssspAdminHtml(arr) {
+    ADMIN_SSSP_CACHE = (Array.isArray(arr) ? arr : []).filter(Boolean).slice().sort(function (a, b) { return String(b.ts || '').localeCompare(String(a.ts || '')); });
+    if (!ADMIN_SSSP_CACHE.length) return none();
+    var projects = window.EBCC_PROJECTS || [];
+    return '<div class="adm-group" data-filter="sssp">' + ADMIN_SSSP_CACHE.map(function (x, i) {
+      var p = projects.filter(function (q) { return q && String(q.code) === String(x.projectCode); })[0];
+      var when = '';
+      try { when = x.ts ? new Date(x.ts).toLocaleDateString() : ''; } catch (e) {}
+      return '<div class="adm-row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 0;border-top:1px solid var(--light-gray)">' +
+        '<span style="font-weight:600">' + esc(when || '—') + '</span>' +
+        '<span style="flex:1;min-width:160px">' + esc(((p && p.name) ? p.name + ' ' : '') + '(' + x.projectCode + ')') + '<br><span style="font-size:11px;color:var(--gray)">' + esc(x.name) + '</span></span>' +
+        '<button type="button" data-sssp-open="' + i + '" style="' + admBtn + '">Open</button>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
   // Tailgate talks — grouped by project; topics covered, attendee signatures,
   // and the emailed attendance-record PDF.
   var ADMIN_TB_CACHE = [];
@@ -1717,7 +1803,7 @@
         return String((b.date || '') + (b.time || '')).localeCompare(String((a.date || '') + (a.time || '')));
       });
       var inner = reps.map(function (r) {
-        var head = esc(r.date || '—') + (r.time ? ' ' + esc(r.time) : '') + ' · ' + esc(r.type || 'untyped') + (r.involved ? ' · ' + esc(r.involved) : '');
+        var head = (r.number ? esc(r.number) + ' · ' : '') + esc(r.date || '—') + (r.time ? ' ' + esc(r.time) : '') + ' · ' + esc(r.type || 'untyped') + (r.involved ? ' · ' + esc(r.involved) : '');
         var line = function (label, v) { return v ? '<div style="padding:2px 0"><span style="color:var(--gray)">' + label + ':</span> ' + esc(v) + '</div>' : ''; };
         var sentLine = r.sentTs
           ? '<div style="font-size:11px;color:var(--gray);margin-bottom:6px">' + (r.sent ? 'Emailed ' : 'Email failed ') +

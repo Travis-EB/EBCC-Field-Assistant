@@ -159,7 +159,10 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/send-toolbox') {
         $json = '{"ok":true,"sent":true,"recipients":["travis@earthbasics.net"],"archived":true,"pdfBlob":"dev-admin/toolbox-26-292-03-2026-09-16-1.pdf"}'
       } elseif ($path -eq '/api/send-incident') {
-        $json = '{"ok":true,"sent":true,"recipients":["chris@earthbasics.net","amber@earthbasics.net","travis@earthbasics.net"],"archived":true,"pdfBlob":"dev-admin/incident-26-292-03-2026-09-15-1.pdf","photoBlobs":[{"path":"dev-admin/incident-26-292-03-2026-09-15-1-1.jpg"},{"path":"dev-admin/incident-26-292-03-2026-09-15-1-2.jpg"}],"photosArchived":2,"photosAttached":2}'
+        $siReader = New-Object IO.StreamReader($req.InputStream); $siBody = $siReader.ReadToEnd(); $siReader.Close()
+        $script:lastIncidentSend = $siBody
+        if ($siBody -like '*"mode":"number"*') { $json = '{"ok":true,"number":"IR-26-009"}' } else {
+        $json = '{"ok":true,"number":"IR-26-009","onAccount":true,"sent":true,"recipients":["chris@earthbasics.net","amber@earthbasics.net","travis@earthbasics.net"],"archived":true,"pdfBlob":"dev-admin/incident-26-292-03-2026-09-15-1.pdf","photoBlobs":[{"path":"dev-admin/incident-26-292-03-2026-09-15-1-1.jpg"},{"path":"dev-admin/incident-26-292-03-2026-09-15-1-2.jpg"}],"photosArchived":2,"photosAttached":2}' }
       } elseif ($path -eq '/api/incident-update') {
         # Append-only follow-up log: echo the posted text back as a server-stamped entry
         $reader = New-Object IO.StreamReader($req.InputStream); $bodyTxt = $reader.ReadToEnd(); $reader.Close()
@@ -329,6 +332,21 @@ while ($listener.IsListening) {
         $json = '{"users":[{"id":"u3","email":"ben.carter@earthbasics.net","name":"Ben Carter"},{"id":"u2","email":"maria.lopez@earthbasics.net","name":"Maria Lopez"},{"id":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy"}]}'
       } elseif ($path -like '/api/users*') {
         $json = '{"users":[{"id":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","lastActiveAt":"2026-07-01T15:00:00Z","counts":{"trucking_tickets":12,"load_count":1,"ewt_records":3,"jha_records":2,"incident_reports":1}},{"id":"u2","email":"maria.lopez@earthbasics.net","name":"Maria Lopez","role":"user","lastActiveAt":"2026-09-21T18:19:23.557Z","counts":{"jha_records":4,"toolbox_records":2,"trucking_sends":1,"incident_reports":1}},{"id":"u3","email":"ben.carter@earthbasics.net","name":"Ben Carter","role":"user","lastActiveAt":"2026-08-12T15:00:00Z","counts":{}},{"id":"u4","email":"old.hand@earthbasics.net","name":"Old Hand","role":"disabled","counts":{"cpy_posts":3}}]}'
+      }
+      # Safety additions (see api/shared/safety.js): incident numbers, safety PDFs with no record, SSSPs.
+      if ($path -eq '/api/project-records' -and $req.HttpMethod -ne 'POST' -and $json.StartsWith('{"jha"')) {
+        $json = $json -replace '"incidents":\[\{', '"incidents":[{"number":"IR-26-004",'
+        $json = $json.Substring(0, $json.Length - 1) + ',"archived":[' +
+          '{"kind":"incident","date":"2026-12-02","who":"","type":"Vehicle _ Equipment","number":"","name":"Incident 2026-12-02 - Vehicle _ Equipment - b7z1.pdf","size":63625,"savedAt":"2026-12-03T01:35:20Z","pdfUrl":"/icons/logo.png"},' +
+          '{"kind":"jha","date":"2026-08-20","who":"Tony Blood","type":"","number":"","name":"JHA 2026-08-20 - Tony Blood.pdf","size":210000,"savedAt":"2026-08-20T13:05:00Z","pdfUrl":"/icons/logo.png"},' +
+          '{"kind":"talk","date":"2026-08-19","who":"Tony Blood","type":"","number":"","name":"Tailgate Talk 2026-08-19 - Tony Blood - x1y2.pdf","size":180000,"savedAt":"2026-08-19T12:40:00Z","pdfUrl":"/icons/logo.png"}' +
+          '],"sssp":[{"name":"SSSP - Prosper Retail Rev 2.pdf","size":2400000,"savedAt":"2026-11-02T15:00:00Z","url":"/icons/logo.png"}]}'
+      }
+      if ($path -like '/api/records*' -and $req.Url.Query -like '*archive=1*') {
+        $json = [regex]::Replace($json, '("incident_reports":\{[^\[]*\[\{)', '$1"number":"IR-26-004",')
+        $json = $json -replace '^\{"ownerId":"u2","records":\{', '{"ownerId":"u2","records":{"sssp_uploads":{"updatedAt":"2026-11-02T15:00:00Z","data":[{"id":"26-292-03|SSSP - Prosper Retail Rev 2.pdf","projectCode":"26-292-03","name":"SSSP - Prosper Retail Rev 2.pdf","ts":"2026-11-02T15:00:00Z"}]},'
+        $json = $json.Substring(0, $json.Length - 1) + ',"archive":{"jha":[{"name":"jha-26-292-03-2026-08-20-1755700000000.pdf","projectCode":"26-292-03","projectName":"PROSPER RETAIL","date":"2026-08-20","savedAt":"2026-08-20T13:05:00Z","size":210000}],' +
+          '"talks":[],"incidents":[{"name":"incident-26-027-03-2026-12-02-1796261713000.pdf","projectCode":"26-027-03","projectName":"STREAM HYDE RANCH - PRIVATE","date":"2026-12-02","savedAt":"2026-12-03T01:35:13Z","size":63625}]}}'
       }
       $res.StatusCode = 200
       $b = [Text.Encoding]::UTF8.GetBytes($json)
