@@ -215,7 +215,7 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 .adm-none { color: var(--gray); font-size: 13px; padding: 10px 0 4px; margin: 0; }
 .adm-empty-line { font-size: 11.5px; color: var(--gray); padding: 12px 0 2px; }
 
-/* Segmented control (Job Books state, Active Jobs machine/person) */
+/* Segmented control (Job Books state, Active Jobs schedule kind and move) */
 .seg { display: flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 8px; }
 .seg button {
   flex: 1; padding: 9px 10px; border: none; background: var(--card, #fff); color: var(--gray);
@@ -296,6 +296,17 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
   border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark);
 }
 #aj-dates-status { font-size: 12px; font-weight: 600; color: var(--gray); }
+/* Which move the job is in — drives the checklist Action Items shows. */
+.aj-move-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; width: 100%; }
+.aj-move-row .seg { margin: 0; flex: 0 1 260px; }
+.aj-move-row .seg button { padding: 7px 8px; }
+.aj-move-row .seg button:disabled { cursor: default; }
+.aj-move-row .seg button.on:disabled { color: #fff; }
+#aj-move-hint, #aj-move-status { font-size: 12px; font-weight: 600; color: var(--gray); }
+.aj-parked { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; font-size: 13px; line-height: 1.4; color: var(--gray); }
+.aj-parked > span { flex: 1 1 220px; min-width: 0; }
+.aj-parked b { color: var(--dark); }
+.aj-glabel i { font-style: normal; font-weight: 500; text-transform: none; letter-spacing: 0; }
 /* Wall display — the office TV. Only the Active Jobs board, large. */
 body.tv-mode { display: block; max-width: none; padding: 12px 18px; }
 body.tv-mode header, body.tv-mode > .tabs, body.tv-mode #nav-scrim,
@@ -384,6 +395,11 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-notes-ul li, #aj-notes-view p { font-size: 14.5px; line-height: 1.45; margin: 3px 0; overflow-wrap: anywhere; }
 .aj-bar.is-machine { background: var(--orange); }
 .aj-bar.is-person { background: #3b82f6; }
+.aj-bar.is-scope { background: #059669; }
+.aj-bar.is-material { background: #7c3aed; }
+.aj-trow.is-person .aj-dot { background: #3b82f6; }
+.aj-trow.is-scope .aj-dot { background: #059669; }
+.aj-trow.is-material .aj-dot { background: #7c3aed; }
 .aj-bar.clip-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .aj-bar.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; -webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent); }
 .aj-bar:hover, .aj-bar:focus-visible { filter: brightness(1.1); outline: none; }
@@ -413,6 +429,8 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-ai-ent { display: grid; grid-template-columns: 10px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
 .aj-ai-ent .aj-dot { width: 10px; height: 10px; border-radius: 50%; }
 .aj-ai-ent .aj-dot.person { background: #3b82f6; }
+.aj-ai-ent .aj-dot.scope { background: #059669; }
+.aj-ai-ent .aj-dot.material { background: #7c3aed; }
 .aj-ai-ent .nm { font-weight: 600; overflow-wrap: anywhere; }
 .aj-ai-ent .sub { font-size: 12px; color: var(--gray); }
 .aj-ai-ent .when { font-size: 12.5px; white-space: nowrap; color: var(--gray); }
@@ -437,7 +455,9 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-cnt b { font-size: 10px; font-weight: 700; color: #fff; border-radius: 99px; padding: 0 5px; line-height: 15px; min-width: 15px; text-align: center; }
 .aj-m { background: var(--orange); }
 .aj-p { background: #3b82f6; }
-.aj-legend { display: flex; gap: 14px; font-size: 11.5px; color: var(--gray); margin-top: 8px; }
+.aj-sc { background: #059669; }
+.aj-mt { background: #7c3aed; }
+.aj-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--gray); margin-top: 8px; }
 .aj-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .aj-glabel { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--gray); font-weight: 650; margin: 12px 0 2px; }
 .aj-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--hairline); }
@@ -2399,9 +2419,9 @@ body.tv-mode .aj-legend { font-size: 14px; }
       <h3 style="margin:0;flex:1">Schedule assistant</h3>
       <button type="button" class="btn aj-mini" id="aj-ai-close">Close</button>
     </div>
-    <div class="ewt-hint">Say or type who and what is going to a job — for example “Put two 657 scrapers, a D6 and a water truck on Prosper Retail starting Monday for three weeks. Gabriel Arriaga runs the D6.” Check what it understood, then add it to the schedule.</div>
+    <div class="ewt-hint">Say or type who and what is going to a job — for example “Put two 657 scrapers, a D6 and a water truck on Prosper Retail starting Monday for three weeks. Gabriel Arriaga runs the D6.” Materials and scope items work too — “lime, 400 tons, the week of the 14th” or “mass grading through the end of January”. Check what it understood, then add it to the schedule.</div>
     <div class="aj-ai-row">
-      <textarea id="aj-ai-text" rows="3" placeholder="Who and what is going where, and when…" autocomplete="off"></textarea>
+      <textarea id="aj-ai-text" rows="3" placeholder="Who and what is going where, and when — machines, people, materials, scope…" autocomplete="off"></textarea>
       <button type="button" class="btn aj-ai-mic" id="aj-ai-mic" title="Talk instead of typing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg><span>Talk</span></button>
     </div>
     <div class="aj-ai-actions">
@@ -2438,7 +2458,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
       </div>
       <div id="aj-list"><div class="empty">Loading…</div></div>
       <button type="button" class="btn btn-primary" id="aj-tv-exit" style="display:none">Exit wall display</button>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-s"></i>finishing within 7 days</span><span><i class="aj-l"></i>past finish</span><span>Tap a job or bar to open it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-s"></i>finishing within 7 days</span><span><i class="aj-l"></i>past finish</span><span>Tap a job or bar to open it</span></div>
     </div>
   </div>
   <div id="aj-detail" style="display:none">
@@ -2466,6 +2486,16 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <label><span class="aj-glabel" style="margin:0">Finish</span><input type="date" id="aj-finish-date"></label>
         <span id="aj-dates-status"></span>
       </div>
+      <div class="aj-move-row" id="aj-move-row" style="display:none">
+        <span class="aj-glabel" style="margin:0">Move</span>
+        <div class="seg" id="aj-move" role="group" aria-label="The move this job is in">
+          <button type="button" data-aj-move="1">1st</button>
+          <button type="button" data-aj-move="2">2nd</button>
+          <button type="button" data-aj-move="3">3rd</button>
+        </div>
+        <span id="aj-move-hint"></span>
+        <span id="aj-move-status"></span>
+      </div>
     </div>
     <div id="aj-pane-schedule">
     <div class="ewt-section">
@@ -2479,19 +2509,22 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <div id="aj-dsum" class="aj-tjs" style="align-self:center"></div>
       </div>
       <div id="aj-dboard"></div>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span id="aj-dhint">Tap a bar to edit it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span id="aj-dhint">Tap a bar to edit it</span></div>
     </div>
     <div class="ewt-section aj-form" id="aj-editor" style="display:none">
       <h3 id="aj-form-title">Add to the schedule</h3>
       <div class="seg" id="aj-kind">
         <button type="button" data-aj-kind="machine" class="on">Machine</button>
         <button type="button" data-aj-kind="person">Person</button>
+        <button type="button" data-aj-kind="material">Material</button>
+        <button type="button" data-aj-kind="scope">Scope</button>
       </div>
       <div class="aj-namerow">
         <input type="text" id="aj-name" list="aj-names" placeholder="Machine — e.g. Scraper: CAT651" autocomplete="off">
         <label id="aj-qty-wrap">Qty<input type="number" id="aj-qty" min="1" max="99" step="1" value="1" inputmode="numeric"></label>
       </div>
       <datalist id="aj-names"></datalist>
+      <input type="text" id="aj-amount" maxlength="40" placeholder="Amount (optional) — e.g. 400 tons" autocomplete="off" style="display:none">
       <label id="aj-link-wrap" style="display:none">
         <span class="aj-glabel" style="margin:0 0 4px;display:block">Linked to equipment</span>
         <select id="aj-link"><option value="">— none —</option></select>
@@ -10639,6 +10672,21 @@ const BOARD_START = {
 };
 const BOARD_START_N = Object.keys(BOARD_START).reduce((n, k) => n + BOARD_START[k].length, 0);
 const BOARD_PHASES = Object.keys(BOARD_START).concat(['1st move', '2nd move', '3rd move', 'General']);
+// A job is in one move at a time (1, 2 or 3). Each section belongs to a move: the
+// job start-up sections and '1st move' to the first, '2nd move' and '3rd move' to
+// their own; 'General' and anything else to none, so they always show. Action Items
+// shows the sections of the move the job is in and folds the other moves' away.
+// Must match api/shared/boardTemplates.js + board.js (the server counts the same way).
+const BOARD_MOVE_KEYS = ['1st move', '2nd move', '3rd move'];
+function boardMoveOfPhase(ph) { return Object.prototype.hasOwnProperty.call(BOARD_START, ph) ? 1 : BOARD_MOVE_KEYS.indexOf(ph) + 1; }
+// The move a job is in; 0 = nobody has said, and every section shows as it always did.
+function ajMove(p) {
+  const b = p && AJ_BOARDS[p.code];
+  const m = b ? b.move : (p && p.board ? p.board.move : 0);
+  return m === 1 || m === 2 || m === 3 ? m : 0;
+}
+function ajTaskInView(t, mv) { const m = boardMoveOfPhase(t.phase); return !mv || !m || m === mv; }
+let ajShowParked = false;   // Action Items: also list the other moves' sections
 // The part of the start-up thinking that is not a check-off item: habits and rules
 // to keep in front of whoever runs the job. Shown above the action items.
 const BOARD_REMINDERS = {
@@ -10763,11 +10811,34 @@ function ajOnDay(e, day) { return e.start <= day && (!e.end || day <= e.end); }
 function ajLength(e) { return e.end ? Math.round((ajParse(e.end) - ajParse(e.start)) / 86400000) + 1 : null; }
 function ajProj() { return (window.EBCC_PROJECTS || []).find(p => p.code === ajCode) || null; }
 function ajSchedule(p) { return Array.isArray(p && p.schedule) ? p.schedule : []; }
+// What goes on a job's schedule. Machines carry a unit count, people can be linked
+// to a machine, materials and scope items carry a free-text amount ("400 tons").
+// An entry with a kind this copy of the app has never heard of reads as a machine.
+const AJ_KIND = {
+  machine: { one: 'machine', many: 'machines', label: 'Machine', name: 'Machine — e.g. Scraper: CAT651', note: 'Note (optional) — shift, unit #…', missing: 'Enter the machine.' },
+  person: { one: 'person', many: 'people', label: 'Person', name: 'Name — e.g. Maria Lopez', note: 'Note (optional) — shift, role…', missing: 'Enter the person\'s name.' },
+  material: { one: 'material', many: 'materials', label: 'Material', name: 'Material — e.g. Lime', amount: 'Amount (optional) — e.g. 400 tons', note: 'Note (optional) — supplier, where it goes…', missing: 'Enter the material.' },
+  scope: { one: 'scope item', many: 'scope items', label: 'Scope item', name: 'Scope item — e.g. Mass grading', amount: 'Quantity (optional) — e.g. 45,000 CY', note: 'Note (optional) — area, who is doing it…', missing: 'Enter the scope item.' },
+};
+const AJ_KIND_ORDER = ['scope', 'machine', 'person', 'material'];   // top to bottom on the board
+// Starting suggestions; anything typed on any job's schedule is offered after that.
+const AJ_MATERIALS = ['Lime', 'Cement', 'Rock / base', 'Select fill', 'Import fill', 'Topsoil', 'Rip rap', 'Erosion control materials'];
+const AJ_SCOPES = ['Clear and grub', 'Demolition', 'Mass grading', 'Over-excavation', 'Building pad', 'Lime treatment', 'Fine grade', 'Curb backfill', 'Sidewalk grade', 'Topsoil spread', 'Erosion control'];
+function ajKindOf(e) { return Object.prototype.hasOwnProperty.call(AJ_KIND, e.kind) ? e.kind : 'machine'; }
 function ajIsPerson(e) { return e.kind === 'person'; }
-function ajQty(e) { const q = parseInt(e.qty, 10); return ajIsPerson(e) ? 1 : (isFinite(q) && q > 0 ? q : 1); }
+function ajIsMachine(e) { return ajKindOf(e) === 'machine'; }
+function ajQty(e) { const q = parseInt(e.qty, 10); return ajIsMachine(e) && isFinite(q) && q > 0 ? q : 1; }
+function ajAmount(e) { return AJ_KIND[ajKindOf(e)].amount ? String(e.amount || '').trim() : ''; }
 function ajLabel(e) { return e.name + (ajQty(e) > 1 ? ' ×' + ajQty(e) : ''); }
-// Units on site: machines count by quantity, people one each.
-function ajCount(list, person) { return list.filter(e => ajIsPerson(e) === person).reduce((n, e) => n + ajQty(e), 0); }
+// Units on the job: machines count by quantity, everything else one each.
+function ajCount(list, kind) { return list.filter(e => ajKindOf(e) === kind).reduce((n, e) => n + ajQty(e), 0); }
+// "3 machines · 4 people · 2 scope items · 1 material" — only what is there.
+function ajMix(sched) {
+  return ['machine', 'person', 'scope', 'material'].map(k => { const n = ajCount(sched, k); return n ? n + ' ' + (n === 1 ? AJ_KIND[k].one : AJ_KIND[k].many) : ''; }).filter(Boolean).join(' · ');
+}
+// Text on an entry's bar, and the line under its name.
+function ajBarLabel(e) { return (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (e.note || (ajAmount(e) ? e.name + ' · ' + ajAmount(e) : e.name)); }
+function ajSub(e) { return (ajAmount(e) ? ajAmount(e) + ' · ' : '') + ajWhen(e); }
 function ajActiveJobs() {
   return (window.EBCC_PROJECTS || []).filter(p => p.active && !p.archived).sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
@@ -10795,14 +10866,14 @@ function ajRefresh() {
   else ajRenderHome();
 }
 
-function ajLinkedTo(e, sched) { return e.linkId ? sched.find(x => x.id === e.linkId && !ajIsPerson(x)) || null : null; }
+function ajLinkedTo(e, sched) { return e.linkId ? sched.find(x => x.id === e.linkId && ajIsMachine(x)) || null : null; }
 function ajWhen(e) {
   const len = ajLength(e);
   return ajFmt(e.start) + (e.end ? ' – ' + ajFmt(e.end) + ' · ' + len + 'd' : ' → ongoing');
 }
 
 // ---- Timeline board (shared by the Active Jobs list and the job page) ----
-// rows: { group } | { cls, big, dot:'machine'|'person'|'', tog:{key,open,enabled}, name, sub, attrs, bar:{start,end,label,cls,attrs} }
+// rows: { group } | { cls, big, dot:'machine'|'person'|'material'|'scope'|'', tog:{key,open,enabled}, name, sub, attrs, bar:{start,end,label,cls,attrs} }
 function ajBoardHtml(rows, nameHead) {
   if (!ajWinStart) ajWinStart = ajDefaultWindow();
   const today = ajToday();
@@ -10846,7 +10917,7 @@ function ajBoardHtml(rows, nameHead) {
     if (r.group) return '<div class="aj-trow aj-tgroup"><div class="aj-tname">' + escHTML(r.group) + '</div><div class="aj-track" style="width:' + trackW + 'px"></div></div>';
     const tog = r.tog ? '<button type="button" class="aj-tog' + (r.tog.open ? ' open' : '') + '" data-aj-tog="' + escAttr(r.tog.key) + '" aria-label="' + (r.tog.open ? 'Collapse' : 'Expand') + '"' + (r.tog.enabled ? '' : ' disabled') + '>' + (r.tog.enabled ? '&#9656;' : '&middot;') + '</button>' : '';
     const dot = r.dot ? '<span class="aj-dot"></span>' : '';
-    return '<div class="aj-trow ' + r.cls + (r.dot === 'person' ? ' is-person' : '') + '">' +
+    return '<div class="aj-trow ' + r.cls + (r.dot ? ' is-' + r.dot : '') + '">' +
       '<div class="aj-tname">' + tog + dot +
         '<div class="aj-tjt" ' + (r.attrs || '') + ' role="button" tabindex="0"><div class="' + (r.big ? 'aj-tjn' : 'aj-tkn') + '">' + escHTML(r.name) + '</div>' +
         (r.sub ? '<div class="aj-tjs">' + escHTML(r.sub) + '</div>' : '') + '</div>' +
@@ -10888,7 +10959,7 @@ function ajRenderHome() {
     rows.push({ group: g[1] + ' (' + jobs.length + ')' });
     jobs.forEach(p => {
       const sched = ajSchedule(p);
-      const m = ajCount(sched, false), n = ajCount(sched, true);
+      const mv = ajMove(p);
       const win = ajJobWindow(p);
       const fs = ajFinishState(p);
       const open = !!ajOpenRows[p.code];
@@ -10898,18 +10969,19 @@ function ajRenderHome() {
         : '';
       rows.push({
         cls: 'aj-tjob', big: true, tog: { key: p.code, open: open, enabled: sched.length > 0 },
-        name: p.name, sub: p.code + (p.foreman && p.foreman.name ? ' · ' + p.foreman.name : '') + finishNote +
+        name: p.name, sub: p.code + (p.foreman && p.foreman.name ? ' · ' + p.foreman.name : '') + (mv ? ' · ' + BOARD_MOVE_KEYS[mv - 1] : '') + finishNote +
           (p.board && p.board.open ? ' · ' + p.board.open + ' open item' + (p.board.open === 1 ? '' : 's') : '') +
           (function () { const ts = [p.board && p.board.updatedAt, p.scheduleSetAt, p.datesSetAt].filter(Boolean).sort().pop(); return ts ? ' · updated ' + ajAgo(ts) : ''; })(), attrs: openAttr,
         bar: win ? { start: win.start, end: win.end, cls: 'is-job' + (fs ? ' is-' + fs : ''), attrs: openAttr,
-          label: sched.length ? m + ' machine' + (m === 1 ? '' : 's') + ' · ' + n + ' ' + (n === 1 ? 'person' : 'people') : (fs === 'late' ? 'past finish date' : 'nothing scheduled') } : null,
+          label: sched.length ? ajMix(sched) : (fs === 'late' ? 'past finish date' : 'nothing scheduled') } : null,
       });
-      if (open) sched.slice().sort((a, b) => (ajIsPerson(a) - ajIsPerson(b)) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name)).forEach(e => {
+      const rank = e => AJ_KIND_ORDER.indexOf(ajKindOf(e));
+      if (open) sched.slice().sort((a, b) => (rank(a) - rank(b)) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name)).forEach(e => {
         const attrs = openAttr + ' data-aj-id="' + escAttr(e.id) + '"';
         const link = ajLinkedTo(e, sched);
         rows.push({
-          cls: 'aj-tkid', dot: ajIsPerson(e) ? 'person' : 'machine', name: ajLabel(e), sub: ajWhen(e) + (link ? ' · on ' + link.name : ''), attrs: attrs,
-          bar: { start: e.start, end: e.end, cls: ajIsPerson(e) ? 'is-person' : 'is-machine', attrs: attrs, label: (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (e.note || e.name) },
+          cls: 'aj-tkid', dot: ajKindOf(e), name: ajLabel(e), sub: ajSub(e) + (link ? ' · on ' + link.name : ''), attrs: attrs,
+          bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e), attrs: attrs, label: ajBarLabel(e) },
         });
       });
     });
@@ -10965,7 +11037,8 @@ function ajOpen(code, entryId, opts) {
   ajCode = code; ajEditing = false; ajEditId = null; ajDay = ajToday();
   ajTab = opts.tab || (entryId ? 'schedule' : ajTab) || 'schedule';
   ajOrigin = opts.origin || '';
-  ajTaskFilter = 'all'; ajTformId = null;
+  ajTaskFilter = 'all'; ajTformId = null; ajShowParked = false;
+  document.getElementById('aj-move-status').textContent = '';
   document.getElementById('aj-home').style.display = 'none';
   document.getElementById('aj-detail').style.display = '';
   const p = ajProj();
@@ -11000,8 +11073,9 @@ function ajRenderPane() {
     const el = document.getElementById('aj-pane-' + k); if (el) el.style.display = k === ajTab ? '' : 'none';
   });
   document.getElementById('aj-edit-toggle').style.display = ajTab === 'schedule' ? '' : 'none';
+  ajRenderMove(p);
   const b = AJ_BOARDS[p.code];
-  const openN = b ? (b.tasks || []).filter(t => !t.done).length : (p.board ? p.board.open : null);
+  const openN = b ? (b.tasks || []).filter(t => !t.done && ajTaskInView(t, ajMove(p))).length : (p.board ? p.board.open : null);
   document.getElementById('aj-tab-open').textContent = openN != null && openN > 0 ? String(openN) : '';
   if (ajTab === 'tasks') ajRenderTasks();
   if (ajTab === 'minutes') ajRenderMinutes();
@@ -11009,6 +11083,44 @@ function ajRenderPane() {
   if (ajTab === 'photos') ajRenderPhotos();
   if (ajTab === 'contacts') ajRenderContacts();
   if (ajTab === 'map' && typeof window.ajmRender === 'function') window.ajmRender(p.code);
+}
+
+// The 1st / 2nd / 3rd switch under the foreman. Admins change it; everyone else
+// sees it once a move has been picked.
+function ajRenderMove(p) {
+  const row = document.getElementById('aj-move-row'); if (!row) return;
+  const mv = ajMove(p), admin = !!window.EBCC_IS_ADMIN;
+  row.style.display = admin || mv ? '' : 'none';
+  document.querySelectorAll('#aj-move [data-aj-move]').forEach(b => {
+    const on = parseInt(b.getAttribute('data-aj-move'), 10) === mv;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.disabled = !admin;
+  });
+  document.getElementById('aj-move-hint').textContent = mv ? '' : 'Not set — pick the move this job is in and Action Items shows that checklist.';
+}
+function ajSetMove(mv) {
+  const p = ajProj(); if (!p || !window.EBCC_IS_ADMIN) return;
+  if (mv === ajMove(p)) return;
+  const key = BOARD_MOVE_KEYS[mv - 1];
+  const b = AJ_BOARDS[p.code];
+  const away = b ? (b.tasks || []).filter(t => !ajTaskInView(t, mv)) : [];
+  const awayOpen = away.filter(t => !t.done).length;
+  let ask = 'Put "' + p.name + '" in its ' + key + '?\n\nAction Items will show the ' + key + ' checklist.';
+  if (away.length) ask += ' The other moves\' sections (' + away.length + ' item' + (away.length === 1 ? '' : 's') + (awayOpen ? ', ' + awayOpen + ' still open' : ', all done') + ') fold away — nothing is deleted, and they are one tap from showing again.';
+  // The 2nd / 3rd move checklist goes on once per job; the board remembers.
+  if (mv > 1 && !(b && b.moveChecklistAt && b.moveChecklistAt[key])) ask += '\n\nThe ' + key + ' checklist (' + BOARD_TEMPLATES[key].length + ' items) is added to it — any of them already on the list are skipped.';
+  if (!confirm(ask)) return;
+  const st = document.getElementById('aj-move-status');
+  st.style.color = 'var(--gray)'; st.textContent = 'Saving…';
+  ajBoardPost({ mode: 'setMove', code: p.code, move: mv }).then(out => {
+    if (!out.ok) { st.style.color = 'var(--red)'; st.textContent = (out.j && out.j.error) || 'Could not save — check your connection.'; return; }
+    ajAdoptBoard(p.code, out.j.board);
+    if (ajCode !== p.code) return;
+    ajShowParked = false;
+    ajRenderPane();
+    const said = out.j.added ? key + ' checklist added (' + out.j.added + ' items)' : 'Saved';
+    st.textContent = said;
+    setTimeout(() => { if (st.textContent === said) st.textContent = ''; }, out.j.added ? 5000 : 1500);
+  });
 }
 
 // ---- Action items + notes ----
@@ -11082,7 +11194,12 @@ function ajRenderTasks() {
   if (!document.getElementById('aj-tform-phase').options.length) ajSetTformPhase(ajTformPhase);   // first draw fills the section picker
   ajRenderReminders();
   if (!b) { head.innerHTML = ''; list.innerHTML = '<div class="empty">Loading…</div>'; return; }
-  const tasks = b.tasks || [];
+  const all = b.tasks || [];
+  // In a move, the other moves' sections are folded away (and left out of the
+  // counts) until somebody asks to see them.
+  const mv = ajMove(p);
+  const parked = mv ? all.filter(t => !ajTaskInView(t, mv)) : [];
+  const tasks = ajShowParked ? all : all.filter(t => ajTaskInView(t, mv));
   const me = ajMeEmail(), today = ajToday();
   const doneN = tasks.filter(t => t.done).length;
   const counts = {
@@ -11090,7 +11207,8 @@ function ajRenderTasks() {
     open: tasks.length - doneN, done: doneN,
   };
   head.innerHTML =
-    '<div class="aj-tasks-sum"><h3 style="margin:0">Action items</h3><span class="aj-tjs">' + (tasks.length ? doneN + ' of ' + tasks.length + ' done' : 'Nothing here yet') + '</span></div>' +
+    '<div class="aj-tasks-sum"><h3 style="margin:0">Action items</h3>' + (mv ? '<span class="aj-chip is-me">' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + '</span>' : '') +
+      '<span class="aj-tjs">' + (tasks.length ? doneN + ' of ' + tasks.length + ' done' : 'Nothing here yet') + '</span></div>' +
     '<div class="adm-cats" style="margin:8px 0 10px">' + [['all', 'All'], ['mine', 'Mine'], ['open', 'Open'], ['done', 'Done']].map(x =>
       '<button type="button" class="adm-cat' + (ajTaskFilter === x[0] ? ' on' : '') + '" data-aj-tf="' + x[0] + '">' + x[1] + ' <b>' + counts[x[0]] + '</b></button>').join('') + '</div>' +
     (admin ? '<select id="aj-template" class="aj-template"><option value="">Add a checklist…</option>' +
@@ -11118,9 +11236,20 @@ function ajRenderTasks() {
     const xs = shown.filter(t => t.phase === ph).sort((a, b) => (a.done - b.done) || (a.due || '9').localeCompare(b.due || '9') || String(a.createdAt).localeCompare(String(b.createdAt)));
     if (!xs.length) return '';
     const open = xs.filter(t => !t.done).length;
-    return '<div class="aj-glabel">' + escHTML(ph) + ' (' + (open ? open + ' open' : 'all done') + ')</div>' + xs.map(row).join('');
+    const other = mv && boardMoveOfPhase(ph) && boardMoveOfPhase(ph) !== mv;
+    return '<div class="aj-glabel">' + escHTML(ph) + ' (' + (open ? open + ' open' : 'all done') + ')' + (other ? ' <i>· not this move</i>' : '') + '</div>' + xs.map(row).join('');
   }).join('');
-  list.innerHTML = byPhase || '<div class="empty">' + (tasks.length ? 'Nothing matches that filter.' : (admin ? 'Add an action item below, or start from a checklist.' : 'No action items yet.')) + '</div>';
+  // What is folded away, by checklist, with how much of it is still open.
+  let fold = '';
+  if (parked.length) {
+    const lists = [];
+    parked.forEach(t => { const n = Object.prototype.hasOwnProperty.call(BOARD_START, t.phase) ? BOARD_START_KEY : t.phase; if (!lists.includes(n)) lists.push(n); });
+    const pOpen = parked.filter(t => !t.done).length;
+    fold = '<div class="aj-parked"><span>' + (ajShowParked ? 'Also showing' : 'Folded away') + ' while this job is in its ' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + ': <b>' + escHTML(lists.join(', ')) + '</b> — ' +
+      parked.length + ' item' + (parked.length === 1 ? '' : 's') + ', ' + (pOpen ? '<b>' + pOpen + ' still open</b>' : 'all done') + '.</span>' +
+      '<button type="button" class="btn aj-mini" id="aj-parked-toggle" aria-expanded="' + (ajShowParked ? 'true' : 'false') + '">' + (ajShowParked ? 'Fold away' : 'Show') + '</button></div>';
+  }
+  list.innerHTML = (byPhase || '<div class="empty">' + (tasks.length ? 'Nothing matches that filter.' : parked.length ? 'Nothing on the ' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + ' list yet.' : (admin ? 'Add an action item below, or start from a checklist.' : 'No action items yet.')) + '</div>') + fold;
   // notes
   document.getElementById('aj-notes-view').innerHTML = admin ? '' : ajNotesHtml(b.notes);
   document.getElementById('aj-notes-view').style.display = admin ? 'none' : '';
@@ -11384,8 +11513,8 @@ function ajTaskToggle(id, done) {
   });
 }
 
-// Job page: same board, rows are the job's machines (with their linked
-// people underneath) and the rest of the crew.
+// Job page: same board. Rows are the job's scope items, its machines (with their
+// linked people underneath), the rest of the crew, then its materials.
 function ajRenderDetail() {
   const p = ajProj();
   if (!p) { ajBack(); return; }
@@ -11405,23 +11534,26 @@ function ajRenderDetail() {
   ajRenderPane();
   document.getElementById('aj-dhint').textContent = ajEditing ? 'Tap a bar to change it' : 'Tap a bar to edit it';
 
-  const m = ajCount(sched, false), n = ajCount(sched, true);
-  document.getElementById('aj-dsum').textContent = sched.length ? m + ' machine' + (m === 1 ? '' : 's') + ' · ' + n + ' ' + (n === 1 ? 'person' : 'people') : '';
+  document.getElementById('aj-dsum').textContent = ajMix(sched);
   const byStart = (a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name);
-  const machines = sched.filter(e => !ajIsPerson(e)).sort(byStart);
-  const people = sched.filter(e => ajIsPerson(e)).sort(byStart);
+  const ofKind = k => sched.filter(e => ajKindOf(e) === k).sort(byStart);
+  const scopes = ofKind('scope'), machines = ofKind('machine'), people = ofKind('person'), materials = ofKind('material');
   const linked = (mid) => people.filter(e => e.linkId === mid);
   const loose = people.filter(e => !ajLinkedTo(e, sched));
   const rows = [];
   const rowFor = (e, extraCls, sub) => {
     const attrs = 'data-aj-id="' + escAttr(e.id) + '"';
     return {
-      cls: 'aj-tkid' + (extraCls || ''), dot: ajIsPerson(e) ? 'person' : 'machine', name: ajLabel(e), sub: sub, attrs: attrs,
-      bar: { start: e.start, end: e.end, cls: ajIsPerson(e) ? 'is-person' : 'is-machine', attrs: attrs, label: (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (e.note || e.name) },
+      cls: 'aj-tkid' + (extraCls || ''), dot: ajKindOf(e), name: ajLabel(e), sub: sub, attrs: attrs,
+      bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e), attrs: attrs, label: ajBarLabel(e) },
     };
   };
+  if (scopes.length) {
+    rows.push({ group: 'Scope (' + scopes.length + ')' });
+    scopes.forEach(e => rows.push(rowFor(e, '', ajSub(e))));
+  }
   if (machines.length) {
-    rows.push({ group: 'Machines (' + m + ')' });
+    rows.push({ group: 'Machines (' + ajCount(sched, 'machine') + ')' });
     machines.forEach(mc => {
       const crew = linked(mc.id);
       rows.push(rowFor(mc, '', ajWhen(mc) + (crew.length ? ' · ' + crew.length + ' linked' : '')));
@@ -11432,39 +11564,50 @@ function ajRenderDetail() {
     rows.push({ group: 'Personnel (' + loose.length + ')' });
     loose.forEach(e => rows.push(rowFor(e, '', ajWhen(e))));
   }
+  if (materials.length) {
+    rows.push({ group: 'Materials (' + materials.length + ')' });
+    materials.forEach(e => rows.push(rowFor(e, '', ajSub(e))));
+  }
   const box = document.getElementById('aj-dboard');
-  if (!rows.length) { box.innerHTML = '<div class="empty">Nothing scheduled yet. Tap Edit to add machines and people.</div>'; return; }
+  if (!rows.length) { box.innerHTML = '<div class="empty">Nothing scheduled yet. Tap Edit to add machines, people, materials and scope items.</div>'; return; }
   ajMountBoard(box, ajBoardHtml(rows, 'On site'));
   if (ajEditing) { ajFillNames(p); ajFillLinks(p); }
 }
 
-// Datalist: machines from the job's rate library (by state) plus anything
-// already scheduled; people from names used on any job's schedule.
+// Datalist: machines from the job's rate library (by state); materials and scope
+// items from a short starter list; and, for every kind, the names already used on
+// any job's schedule. Also shows the fields that go with the kind.
 function ajFillNames(p) {
   const dl = document.getElementById('aj-names');
   const names = new Set();
   if (ajKind === 'machine') {
     const lib = (p.state === 'TX') ? EQUIPMENT_LIBRARY_TX : EQUIPMENT_LIBRARY_CA;
     lib.forEach(e => { if (!/^Labor:/i.test(e.name)) names.add(e.name); });
-    (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (!ajIsPerson(e)) names.add(e.name); }));
-  } else {
-    (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajIsPerson(e)) names.add(e.name); }));
   }
+  if (ajKind === 'material') AJ_MATERIALS.forEach(n => names.add(n));
+  if (ajKind === 'scope') AJ_SCOPES.forEach(n => names.add(n));
+  (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajKindOf(e) === ajKind) names.add(e.name); }));
   dl.innerHTML = Array.from(names).sort().map(n => '<option value="' + escAttr(n) + '">').join('');
-  document.getElementById('aj-name').placeholder = ajKind === 'machine' ? 'Machine — e.g. Scraper: CAT651' : 'Name — e.g. Maria Lopez';
+  const k = AJ_KIND[ajKind];
+  document.getElementById('aj-name').placeholder = k.name;
+  document.getElementById('aj-note').placeholder = k.note;
   document.getElementById('aj-qty-wrap').style.display = ajKind === 'machine' ? '' : 'none';
   document.getElementById('aj-link-wrap').style.display = ajKind === 'person' ? '' : 'none';
+  const amt = document.getElementById('aj-amount');
+  amt.style.display = k.amount ? '' : 'none';
+  if (k.amount) amt.placeholder = k.amount;
 }
 // "Linked to equipment" choices: this job's machine entries.
 function ajFillLinks(p, selected) {
   const sel = document.getElementById('aj-link');
   const cur = selected != null ? selected : sel.value;
-  const machines = ajSchedule(p).filter(e => !ajIsPerson(e)).sort((a, b) => a.name.localeCompare(b.name));
+  const machines = ajSchedule(p).filter(e => ajIsMachine(e)).sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = '<option value="">— none —</option>' + machines.map(e =>
     '<option value="' + escAttr(e.id) + '"' + (e.id === cur ? ' selected' : '') + '>' + escHTML(ajLabel(e) + ' · ' + ajWhen(e)) + '</option>').join('');
 }
 function ajSetKind(k) {
-  ajKind = k;
+  ajKind = Object.prototype.hasOwnProperty.call(AJ_KIND, k) ? k : 'machine';
+  k = ajKind;
   document.querySelectorAll('#aj-kind [data-aj-kind]').forEach(b => b.classList.toggle('on', b.getAttribute('data-aj-kind') === k));
   const p = ajProj(); if (p) { ajFillNames(p); ajFillLinks(p); }
 }
@@ -11476,6 +11619,7 @@ function ajFormReset() {
   document.getElementById('aj-remove-entry').style.display = 'none';
   document.getElementById('aj-name').value = '';
   document.getElementById('aj-qty').value = '1';
+  document.getElementById('aj-amount').value = '';
   document.getElementById('aj-link').value = '';
   document.getElementById('aj-start').value = ajDay || ajToday();
   document.getElementById('aj-end').value = '';
@@ -11484,13 +11628,14 @@ function ajFormReset() {
 }
 function ajFormLoad(e) {
   ajEditId = e.id;
-  ajSetKind(ajIsPerson(e) ? 'person' : 'machine');
+  ajSetKind(ajKindOf(e));
   document.getElementById('aj-form-title').textContent = 'Edit — ' + ajLabel(e);
   document.getElementById('aj-save-entry').textContent = 'Save changes';
   document.getElementById('aj-cancel-entry').style.display = '';
   document.getElementById('aj-remove-entry').style.display = '';
   document.getElementById('aj-name').value = e.name;
   document.getElementById('aj-qty').value = String(ajQty(e));
+  document.getElementById('aj-amount').value = ajAmount(e);
   const p = ajProj(); if (p) ajFillLinks(p, e.linkId || '');
   document.getElementById('aj-start').value = e.start;
   document.getElementById('aj-end').value = e.end || '';
@@ -11511,7 +11656,7 @@ function ajAiStatus(msg, color) { const el = document.getElementById('aj-ai-stat
 function ajAiMachineNames() {
   const names = new Set();
   [EQUIPMENT_LIBRARY_TX, EQUIPMENT_LIBRARY_CA].forEach(lib => (lib || []).forEach(e => { if (!/^Labor:/i.test(e.name)) names.add(e.name); }));
-  (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (!ajIsPerson(e)) names.add(e.name); }));
+  (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajIsMachine(e)) names.add(e.name); }));
   return Array.from(names);
 }
 function ajAiOpen() {
@@ -11591,9 +11736,9 @@ function ajAiRender() {
   html += '<div class="aj-ai-proj"><span class="aj-glabel" style="margin:0">Job</span><select id="aj-ai-proj"><option value="">— pick the job —</option>' +
     projects.map(p => '<option value="' + escAttr(p.code) + '"' + (p.code === code ? ' selected' : '') + '>' + escHTML(p.name + ' (' + p.code + ')' + (p.active ? '' : ' — not active')) + '</option>').join('') + '</select></div>';
   html += '<div class="aj-ai-list">' + (pr.entries.length ? pr.entries.map(e =>
-    '<div class="aj-ai-ent"><span class="aj-dot ' + (e.kind === 'person' ? 'person' : 'machine') + '"></span>' +
-    '<div><div class="nm">' + escHTML(e.name + (e.kind !== 'person' && e.qty > 1 ? ' ×' + e.qty : '')) + '</div>' +
-    '<div class="sub">' + escHTML((e.kind === 'person' ? 'Person' : 'Machine') + (e.linkName ? ' · on ' + e.linkName : '') + (e.note ? ' · ' + e.note : '')) + '</div></div>' +
+    '<div class="aj-ai-ent"><span class="aj-dot ' + ajKindOf(e) + '"></span>' +
+    '<div><div class="nm">' + escHTML(ajLabel(e)) + '</div>' +
+    '<div class="sub">' + escHTML(AJ_KIND[ajKindOf(e)].label + (ajAmount(e) ? ' · ' + ajAmount(e) : '') + (e.linkName ? ' · on ' + e.linkName : '') + (e.note ? ' · ' + e.note : '')) + '</div></div>' +
     '<div class="when">' + escHTML(ajFmt(e.start) + (e.end ? ' – ' + ajFmt(e.end) : ' → ongoing')) + '</div>' +
     '<button type="button" class="remove-btn" title="Leave this one out" data-ai-rm="' + escAttr(e._id) + '">&times;</button></div>').join('')
     : '<div class="empty">Nothing to add yet.</div>') + '</div>';
@@ -11609,13 +11754,18 @@ function ajAiApply() {
   const prev = ajSchedule(p);
   const added = [];
   // machines first so people can link to them by name (new entries, then ones already on the job)
-  pr.entries.filter(e => e.kind !== 'person').forEach(e => added.push({ id: Math.random().toString(36).slice(2, 10), kind: 'machine', name: e.name, qty: e.qty, linkId: '', start: e.start, end: e.end || '', note: e.note || '' }));
+  pr.entries.filter(e => ajIsMachine(e)).forEach(e => added.push({ id: Math.random().toString(36).slice(2, 10), kind: 'machine', name: e.name, qty: e.qty, linkId: '', start: e.start, end: e.end || '', note: e.note || '' }));
   const findMachine = (name) => {
     const n = String(name || '').toLowerCase().trim(); if (!n) return null;
-    return added.find(m => m.name.toLowerCase() === n) || prev.find(m => !ajIsPerson(m) && m.name.toLowerCase() === n) ||
+    return added.find(m => m.name.toLowerCase() === n) || prev.find(m => ajIsMachine(m) && m.name.toLowerCase() === n) ||
       added.find(m => m.name.toLowerCase().includes(n) || n.includes(m.name.toLowerCase())) || null;
   };
   pr.entries.filter(e => e.kind === 'person').forEach(e => { const m = findMachine(e.linkName); added.push({ id: Math.random().toString(36).slice(2, 10), kind: 'person', name: e.name, qty: 1, linkId: m ? m.id : '', start: e.start, end: e.end || '', note: e.note || '' }); });
+  pr.entries.filter(e => e.kind === 'material' || e.kind === 'scope').forEach(e => {
+    const x = { id: Math.random().toString(36).slice(2, 10), kind: e.kind, name: e.name, qty: 1, linkId: '', start: e.start, end: e.end || '', note: e.note || '' };
+    if (ajAmount(e)) x.amount = ajAmount(e);
+    added.push(x);
+  });
   const next = prev.concat(added);
   const btn = document.getElementById('aj-ai-apply'); btn.disabled = true; btn.textContent = 'Adding…';
   p.schedule = next;
@@ -11720,6 +11870,7 @@ function ajSaveSchedule(next) {
     });
   });
   document.getElementById('aj-tabs').addEventListener('click', e => { const b = e.target.closest('[data-aj-tab]'); if (b) ajShowTab(b.getAttribute('data-aj-tab')); });
+  document.getElementById('aj-move').addEventListener('click', e => { const b = e.target.closest('[data-aj-move]'); if (b) ajSetMove(parseInt(b.getAttribute('data-aj-move'), 10)); });
   document.getElementById('aj-activate').addEventListener('click', () => {
     const p = ajProj(); if (!p) return;
     if (!confirm(ajActivateAsk(p))) return;
@@ -11742,7 +11893,11 @@ function ajSaveSchedule(next) {
       if (!confirm('Add the ' + ph + ' checklist (' + tplN + ' items)? Items already on the list are skipped.')) return;
       ajBoardPost({ mode: 'addTemplate', code: p.code, phase: ph }).then(out => {
         if (!out.ok) { alert((out.j && out.j.error) || 'Could not add the checklist.'); return; }
-        ajAdoptBoard(p.code, out.j.board); ajRenderPane();
+        ajAdoptBoard(p.code, out.j.board);
+        // A checklist for a move the job is not in would land folded away — show it.
+        const tplMove = ph === BOARD_START_KEY ? 1 : boardMoveOfPhase(ph);
+        if (ajMove(p) && tplMove && tplMove !== ajMove(p)) ajShowParked = true;
+        ajRenderPane();
       });
     }
   });
@@ -11757,6 +11912,7 @@ function ajSaveSchedule(next) {
       try { localStorage.setItem('ebcc_aj_remind', ajRemindOpen ? '1' : '0'); } catch (_) {}
       ajRenderReminders(); return;
     }
+    if (e.target.id === 'aj-parked-toggle') { ajShowParked = !ajShowParked; ajRenderTasks(); return; }
     if (e.target.id === 'aj-tform-cancel') { ajTformReset(); return; }
     if (e.target.id === 'aj-tform-delete') {
       const t = (AJ_BOARDS[p.code].tasks || []).find(x => x.id === ajTformId); if (!t) return;
@@ -11777,7 +11933,9 @@ function ajSaveSchedule(next) {
       msg.textContent = '';
       ajBoardPost({ mode: 'upsertTask', code: p.code, task: task }).then(out => {
         if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save.'; return; }
-        ajTformReset(); ajAdoptBoard(p.code, out.j.board); ajRenderPane();
+        ajTformReset(); ajAdoptBoard(p.code, out.j.board);
+        if (ajMove(p) && !ajTaskInView(task, ajMove(p))) ajShowParked = true;   // filed under another move — don't let it vanish
+        ajRenderPane();
       });
       return;
     }
@@ -11892,7 +12050,7 @@ function ajSaveSchedule(next) {
   document.getElementById('aj-remove-entry').addEventListener('click', () => {
     const p = ajProj(); if (!p || !ajEditId) return;
     const x = ajSchedule(p).find(y => y.id === ajEditId); if (!x) return;
-    const crew = ajIsPerson(x) ? [] : ajSchedule(p).filter(y => y.linkId === x.id);
+    const crew = ajIsMachine(x) ? ajSchedule(p).filter(y => y.linkId === x.id) : [];
     if (!confirm('Remove ' + ajLabel(x) + ' from the schedule?' + (crew.length ? ' The ' + crew.length + ' linked ' + (crew.length === 1 ? 'person stays' : 'people stay') + ' on the job, unlinked.' : ''))) return;
     const next = ajSchedule(p).filter(y => y.id !== x.id).map(y => (y.linkId === x.id ? Object.assign({}, y, { linkId: '' }) : y));
     ajFormReset();
@@ -11905,13 +12063,15 @@ function ajSaveSchedule(next) {
     const start = document.getElementById('aj-start').value;
     const end = document.getElementById('aj-end').value;
     const note = document.getElementById('aj-note').value.trim();
-    if (!name) { msg.textContent = ajKind === 'machine' ? 'Enter the machine.' : 'Enter the person\'s name.'; document.getElementById('aj-name').focus(); return; }
+    if (!name) { msg.textContent = AJ_KIND[ajKind].missing; document.getElementById('aj-name').focus(); return; }
     if (ajKind === 'machine' && !(parseInt(document.getElementById('aj-qty').value, 10) >= 1)) { msg.textContent = 'Quantity must be at least 1.'; return; }
     if (!start) { msg.textContent = 'Pick a start date.'; return; }
     if (end && end < start) { msg.textContent = 'End date is before the start date.'; return; }
     const qty = ajKind === 'machine' ? Math.min(99, Math.max(1, parseInt(document.getElementById('aj-qty').value, 10) || 1)) : 1;
     const linkId = ajKind === 'person' ? document.getElementById('aj-link').value : '';
     const entry = { id: ajEditId || Math.random().toString(36).slice(2, 10), kind: ajKind, name: name, qty: qty, linkId: linkId, start: start, end: end, note: note };
+    const amount = AJ_KIND[ajKind].amount ? document.getElementById('aj-amount').value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    if (amount) entry.amount = amount;
     const next = ajSchedule(p).filter(e => e.id !== entry.id).concat([entry]);
     ajFormReset();
     ajSaveSchedule(next);

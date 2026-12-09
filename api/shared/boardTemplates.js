@@ -66,6 +66,16 @@ const START_PHASES = Object.keys(START_CHECKLIST);
 
 const BOARD_PHASES = START_PHASES.concat(['1st move', '2nd move', '3rd move', 'General']);
 
+// A job is in one move at a time (1, 2 or 3). Each checklist section belongs to a
+// move: the job start-up sections and '1st move' to the first, '2nd move' and
+// '3rd move' to their own. 'General' and anything else belong to no move and
+// always show. 0 = no move.
+const MOVE_KEYS = ['1st move', '2nd move', '3rd move'];
+function moveOfPhase(phase) {
+  if (START_PHASES.includes(phase)) return 1;
+  return MOVE_KEYS.indexOf(phase) + 1;
+}
+
 // The items a template adds, each with the phase it lands in. null = no such template.
 function templateItems(key) {
   if (key === START_KEY) {
@@ -75,4 +85,4 @@ function templateItems(key) {
   return items ? items.map((text) => ({ phase: key, text })) : null;
 }
 
-module.exports = { BOARD_TEMPLATES, BOARD_PHASES, START_KEY, START_CHECKLIST, START_PHASES, templateItems };
+module.exports = { BOARD_TEMPLATES, BOARD_PHASES, START_KEY, START_CHECKLIST, START_PHASES, MOVE_KEYS, moveOfPhase, templateItems };

@@ -11,18 +11,21 @@
 //   admin only : upsertTask {task} · addTemplate {phase} · deleteTask {id}
 //                (the job start-up checklist is also added by /api/projects,
 //                 by itself, the first time a job is made active)
+//                setMove {move: 1|2|3} — the move the job is in; the summary then
+//                counts only that move's sections (plus General), and the 2nd / 3rd
+//                move checklist is added the first time the job enters that move
 //                setNotes {notes} · upsertMinutes {entry} · deleteMinutes {id}
 //                setContacts {contacts[]}
 //   any user   : toggleTask {id, done}   (records who / when)
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { readDoc, findProject } = require('../shared/projects');
 const { BOARD_PHASES } = require('../shared/boardTemplates');
-const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, recompute, addTemplate } = require('../shared/board');
+const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, recompute, setMove, addTemplate } = require('../shared/board');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CAP = { tasks: TASK_CAP, minutes: 100, contacts: 50, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
-const ADMIN_MODES = new Set(['upsertTask', 'addTemplate', 'deleteTask', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
+const ADMIN_MODES = new Set(['upsertTask', 'addTemplate', 'setMove', 'deleteTask', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
 
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 
@@ -63,6 +66,13 @@ function apply(doc, body, me, now) {
     const added = addTemplate(doc, String(body.phase || ''), me, now);
     if (added == null) return { error: 'Unknown template.', status: 400 };
     return { added };
+  }
+  if (mode === 'setMove') {
+    // Which move the job is in. Action Items then shows that move's sections and
+    // folds the other moves' away; the 2nd / 3rd move checklist is added the first time.
+    const move = parseInt(body.move, 10);
+    if (move !== 1 && move !== 2 && move !== 3) return { error: 'Move must be 1, 2 or 3.', status: 400 };
+    return { added: setMove(doc, move, me, now) };
   }
   if (mode === 'deleteTask') {
     const id = str(body.id, 40);

@@ -1,10 +1,11 @@
 // POST /api/schedule-assist — the Active Jobs assistant. A project manager
-// says (or types) who and what is going to a job; this turns it into schedule
-// entries for ONE project. ADMIN ONLY. It never writes anything: the client
+// says (or types) who and what is going to a job — machines, people, materials
+// and scope items — and this turns it into schedule entries for ONE project. ADMIN ONLY. It never writes anything: the client
 // shows the proposal for review and saves it through /api/projects setSchedule.
 //
 // Body:  { text, today: 'YYYY-MM-DD', code?: '<job the PM is looking at>', machineNames?: [] }
-// Reply: { ok:true, project:{code,name}|null, entries:[{kind,name,qty,start,end,note,linkName}],
+// Reply: { ok:true, project:{code,name}|null, entries:[{kind,name,qty,amount,start,end,note,linkName}],
+//          (kind: machine | person | material | scope; amount only on the last two)
 //          questions:[], summary }
 //
 // Calls the Anthropic Messages API directly (same convention as ocr-truck-ticket)
@@ -15,6 +16,7 @@ const { readDoc } = require('../shared/projects');
 
 const MODEL = process.env.ASSIST_MODEL || 'claude-opus-5-5';
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const KINDS = ['machine', 'person', 'material', 'scope'];
 
 const SCHEMA = {
   type: 'object',
@@ -27,15 +29,16 @@ const SCHEMA = {
         type: 'object',
         additionalProperties: false,
         properties: {
-          kind: { type: 'string', enum: ['machine', 'person'] },
-          name: { type: 'string', description: 'Machine name (catalog spelling when it matches) or the person\'s name.' },
-          qty: { type: 'integer', description: 'Unit count for machines (1-99); always 1 for a person.' },
+          kind: { type: 'string', enum: ['machine', 'person', 'material', 'scope'] },
+          name: { type: 'string', description: 'Machine name (catalog spelling when it matches), the person\'s name, the material, or the scope item (the piece of work).' },
+          qty: { type: 'integer', description: 'Unit count for machines (1-99); always 1 for anything else.' },
+          amount: { type: 'string', description: 'Material or scope item only: the quantity with its unit as the PM said it ("400 tons", "45,000 CY"); else "".' },
           start: { type: 'string', description: 'YYYY-MM-DD' },
           end: { type: 'string', description: 'YYYY-MM-DD, or "" when ongoing / not stated.' },
-          note: { type: 'string', description: 'Shift, unit number or other detail the PM gave; else "".' },
+          note: { type: 'string', description: 'Shift, unit number, supplier, area or other detail the PM gave; else "".' },
           linkName: { type: 'string', description: 'Person only: the machine name they run or ride on, exactly as it appears in a machine entry; else "".' },
         },
-        required: ['kind', 'name', 'qty', 'start', 'end', 'note', 'linkName'],
+        required: ['kind', 'name', 'qty', 'amount', 'start', 'end', 'note', 'linkName'],
       },
     },
     questions: { type: 'array', items: { type: 'string' }, description: 'Anything the PM should confirm or fill in.' },
@@ -50,8 +53,10 @@ Rules:
 - Pick ONE job from PROJECTS by name or job number. Prefer active jobs. If the PM named no job and a CURRENT JOB is given, use it. If no job can be identified, set projectCode to "" and ask in questions.
 - Machines: one entry per machine type with qty = how many ("two 657s" = one entry, qty 2). When the spoken machine clearly matches a MACHINE CATALOG name (e.g. "657" or "657 scraper" -> "Scraper: CAT657", "D6" -> the D6 dozer entry), use that exact catalog spelling; otherwise write a short clean name.
 - People: one entry per person, qty 1. When a spoken name clearly matches someone in PEOPLE, use that spelling; otherwise keep the name as said. If the PM says a person runs or rides on a machine that is also in this note, set linkName to that machine entry's name.
-- Dates: resolve everything against TODAY. A weekday name means the next one on or after today. "next week" means the coming Monday. "for N weeks" means end = start + 7N - 1 days; "for N days" means end = start + N - 1. "through Friday" ends that Friday. With no start stated, start today. With no end stated, end is "". Entries share the job's dates unless the PM gives a person or machine its own.
-- Never invent people, machines, quantities or dates that were not said. Put anything uncertain in questions instead of guessing.
+- Materials (kind "material"): something delivered to or placed on the job — lime, cement, base rock, select or import fill, topsoil, rip rap, pipe. One entry per material, qty 1. Put the quantity with its unit in amount exactly as said ("400 tons"); leave amount "" when none was given. The supplier or where it goes belongs in note.
+- Scope items (kind "scope"): a piece of the work with its own dates — clearing, mass grading, over-excavation, building pad, lime treatment, fine grade, curb backfill and the like. One entry per piece of work, qty 1; amount is its quantity if the PM gave one ("45,000 CY"), else "". Only make a scope item when the PM names the work itself; a machine or a person going to the job is not a scope item.
+- Dates: resolve everything against TODAY. A weekday name means the next one on or after today. "next week" means the coming Monday. "for N weeks" means end = start + 7N - 1 days; "for N days" means end = start + N - 1. "through Friday" ends that Friday. With no start stated, start today. With no end stated, end is "". Entries share the job's dates unless the PM gives a person, machine, material or scope item its own.
+- Never invent people, machines, materials, scope items, quantities or dates that were not said. Put anything uncertain in questions instead of guessing.
 - summary: one plain sentence a foreman could read back.`;
 
 module.exports = async function (context, req) {
@@ -83,7 +88,7 @@ module.exports = async function (context, req) {
     const doc = await readDoc(records);
     projects = ((doc && doc.data) || []).filter((p) => p && p.code && p.name).map((p) => ({
       code: String(p.code), name: String(p.name), state: p.state || '', active: !!p.active,
-      machines: Array.isArray(p.schedule) ? p.schedule.filter((e) => e && e.kind !== 'person').map((e) => e.name) : [],
+      machines: Array.isArray(p.schedule) ? p.schedule.filter((e) => e && (e.kind || 'machine') === 'machine').map((e) => e.name) : [],
     }));
     const { resources } = await users.items.query("SELECT c.name, c.email FROM c WHERE c.role != 'disabled'").fetchAll();
     people = resources.map((u) => String(u.name || u.email || '')).filter(Boolean).sort();
@@ -108,7 +113,7 @@ module.exports = async function (context, req) {
   // Three shapes, most capable first. A 400 on one (unsupported field, API
   // version, schema keyword) moves on to the next; anything else stops.
   const JSON_ONLY = '\n\nReply with ONLY a JSON object (no prose, no code fence) with exactly these keys: ' +
-    '"projectCode" (string, "" if unknown), "entries" (array of {kind:"machine"|"person", name, qty (integer), start "YYYY-MM-DD", end "YYYY-MM-DD" or "", note, linkName}), "questions" (array of strings), "summary" (string).';
+    '"projectCode" (string, "" if unknown), "entries" (array of {kind:"machine"|"person"|"material"|"scope", name, qty (integer), amount, start "YYYY-MM-DD", end "YYYY-MM-DD" or "", note, linkName}), "questions" (array of strings), "summary" (string).';
   const attempts = [
     { version: '2026-10-21', body: { model: MODEL, max_tokens: 4000, system, messages: [{ role: 'user', content: text }], output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } } } },
     { version: '2023-06-01', body: { model: MODEL, max_tokens: 4000, system, messages: [{ role: 'user', content: text }], output_config: { format: { type: 'json_schema', schema: SCHEMA } } } },
@@ -156,7 +161,7 @@ module.exports = async function (context, req) {
   const entries = [];
   for (const it of (Array.isArray(parsed.entries) ? parsed.entries : []).slice(0, 60)) {
     if (!it || typeof it !== 'object') continue;
-    const kind = it.kind === 'person' ? 'person' : 'machine';
+    const kind = KINDS.includes(it.kind) ? it.kind : 'machine';
     const name = String(it.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const start = DATE_RE.test(String(it.start || '')) ? String(it.start) : today;
     let end = DATE_RE.test(String(it.end || '')) ? String(it.end) : '';
@@ -164,7 +169,8 @@ module.exports = async function (context, req) {
     if (!name) continue;
     entries.push({
       kind, name,
-      qty: kind === 'person' ? 1 : Math.min(99, Math.max(1, parseInt(it.qty, 10) || 1)),
+      qty: kind === 'machine' ? Math.min(99, Math.max(1, parseInt(it.qty, 10) || 1)) : 1,
+      amount: kind === 'material' || kind === 'scope' ? String(it.amount || '').replace(/\s+/g, ' ').trim().slice(0, 40) : '',
       start, end,
       note: String(it.note || '').trim().slice(0, 200),
       linkName: kind === 'person' ? String(it.linkName || '').trim().slice(0, 80) : '',
@@ -173,7 +179,7 @@ module.exports = async function (context, req) {
   const proj = byCode.get(String(parsed.projectCode || '').toLowerCase()) || null;
   const questions = (Array.isArray(parsed.questions) ? parsed.questions : []).map((q) => String(q || '').trim().slice(0, 300)).filter(Boolean).slice(0, 8);
   if (!proj) questions.unshift('Which job is this for? Pick it below.');
-  if (!entries.length) questions.push('No people or machines were understood — try naming them, e.g. "two 657 scrapers and a D6".');
+  if (!entries.length) questions.push('Nothing for the schedule was understood — try naming it, e.g. "two 657 scrapers and a D6" or "lime, 400 tons, next Monday".');
   return json(context, 200, {
     ok: true,
     project: proj ? { code: proj.code, name: proj.name } : null,

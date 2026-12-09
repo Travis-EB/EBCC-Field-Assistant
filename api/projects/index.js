@@ -23,6 +23,9 @@ const { seedStartChecklist } = require('../shared/board');
 
 // Starter job books provided by Travis (2026-08)
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+// What can go on a job's schedule. Anything else is read as a machine (the only
+// other kind there was before materials and scope items).
+const SCHEDULE_KINDS = ['machine', 'person', 'material', 'scope'];
 
 const SEED = [
   ['26-292-03', 'PROSPER RETAIL'],
@@ -240,7 +243,7 @@ module.exports = async function (context, req) {
         return json(context, 500, { error: 'Busy — try again.' });
       }
 
-      // ---- on-site schedule: machines + personnel with date ranges ----
+      // ---- job schedule: machines, personnel, materials and scope items with date ranges ----
       if (mode === 'setSchedule') {
         const code = String((body && body.code) || '').trim();
         if (!code) return json(context, 400, { error: 'code required.' });
@@ -253,17 +256,24 @@ module.exports = async function (context, req) {
           const end = String(it.end || '');
           if (!DATE_RE.test(start)) continue;
           if (end && (!DATE_RE.test(end) || end < start)) continue;
-          schedule.push({
+          const kind = SCHEDULE_KINDS.includes(it.kind) ? it.kind : 'machine';
+          const entry = {
             id: String(it.id || '').slice(0, 40) || Math.random().toString(36).slice(2, 10),
-            kind: it.kind === 'person' ? 'person' : 'machine',
+            kind,
             name: String(it.name || '').trim().slice(0, 80),
             // machines carry a unit count (8 scrapers = one entry, qty 8)
-            qty: it.kind === 'person' ? 1 : Math.min(99, Math.max(1, parseInt(it.qty, 10) || 1)),
+            qty: kind === 'machine' ? Math.min(99, Math.max(1, parseInt(it.qty, 10) || 1)) : 1,
             start, end,
             note: String(it.note || '').trim().slice(0, 200),
             // a person may be linked to one machine entry (operator / crew on it)
-            linkId: it.kind === 'person' ? String(it.linkId || '').slice(0, 40) : '',
-          });
+            linkId: kind === 'person' ? String(it.linkId || '').slice(0, 40) : '',
+          };
+          // materials and scope items carry a free-text amount ("400 tons", "45,000 CY")
+          if (kind === 'material' || kind === 'scope') {
+            const amount = String(it.amount || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+            if (amount) entry.amount = amount;
+          }
+          schedule.push(entry);
         }
         const machineIds = new Set(schedule.filter((x) => x.kind === 'machine').map((x) => x.id));
         schedule.forEach((x) => { if (!x.linkId || !machineIds.has(x.linkId)) delete x.linkId; });

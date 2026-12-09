@@ -75,7 +75,24 @@ $script:jobMapPolls = 0
 $script:planJpg = $null
 function JobMap-Json { return '{"ok":true,"map":' + (ConvertTo-Json -InputObject $script:jobMap -Depth 12 -Compress) + '}' }
 function New-BoardId { return ([guid]::NewGuid().ToString('N').Substring(0, 10)) }
-function Board-Recompute { $open = @($script:board.tasks | Where-Object { -not $_.done }).Count; $script:board.summary.open = $open; $script:board.summary.done = @($script:board.tasks).Count - $open; $script:board.summary.updatedAt = (Get-Date).ToUniversalTime().ToString('o'); $script:board.updatedAt = $script:board.summary.updatedAt }
+# Moves, like api/shared/board.js: a section belongs to a move; in a move, only its sections (and General) count.
+$script:moveTpl = @{ '1st move' = @('Plans sent to the model guys','Job book created','Walk the site with the superintendent','Bench the building','Finished floor on the pad confirmed with the PM','Lime scheduled (note the date)','Erosion control in place'); '2nd move' = @('Walk with the concrete guy before demob','Landscape plans received','Walk with the landscaper before mobilizing','Plan changes checked','Rock / base scheduled'); '3rd move' = @('Backfill curbs','Grade sidewalks','Free-spread topsoil','Final walk with the superintendent','Machines called off / equipment released') }
+function Move-OfPhase($ph) {
+  if (@($script:startItems | Where-Object { $_.phase -eq $ph }).Count -gt 0) { return 1 }
+  if ($ph -eq '1st move') { return 1 }; if ($ph -eq '2nd move') { return 2 }; if ($ph -eq '3rd move') { return 3 }
+  return 0
+}
+function Board-Recompute {
+  $mv = 0; if ($script:board.PSObject.Properties['move']) { $mv = [int]$script:board.move }
+  $view = @($script:board.tasks | Where-Object { $m = Move-OfPhase $_.phase; (-not $mv) -or (-not $m) -or ($m -eq $mv) })
+  $open = @($view | Where-Object { -not $_.done }).Count
+  $script:board.summary.open = $open; $script:board.summary.done = $view.Count - $open
+  if ($mv) {
+    $script:board.summary | Add-Member -NotePropertyName move -NotePropertyValue $mv -Force
+    $script:board.summary | Add-Member -NotePropertyName parked -NotePropertyValue (@($script:board.tasks | Where-Object { -not $_.done }).Count - $open) -Force
+  }
+  $script:board.summary.updatedAt = (Get-Date).ToUniversalTime().ToString('o'); $script:board.updatedAt = $script:board.summary.updatedAt
+}
 function Board-Json { return (ConvertTo-Json -InputObject $script:board -Depth 10 -Compress) }
 # Job start-up checklist: read from the real server module so the mock never drifts from it.
 $script:startItems = @()
@@ -95,7 +112,7 @@ $script:startBoards = @{}
 function New-StartBoard($code) {
   $now = (Get-Date).ToUniversalTime().ToString('o'); $me = [pscustomobject]@{ email = 'travis@earthbasics.net'; name = 'Travis Pecoy' }
   $tasks = @($script:startItems | ForEach-Object { [pscustomobject]@{ id = (New-BoardId); text = $_.text; phase = $_.phase; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now } })
-  return [pscustomobject]@{ id = "board:$code"; type = 'project_board'; code = $code; tasks = $tasks; notes = ''; notesBy = ''; notesAt = ''; minutes = @(); contacts = @(); summary = [pscustomobject]@{ open = $tasks.Count; done = 0; updatedAt = $now }; updatedAt = $now; startChecklistAt = $now }
+  return [pscustomobject]@{ id = "board:$code"; type = 'project_board'; code = $code; tasks = $tasks; notes = ''; notesBy = ''; notesAt = ''; minutes = @(); contacts = @(); summary = [pscustomobject]@{ open = $tasks.Count; done = 0; updatedAt = $now; move = 1; parked = 0 }; updatedAt = $now; startChecklistAt = $now; move = 1 }
 }
 Write-Host "EBCC dev preview on http://localhost:$Port/  root=$Root  (MOCK admin auth)"
 while ($listener.IsListening) {
@@ -191,7 +208,7 @@ while ($listener.IsListening) {
         } else { $json = '{"jha":[],"talks":[],"incidents":[],"generatedAt":"' + $d0 + 'T00:00:00Z"}' }
       } elseif ($path -eq '/api/schedule-assist') {
         $d1 = (Get-Date).AddDays(3).ToString('yyyy-MM-dd'); $d2 = (Get-Date).AddDays(23).ToString('yyyy-MM-dd')
-        $json = '{"ok":true,"project":{"code":"26-292-03","name":"PROSPER RETAIL"},"summary":"Two CAT657 scrapers, a D6 dozer and a water truck go to Prosper Retail for three weeks starting ' + $d1 + ', with Gabriel Arriaga on the D6.","questions":["Who runs the scrapers?"],"entries":[{"kind":"machine","name":"Scraper: CAT657","qty":2,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Dozer: CAT D6","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Water Truck","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"person","name":"Gabriel Arriaga","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":"Dozer: CAT D6"}]}'
+        $json = '{"ok":true,"project":{"code":"26-292-03","name":"PROSPER RETAIL"},"summary":"Two CAT657 scrapers, a D6 dozer and a water truck go to Prosper Retail for three weeks starting ' + $d1 + ', with Gabriel Arriaga on the D6.","questions":["Who runs the scrapers?"],"entries":[{"kind":"machine","name":"Scraper: CAT657","qty":2,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Dozer: CAT D6","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Water Truck","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"person","name":"Gabriel Arriaga","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":"Dozer: CAT D6"},{"kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"' + $d1 + '","end":"","note":"north lot","linkName":""},{"kind":"scope","name":"Mass grading","qty":1,"amount":"","start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""}]}'
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'GET') {
         if ($req.Url.Query -like '*code=26-292-03*') { $json = '{"board":' + (Board-Json) + '}' }
         elseif ($script:startBoards.ContainsKey([string]$req.QueryString['code'])) { $json = '{"board":' + (ConvertTo-Json -InputObject $script:startBoards[[string]$req.QueryString['code']] -Depth 10 -Compress) + '}' }
@@ -211,13 +228,27 @@ while ($listener.IsListening) {
             else { $script:board.tasks = @($script:board.tasks) + [pscustomobject]@{ id = (New-BoardId); text = $t.text; phase = $t.phase; assignee = $t.assignee; due = $t.due; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now } }
           }
           'addTemplate' {
-            $tpl = @{ '1st move' = @('Plans sent to the model guys','Job book created','Walk the site with the superintendent','Bench the building','Finished floor on the pad confirmed with the PM','Lime scheduled (note the date)','Erosion control in place'); '2nd move' = @('Walk with the concrete guy before demob','Landscape plans received','Walk with the landscaper before mobilizing','Plan changes checked','Rock / base scheduled'); '3rd move' = @('Backfill curbs','Grade sidewalks','Free-spread topsoil','Final walk with the superintendent','Machines called off / equipment released') }
+            $tpl = $script:moveTpl
             $added = 0
             $want = @($tpl[$b.phase] | ForEach-Object { [pscustomobject]@{ phase = $b.phase; text = $_ } })
             if ($b.phase -eq 'Job start-up') { $want = $script:startItems }
             foreach ($it in $want) {
               $dup = $script:board.tasks | Where-Object { $_.phase -eq $it.phase -and $_.text.ToLower() -eq $it.text.ToLower() }
               if (-not $dup) { $script:board.tasks = @($script:board.tasks) + [pscustomobject]@{ id = (New-BoardId); text = $it.text; phase = $it.phase; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now }; $added++ }
+            }
+          }
+          'setMove' {
+            # The 2nd / 3rd move checklist goes on once per board and move.
+            $mvN = [int]$b.move; $added = 0
+            $script:board | Add-Member -NotePropertyName move -NotePropertyValue $mvN -Force
+            $mvKey = @('1st move', '2nd move', '3rd move')[$mvN - 1]
+            if (-not $script:board.PSObject.Properties['moveChecklistAt']) { $script:board | Add-Member -NotePropertyName moveChecklistAt -NotePropertyValue @{} -Force }
+            if ($mvN -ge 2 -and -not $script:board.moveChecklistAt.ContainsKey($mvKey)) {
+              $script:board.moveChecklistAt[$mvKey] = $now
+              foreach ($txt in $script:moveTpl[$mvKey]) {
+                $dup = $script:board.tasks | Where-Object { $_.phase -eq $mvKey -and $_.text.ToLower() -eq $txt.ToLower() }
+                if (-not $dup) { $script:board.tasks = @($script:board.tasks) + [pscustomobject]@{ id = (New-BoardId); text = $txt; phase = $mvKey; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now }; $added++ }
+              }
             }
           }
           'deleteTask' { $script:board.tasks = @($script:board.tasks | Where-Object { $_.id -ne $b.id }) }
@@ -257,7 +288,8 @@ while ($listener.IsListening) {
         else { $json = '{"ok":true,"project":{"code":"NEW","name":"NEW"}}' }
       } elseif ($path -eq '/api/projects') {
         $soon = (Get-Date).AddDays(5).ToString('yyyy-MM-dd'); $late = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd')
-        $json = '{"projects":[{"code":"26-292-03","name":"PROSPER RETAIL","start":"2026-10-01","finish":"' + $soon + '","board":{"open":3,"done":3,"updatedAt":"' + $dm1 + 'T14:00:00Z"},"createdAt":"2026-06-01T10:00:00Z","lastFileAt":"2026-08-04T10:00:00Z","fuelRate":4.74,"state":"TX","active":true,"foreman":{"email":"maria.lopez@earthbasics.net","name":"Maria Lopez"},"schedule":[{"id":"a1","kind":"machine","name":"Scraper: CAT651","qty":4,"start":"2026-10-10","end":"2026-10-25","note":""},{"id":"a2","kind":"machine","name":"Dozer: CAT D6","start":"2026-10-14","end":"","note":"unit 212"},{"id":"a3","kind":"person","name":"Maria Lopez","start":"2026-10-10","end":"2026-10-25","note":"Foreman","linkId":"a1"},{"id":"a4","kind":"person","name":"Ben Carter","start":"2026-10-20","end":"2026-10-22","note":""}],"fileCount":2,"totalSize":3300000,"links":[{"name":"Procore","url":"https://app.procore.com/2024/project/home"},{"name":"Autodesk Docs","url":"https://acc.autodesk.com/docs/files/projects/abc123"}]},{"code":"26-100-03","name":"NL35 III PH 1 - SITE & BUILDING 7","start":"2026-09-01","finish":"' + $late + '","createdAt":"2026-05-01T10:00:00Z","lastFileAt":"2026-09-20T10:00:00Z","state":"CA","active":true,"fileCount":5,"totalSize":12000000},{"code":"25-079-02","name":"FOX FIELD WEST BUILDING 1","createdAt":"2026-09-28T10:00:00Z","fileCount":0,"totalSize":0},{"code":"24-279-02","name":"AMAZON HESPERIA CAZ5","createdAt":"2025-02-01T10:00:00Z","state":"CA","active":true,"archived":true,"archivedAt":"2026-11-02T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":41,"totalSize":88000000},{"code":"24-926-00","name":"WEST CREEK","createdAt":"2025-01-10T10:00:00Z","archived":true,"archivedAt":"2026-08-15T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":12,"totalSize":9000000}],"deleted":[{"code":"25-033-02","name":"DISTRICT 6 NORTH","state":"CA","deletedAt":"2026-11-20T10:00:00Z","deletedBy":"travis@earthbasics.net","fileCount":7,"totalSize":5400000}]}'
+        $dm10 = (Get-Date).AddDays(-10).ToString('yyyy-MM-dd'); $dp6 = (Get-Date).AddDays(6).ToString('yyyy-MM-dd'); $dp12 = (Get-Date).AddDays(12).ToString('yyyy-MM-dd')
+        $json = '{"projects":[{"code":"26-292-03","name":"PROSPER RETAIL","start":"2026-10-01","finish":"' + $soon + '","board":' + (ConvertTo-Json -InputObject $script:board.summary -Compress) + ',"createdAt":"2026-06-01T10:00:00Z","lastFileAt":"2026-08-04T10:00:00Z","fuelRate":4.74,"state":"TX","active":true,"foreman":{"email":"maria.lopez@earthbasics.net","name":"Maria Lopez"},"schedule":[{"id":"a1","kind":"machine","name":"Scraper: CAT651","qty":4,"start":"2026-10-10","end":"2026-10-25","note":""},{"id":"a2","kind":"machine","name":"Dozer: CAT D6","start":"2026-10-14","end":"","note":"unit 212"},{"id":"a3","kind":"person","name":"Maria Lopez","start":"2026-10-10","end":"2026-10-25","note":"Foreman","linkId":"a1"},{"id":"a4","kind":"person","name":"Ben Carter","start":"2026-10-20","end":"2026-10-22","note":""},{"id":"a5","kind":"scope","name":"Mass grading","qty":1,"amount":"45,000 CY","start":"' + $dm10 + '","end":"' + $dp12 + '","note":""},{"id":"a6","kind":"scope","name":"Lime treatment","qty":1,"start":"' + $dp4 + '","end":"' + $dp12 + '","note":"north lot first"},{"id":"a7","kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"' + $dp4 + '","end":"' + $dp6 + '","note":""},{"id":"a8","kind":"machine","name":"Water Truck","qty":2,"start":"' + $dm10 + '","end":"","note":""},{"id":"a9","kind":"person","name":"Gabriel Arriaga","start":"' + $dm3 + '","end":"' + $dp12 + '","note":"","linkId":"a8"}],"fileCount":2,"totalSize":3300000,"links":[{"name":"Procore","url":"https://app.procore.com/2024/project/home"},{"name":"Autodesk Docs","url":"https://acc.autodesk.com/docs/files/projects/abc123"}]},{"code":"26-100-03","name":"NL35 III PH 1 - SITE & BUILDING 7","start":"2026-09-01","finish":"' + $late + '","createdAt":"2026-05-01T10:00:00Z","lastFileAt":"2026-09-20T10:00:00Z","state":"CA","active":true,"fileCount":5,"totalSize":12000000},{"code":"25-079-02","name":"FOX FIELD WEST BUILDING 1","createdAt":"2026-09-28T10:00:00Z","fileCount":0,"totalSize":0},{"code":"24-279-02","name":"AMAZON HESPERIA CAZ5","createdAt":"2025-02-01T10:00:00Z","state":"CA","active":true,"archived":true,"archivedAt":"2026-11-02T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":41,"totalSize":88000000},{"code":"24-926-00","name":"WEST CREEK","createdAt":"2025-01-10T10:00:00Z","archived":true,"archivedAt":"2026-08-15T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":12,"totalSize":9000000}],"deleted":[{"code":"25-033-02","name":"DISTRICT 6 NORTH","state":"CA","deletedAt":"2026-11-20T10:00:00Z","deletedBy":"travis@earthbasics.net","fileCount":7,"totalSize":5400000}]}'
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'DELETE') {
         $json = '{"ok":true}'
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'POST') {
