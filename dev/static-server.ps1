@@ -76,7 +76,19 @@ $script:planJpg = $null
 function JobMap-Json { return '{"ok":true,"map":' + (ConvertTo-Json -InputObject $script:jobMap -Depth 12 -Compress) + '}' }
 function New-BoardId { return ([guid]::NewGuid().ToString('N').Substring(0, 10)) }
 # Moves, like api/shared/board.js: a section belongs to a move; in a move, only its sections (and General) count.
-$script:moveTpl = @{ '1st move' = @('Plans sent to the model guys','Job book created','Walk the site with the superintendent','Bench the building','Finished floor on the pad confirmed with the PM','Lime scheduled (note the date)','Erosion control in place'); '2nd move' = @('Walk with the concrete guy before demob','Landscape plans received','Walk with the landscaper before mobilizing','Plan changes checked','Rock / base scheduled'); '3rd move' = @('Backfill curbs','Grade sidewalks','Free-spread topsoil','Final walk with the superintendent','Machines called off / equipment released') }
+# The move checklists, read from the real server module like the start-up checklist below.
+$script:moveTpl = @{ '1st move' = @(); '2nd move' = @(); '3rd move' = @() }
+try {
+  $mtSrc = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'api\shared\boardTemplates.js'), [Text.Encoding]::UTF8)
+  $mtBlk = [regex]::Match($mtSrc, '(?s)const BOARD_TEMPLATES = \{(.*?)\n\};').Groups[1].Value
+  $mtKey = ''
+  foreach ($ln in ($mtBlk -split "`n")) {
+    $m1 = [regex]::Match($ln, "^\s*'([^']+)':\s*\[")
+    if ($m1.Success) { $mtKey = $m1.Groups[1].Value; $script:moveTpl[$mtKey] = @(); continue }
+    $m2 = [regex]::Match($ln, "^\s*'(.+)',\s*$")
+    if ($m2.Success -and $mtKey) { $script:moveTpl[$mtKey] += $m2.Groups[1].Value }
+  }
+} catch { Write-Host "move checklists not loaded: $_" }
 function Move-OfPhase($ph) {
   if (@($script:startItems | Where-Object { $_.phase -eq $ph }).Count -gt 0) { return 1 }
   if ($ph -eq '1st move') { return 1 }; if ($ph -eq '2nd move') { return 2 }; if ($ph -eq '3rd move') { return 3 }

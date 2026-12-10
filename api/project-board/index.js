@@ -20,11 +20,12 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { readDoc, findProject } = require('../shared/projects');
 const { BOARD_PHASES } = require('../shared/boardTemplates');
-const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, recompute, setMove, addTemplate } = require('../shared/board');
+const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, recompute, setMove, upgradeChecklists, addTemplate } = require('../shared/board');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CAP = { tasks: TASK_CAP, minutes: 100, contacts: 50, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
+// taskText: long enough for the longest checklist item (240), so editing one never cuts it short.
+const CAP = { tasks: TASK_CAP, taskText: 300, minutes: 100, contacts: 50, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
 const ADMIN_MODES = new Set(['upsertTask', 'addTemplate', 'setMove', 'deleteTask', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
 
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
@@ -46,7 +47,7 @@ function apply(doc, body, me, now) {
   const mode = String(body.mode || '');
   if (mode === 'upsertTask') {
     const t = body.task && typeof body.task === 'object' ? body.task : {};
-    const text = str(t.text, 200);
+    const text = str(t.text, CAP.taskText);
     if (!text) return { error: 'Action item text is required.', status: 400 };
     const due = str(t.due, 10);
     if (due && !DATE_RE.test(due)) return { error: 'Bad due date.', status: 400 };
@@ -144,7 +145,21 @@ module.exports = async function (context, req) {
       const p = findProject(projects, code);
       if (!p) return json(context, 404, { error: 'Project not found.' });
       let doc = null;
-      try { doc = (await records.item(boardId(p.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
+      // A board still carrying a checklist that has since been replaced is brought up
+      // to date as it is read (and saved, so everyone gets the same items).
+      for (let attempt = 0; attempt < 3; attempt++) {
+        doc = null;
+        try { doc = (await records.item(boardId(p.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
+        if (!doc || !upgradeChecklists(doc, new Date().toISOString())) break;
+        try {
+          await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
+          break;
+        } catch (e) {
+          if (e.code !== 412) throw e;   // someone else wrote it first — read again
+          doc = null;
+        }
+      }
+      if (!doc) { try { doc = (await records.item(boardId(p.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; } }
       return json(context, 200, { board: publicBoard(doc || emptyBoard(p.code)) });
     }
 
@@ -168,6 +183,8 @@ module.exports = async function (context, req) {
         const now = new Date().toISOString();
         const res = apply(doc, body, me, now);
         if (res.error) return json(context, res.status || 400, { error: res.error });
+        // After the change, so an old checklist item somebody has just ticked counts as acted on and stays.
+        upgradeChecklists(doc, now);
         recompute(doc, now);
         if (JSON.stringify(doc).length > CAP.bytes) return json(context, 409, { error: 'This job\'s board is full — delete old minutes to make room.' });
         try {

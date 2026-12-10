@@ -12,12 +12,20 @@ const BOARD_TEMPLATES = {
     'Lime scheduled (note the date)',
     'Erosion control in place',
   ],
+  // The SECOND MOVE CHECKLIST (06-19-23), one check-off per numbered item with its
+  // sub-points folded in.
   '2nd move': [
-    'Walk with the concrete guy before demob',
-    'Landscape plans received',
-    'Walk with the landscaper before mobilizing',
-    'Plan changes checked',
-    'Rock / base scheduled',
+    'Game plan — stake the site, find the starting point',
+    'Identify (stake) existing utility structures above AND below grade based off utility plans (storm / sanitary / water / franchise)',
+    'Check ROW and approaches for DigAlert flags — pothole AT LEAST 1 ft below proposed grade for clearance. If no flagging on site, call about the last time DigAlert was notified',
+    'Lime — check plans to make sure clearances are OK for the mixer. Confirm with lime supplier dispatch for quantities, start date & duration. Verify with the job book for lime percentage and confirm quantities with the dimension control plans',
+    'Look over the site and have a positive conversation with the on-site superintendent about items / materials in the way. BE PERSISTENT about moving these items in order to stay on THEIR schedule!',
+    'Study the job book to be familiar with our scope of work. Check what sq ft is necessary each day to meet budget and set goals to beat it',
+    'Bench into FF for ALL on-site paving, mark the spot in the building for future reference and communicate with the concrete foreman to share this information',
+    'Use city-approved benchmark(s) for offsite / public roadwork. If none, contact the on-site superintendent immediately and request surveyors to install',
+    'Check model vs. plans (for spot elevations / contours). If concrete is poured at the outer edges of trailer spaces, check for accuracy or the need for as-builts!',
+    'Confirm plan dates!!!',
+    'Analyze the machinery needed for the most efficient methods / workflow. When possible, keep machinery in the same area to maximize production',
   ],
   '3rd move': [
     'Backfill curbs',
@@ -27,6 +35,16 @@ const BOARD_TEMPLATES = {
     'Machines called off / equipment released',
   ],
 };
+
+// The 2nd move list this one replaced. Boards that still carry it are brought up
+// to date the next time they are opened (board.js upgradeChecklists).
+const SECOND_MOVE_OLD = [
+  'Walk with the concrete guy before demob',
+  'Landscape plans received',
+  'Walk with the landscaper before mobilizing',
+  'Plan changes checked',
+  'Rock / base scheduled',
+];
 
 // Job start-up checklist — goes onto a job's action items by itself the first
 // time the job is made active. One template, three sections (each section is a
@@ -85,4 +103,4 @@ function templateItems(key) {
   return items ? items.map((text) => ({ phase: key, text })) : null;
 }
 
-module.exports = { BOARD_TEMPLATES, BOARD_PHASES, START_KEY, START_CHECKLIST, START_PHASES, MOVE_KEYS, moveOfPhase, templateItems };
+module.exports = { BOARD_TEMPLATES, SECOND_MOVE_OLD, BOARD_PHASES, START_KEY, START_CHECKLIST, START_PHASES, MOVE_KEYS, moveOfPhase, templateItems };
