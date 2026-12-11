@@ -7,6 +7,9 @@
 // POST   -> { mode:'setArchived', code, archived } deactivates / reactivates a project
 //           (admin only). A deactivated project keeps everything; the app lists it in
 //           its own bucket and leaves it out of the project pickers.
+// POST   -> { mode:'setRetention', code, billed } marks a job's retention as billed
+//           (admin only). The job comes off the Schedule; nothing else about it changes,
+//           and clearing the mark puts it back.
 // POST   -> { mode:'restore', code } brings a deleted project back (admin only)
 // DELETE -> ?code= takes a project off the list (admin only). Nothing is destroyed:
 //           the project's record moves to `deleted` on the same doc and its files stay
@@ -197,6 +200,22 @@ module.exports = async function (context, req) {
           } catch (e) { context.log.warn('projects start checklist: ' + (e.message || e)); }
         }
         return json(context, 200, out);
+      }
+
+      // ---- retention billed (admin) — the last step of a job. It stays on the Schedule
+      //      from the day an admin puts it there until this is marked; the mark takes it
+      //      off (its schedule, board and files stay) and clearing it puts it back.
+      if (mode === 'setRetention') {
+        if (!isAdmin(me)) return json(context, 403, { error: 'Admin only.' });
+        const code = String((body && body.code) || '').trim();
+        if (!code) return json(context, 400, { error: 'code required.' });
+        const billed = !!(body && body.billed);
+        const p = await updateProject(records, code, (x) => {
+          if (billed) x.retentionBilled = { at: new Date().toISOString(), by: me.email };
+          else delete x.retentionBilled;
+        });
+        if (!p) return json(context, 404, { error: 'Project not found.' });
+        return json(context, 200, { ok: true, retentionBilled: p.retentionBilled || null });
       }
 
       // ---- deactivate / reactivate (admin) — a finished job moves to the Deactivated

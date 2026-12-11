@@ -290,6 +290,7 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 .aj-bar.is-job { background: var(--dark); color: var(--card, #fff); }
 .aj-bar.is-job.is-soon { background: #fbbf24; color: #1f2937; }
 .aj-bar.is-job.is-late { background: #dc2626; color: #fff; }
+.aj-ret-note { font-size: 12.5px; color: var(--gray); margin-bottom: 8px; }
 .aj-s { background: #fbbf24; }
 .aj-l { background: #dc2626; }
 .aj-dates-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; width: 100%; }
@@ -2317,7 +2318,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
   </div>
   <div class="nav-group">
     <div class="nav-group-label">Project Management</div>
-    <button class="tab" data-tab="activejobs" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M6 12h3l2-4 3 8 2-4h2"/></svg>Active Jobs</button>
+    <button class="tab" data-tab="activejobs" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M6 12h3l2-4 3 8 2-4h2"/></svg>Schedule</button>
   </div>
   <div class="nav-group">
     <div class="nav-group-label">Settings</div>
@@ -2445,11 +2446,11 @@ body.tv-mode .aj-legend { font-size: 14px; }
   </div>
   <div id="aj-home">
     <div class="ewt-section">
-      <h3>Active Jobs</h3>
+      <h3>Schedule</h3>
       <div id="aj-admin" class="admin-only" style="display:none">
-        <div class="ewt-hint">Make a job active — it shows here for everyone, with its on-site schedule.</div>
+        <div class="ewt-hint">Put a job on the schedule — it shows here for everyone, and stays until its retention is billed.</div>
         <div class="search-bar" style="margin:8px 0 14px">
-          <input type="text" id="aj-proj-combo" placeholder="Make a job active — search name or job #…" autocomplete="off">
+          <input type="text" id="aj-proj-combo" placeholder="Add a job to the schedule — search name or job #…" autocomplete="off">
           <div class="search-results" id="aj-proj-results"></div>
         </div>
       </div>
@@ -2475,7 +2476,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
   </div>
   <div id="aj-detail" style="display:none">
     <div class="aj-top">
-      <button class="btn" id="aj-back">&larr; Active jobs</button>
+      <button class="btn" id="aj-back">&larr; Schedule</button>
       <div id="aj-title" style="flex:1;min-width:0"></div>
       <button type="button" class="btn" id="aj-ai-open2" style="display:none" title="Say who and what is going to this job">Assistant</button>
       <button class="btn btn-primary" id="aj-edit-toggle">Edit</button>
@@ -2661,8 +2662,13 @@ body.tv-mode .aj-legend { font-size: 14px; }
     <!-- Job map: built by /job-map.js from the KMZ/KML files in the job book's Takeoffs folder -->
     <div id="aj-pane-map" style="display:none"></div>
     <div id="aj-admin-foot" class="admin-only" style="display:none;margin:4px 0 20px">
-      <button class="btn btn-primary" id="aj-activate" style="display:none">Make this an active job</button>
-      <button class="btn" id="aj-deactivate" style="color:var(--red);border-color:var(--red)">Remove from active jobs</button>
+      <div id="aj-ret-note" class="aj-ret-note" style="display:none"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" id="aj-activate" style="display:none">Put this job on the schedule</button>
+        <button class="btn btn-primary" id="aj-retention" style="display:none" title="The job is finished and billed out: it comes off the schedule. Everything is kept.">Retention billed — take off the schedule</button>
+        <button class="btn btn-primary" id="aj-unretention" style="display:none">Put back on the schedule</button>
+        <button class="btn" id="aj-deactivate" style="color:var(--red);border-color:var(--red)" title="For a job that was added by mistake">Remove from the schedule</button>
+      </div>
     </div>
   </div>
 </section>
@@ -8559,7 +8565,7 @@ function jbFilesMeta(p) {
 function jbProjectRowHtml(p) {
   const linkN = (p.links || []).length;
   const meta = ' · ' + jbFilesMeta(p) + (linkN ? ' · ' + linkN + ' link' + (linkN === 1 ? '' : 's') : '') +
-    (p.state ? ' · ' + p.state : '') + (p.active && !p.archived ? ' · ACTIVE' : '') +
+    (p.state ? ' · ' + p.state : '') + (p.retentionBilled ? ' · retention billed' : p.active && !p.archived ? ' · on the schedule' : '') +
     (p.archived && p.archivedAt ? ' · deactivated ' + new Date(p.archivedAt).toLocaleDateString() : '') +
     (!p.archived && jbSort === 'recent' && jbRecentTs(p) ? ' · updated ' + new Date(jbRecentTs(p)).toLocaleDateString([], { month: 'numeric', day: 'numeric', year: '2-digit' }) : '');
   return '<div class="equipment-card" style="grid-template-columns:1fr auto;cursor:pointer" data-jb-open="' + escAttr(p.code) + '">' +
@@ -8978,7 +8984,7 @@ function jbOpenProject(code, folder) {
         (window.EBCC_IS_ADMIN ? '<button class="btn" id="jb-delete-project" style="flex-shrink:0;color:var(--red);border-color:var(--red)">Delete project</button>' : '') +
       '</div>' +
     '</div>' +
-    (p.archived ? '<div style="margin:10px 0 2px;padding:10px 12px;border:1px solid var(--border);border-left:4px solid var(--gray);border-radius:10px;background:var(--card);font-size:13px;line-height:1.4"><b>This project is deactivated.</b> It is left out of the project searches and Active Jobs. Every file, link and record is still here' + (window.EBCC_IS_ADMIN ? ' — use Reactivate to bring it back.' : '.') + (p.archivedAt ? ' <span style="color:var(--gray)">Deactivated ' + escHTML(new Date(p.archivedAt).toLocaleDateString()) + (p.archivedBy ? ' by ' + escHTML(String(p.archivedBy).split('@')[0]) : '') + '.</span>' : '') + '</div>' : '') +
+    (p.archived ? '<div style="margin:10px 0 2px;padding:10px 12px;border:1px solid var(--border);border-left:4px solid var(--gray);border-radius:10px;background:var(--card);font-size:13px;line-height:1.4"><b>This project is deactivated.</b> It is left out of the project searches and the Schedule. Every file, link and record is still here' + (window.EBCC_IS_ADMIN ? ' — use Reactivate to bring it back.' : '.') + (p.archivedAt ? ' <span style="color:var(--gray)">Deactivated ' + escHTML(new Date(p.archivedAt).toLocaleDateString()) + (p.archivedBy ? ' by ' + escHTML(String(p.archivedBy).split('@')[0]) : '') + '.</span>' : '') + '</div>' : '') +
     // State picks the CA/TX rate library on Cost Per Yard and Flat Work for this job.
     '<div style="display:flex;align-items:center;gap:10px;margin:10px 0 4px;flex-wrap:wrap">' +
       '<span style="font-size:12px;font-weight:600;color:var(--gray)">State</span>' +
@@ -9049,7 +9055,7 @@ function jbOpenProject(code, folder) {
   const jbArcBtn = document.getElementById('jb-archive-project');
   if (jbArcBtn) jbArcBtn.onclick = () => {
     const on = !p.archived;
-    if (on && !confirm('Deactivate "' + p.name + '"?\n\nIt moves to Deactivated projects at the bottom of Job Books and comes out of the project searches and Active Jobs.\n\nEvery file, link and record is kept, and you can reactivate it at any time.')) return;
+    if (on && !confirm('Deactivate "' + p.name + '"?\n\nIt moves to Deactivated projects at the bottom of Job Books and comes out of the project searches and the Schedule.\n\nEvery file, link and record is kept, and you can reactivate it at any time.')) return;
     jbArcBtn.disabled = true;
     jbArcBtn.textContent = on ? 'Deactivating…' : 'Reactivating…';
     jbSetArchived(p, on).then(ok => {
@@ -10629,7 +10635,7 @@ document.querySelector('.tab[data-tab="sssp"]').addEventListener('click', () => 
 });
 
 // ============================================================
-// Active Jobs (Project Management). Admins promote jobs to active; each
+// Schedule (the "activejobs" tab; Project Management). Admins put jobs on the schedule; each
 // active job carries an on-site schedule — machines and personnel with
 // date ranges — shown as a month calendar. The schedule is saved on the
 // shared project record (mode:'setSchedule'), so every device sees the
@@ -10881,8 +10887,11 @@ function ajMix(sched) {
 // Text on an entry's bar, and the line under its name.
 function ajBarLabel(e) { return (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (e.note || (ajAmount(e) ? e.name + ' · ' + ajAmount(e) : e.name)); }
 function ajSub(e) { return (ajAmount(e) ? ajAmount(e) + ' · ' : '') + ajWhen(e); }
+// On the schedule: an admin put the job there, and it stays until its retention is
+// billed (or the job book is deactivated).
+function ajOnSchedule(p) { return !!(p && p.active && !p.archived && !p.retentionBilled); }
 function ajActiveJobs() {
-  return (window.EBCC_PROJECTS || []).filter(p => p.active && !p.archived).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return (window.EBCC_PROJECTS || []).filter(p => ajOnSchedule(p)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 function ajPost(body) {
   return fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -10892,8 +10901,8 @@ function ajPost(body) {
 // Making a job active: the server also puts the job start-up checklist on its
 // action items, the first time only. Returns true when items were just added.
 function ajActivateAsk(p) {
-  return 'Make "' + p.name + '" an active job? It will show under Active Jobs for everyone.\n\n' +
-    'The first time a job goes active, the ' + BOARD_START_KEY + ' checklist (' + BOARD_START_N + ' items) is added to its Action Items.';
+  return 'Put "' + p.name + '" on the schedule? It will show under Schedule for everyone, and stays there until its retention is billed.\n\n' +
+    'The first time a job goes on the schedule, the ' + BOARD_START_KEY + ' checklist (' + BOARD_START_N + ' items) is added to its Action Items.';
 }
 function ajActivated(p, j) {
   p.active = true;
@@ -11003,11 +11012,11 @@ function ajRenderHome() {
   document.getElementById('aj-state-row').style.display = all.length ? '' : 'none';
   document.querySelector('#aj-home .aj-toolbar').style.display = all.length ? '' : 'none';
   if (!all.length) {
-    list.innerHTML = '<div class="empty">No active jobs yet.' + (window.EBCC_IS_ADMIN ? ' Pick a project above to make it active.' : ' An admin can make a job active.') + '</div>';
+    list.innerHTML = '<div class="empty">No jobs on the schedule yet.' + (window.EBCC_IS_ADMIN ? ' Pick a project above to add it.' : ' An admin can add a job.') + '</div>';
     return;
   }
   const projs = all.filter(p => stateMatch(p, ajStateFilter));
-  if (!projs.length) { list.innerHTML = '<div class="empty">No active jobs with that state.</div>'; return; }
+  if (!projs.length) { list.innerHTML = '<div class="empty">No jobs on the schedule with that state.</div>'; return; }
   const rows = [];
   [['CA', 'California'], ['TX', 'Texas'], ['', 'No state set']].forEach(g => {
     const jobs = projs.filter(p => (p.state === 'CA' || p.state === 'TX' ? p.state : '') === g[0]);
@@ -11663,15 +11672,23 @@ function ajRenderDetail() {
   const sched = ajSchedule(p);
   document.getElementById('aj-title').innerHTML =
     '<div style="font-weight:650;font-size:16px;letter-spacing:-0.01em;overflow-wrap:anywhere">' + escHTML(p.name) + '</div>' +
-    '<div style="font-size:12.5px;color:var(--gray)">' + escHTML(p.code + (p.state ? ' · ' + p.state : '')) + '</div>';
+    '<div style="font-size:12.5px;color:var(--gray)">' + escHTML(p.code + (p.state ? ' · ' + p.state : '') + (p.retentionBilled ? ' · retention billed' : '')) + '</div>';
   document.getElementById('aj-start-date').value = p.start || '';
   document.getElementById('aj-finish-date').value = p.finish || '';
   const tog = document.getElementById('aj-edit-toggle');
   tog.textContent = ajEditing ? 'Done' : 'Edit';
   tog.classList.toggle('btn-primary', !ajEditing);
   document.getElementById('aj-editor').style.display = ajEditing ? '' : 'none';
-  document.getElementById('aj-activate').style.display = p.active ? 'none' : '';
-  document.getElementById('aj-deactivate').style.display = p.active ? '' : 'none';
+  // Admin footer: on the schedule -> Retention billed (the normal way off) or Remove;
+  // retention billed -> Put back; otherwise -> Put on the schedule.
+  const billed = p.retentionBilled;
+  document.getElementById('aj-activate').style.display = !billed && !p.active ? '' : 'none';
+  document.getElementById('aj-retention').style.display = !billed && p.active ? '' : 'none';
+  document.getElementById('aj-deactivate').style.display = !billed && p.active ? '' : 'none';
+  document.getElementById('aj-unretention').style.display = billed ? '' : 'none';
+  const retNote = document.getElementById('aj-ret-note');
+  retNote.style.display = billed ? '' : 'none';
+  retNote.textContent = billed ? 'Retention billed' + (billed.at ? ' ' + ajFmt(ajIso(new Date(billed.at))) : '') + (billed.by ? ' by ' + String(billed.by).split('@')[0] : '') + ' — this job is off the schedule. Everything on it is kept.' : '';
   ajRenderPane();
   document.getElementById('aj-dhint').textContent = ajEditing ? 'Tap a bar to change it' : 'Tap a bar to edit it';
 
@@ -12001,7 +12018,8 @@ function ajSaveSchedule(next) {
   // Admin: promote via the picker, demote from the job page
   const picker = projCombo('aj-proj-combo', 'aj-proj-results', p => {
     if (!p) return;
-    if (p.active) { picker.clear(); alert(p.name + ' is already active.'); return; }
+    if (p.retentionBilled) { picker.clear(); alert(p.name + ' had its retention billed. Open it from Job Books (Project hub) to put it back on the schedule.'); return; }
+    if (p.active) { picker.clear(); alert(p.name + ' is already on the schedule.'); return; }
     if (!confirm(ajActivateAsk(p))) { picker.clear(); return; }
     ajPost({ mode: 'setActive', code: p.code, active: true }).then(out => {
       picker.clear();
@@ -12163,9 +12181,21 @@ function ajSaveSchedule(next) {
       });
     }
   });
+  // Retention billed: the job comes off the schedule (and can be put back).
+  const setRetention = (billed) => {
+    const p = ajProj(); if (!p) return;
+    if (billed && !confirm('Mark retention as billed on "' + p.name + '"?\n\nThe job comes off the schedule. Its schedule, action items, photos and files are all kept, and an admin can put it back.')) return;
+    ajPost({ mode: 'setRetention', code: p.code, billed: billed }).then(out => {
+      if (!out.ok) { alert((out.j && out.j.error) || 'Could not update the job.'); return; }
+      if (out.j.retentionBilled) p.retentionBilled = out.j.retentionBilled; else delete p.retentionBilled;
+      if (billed) ajBack(); else ajRenderDetail();
+    });
+  };
+  document.getElementById('aj-retention').addEventListener('click', () => setRetention(true));
+  document.getElementById('aj-unretention').addEventListener('click', () => setRetention(false));
   document.getElementById('aj-deactivate').addEventListener('click', () => {
     const p = ajProj(); if (!p) return;
-    if (!confirm('Remove "' + p.name + '" from Active Jobs? Its schedule is kept and comes back if the job is made active again.')) return;
+    if (!confirm('Remove "' + p.name + '" from the schedule?\n\nThis is for a job that was added by mistake — a finished job comes off with Retention billed. Its schedule is kept and comes back if the job is put on again.')) return;
     ajPost({ mode: 'setActive', code: p.code, active: false }).then(out => {
       if (!out.ok) { alert((out.j && out.j.error) || 'Could not update the job.'); return; }
       delete p.active;
