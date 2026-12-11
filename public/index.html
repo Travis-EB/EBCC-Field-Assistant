@@ -2502,6 +2502,21 @@ body.tv-mode .aj-legend { font-size: 14px; }
     </div>
     <div id="aj-ai-result"></div>
   </div>
+  <div class="ewt-section aj-form" id="aj-tpl" style="display:none">
+    <div style="display:flex;align-items:center;gap:8px">
+      <h3 style="margin:0;flex:1">Checklists</h3>
+      <button type="button" class="btn aj-mini" id="aj-tpl-close">Close</button>
+    </div>
+    <div class="ewt-hint">Texas and California each have their own job start-up and move checklists. A change here applies to jobs that are given the checklist from now on — a checklist already on a job is not changed.</div>
+    <div class="seg" id="aj-tpl-state" role="group" aria-label="State" style="max-width:320px;margin:10px 0 8px"><button type="button" data-v="TX">Texas</button><button type="button" data-v="CA">California</button></div>
+    <select id="aj-tpl-list" aria-label="Checklist"></select>
+    <textarea id="aj-tpl-items" rows="12" placeholder="One item per line" spellcheck="true"></textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn btn-primary" id="aj-tpl-save">Save this checklist</button>
+      <span id="aj-tpl-msg" style="font-size:12.5px;font-weight:600;color:var(--gray)"></span>
+    </div>
+    <div id="aj-tpl-by" class="aj-tjs" style="white-space:normal;margin-top:6px"></div>
+  </div>
   <div id="aj-home">
     <div class="ewt-section">
       <h3>Schedule</h3>
@@ -2523,6 +2538,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <div class="aj-nav">
           <button type="button" class="btn aj-mini" id="aj-expand-all">Expand all</button>
           <button type="button" class="btn aj-mini" id="aj-collapse-all">Collapse all</button>
+          <button type="button" class="btn aj-mini" id="aj-tpl-open" style="display:none" title="The job start-up and move checklists for Texas and California">Checklists</button>
           <button type="button" class="btn aj-mini" id="aj-tv" title="Full-screen board for the office TV">Wall display</button>
           <button type="button" class="btn aj-mini btn-primary" id="aj-ai-open" style="display:none" title="Say who and what is going to a job">Assistant</button>
         </div>
@@ -10916,6 +10932,65 @@ const BOARD_REMINDERS = {
     ]],
   ],
 };
+// ---- Checklists per state ----
+// Texas and California each have their own start-up and move checklists, kept on
+// the server (/api/checklists) and edited in the Checklists panel by admins and by
+// that state's schedule editors. BOARD_TEMPLATES / BOARD_START above are only what
+// is shown until that reply arrives. A job with no state uses Texas.
+let AJ_TPL = null, AJ_TPL_AT = 0;   // { lists:{TX:{list:[items]},CA:{…}}, names, updated, canEdit }
+function ajLoadChecklists(force) {
+  if (!force && AJ_TPL && Date.now() - AJ_TPL_AT < 10 * 60 * 1000) return Promise.resolve(AJ_TPL);
+  return fetch('/api/checklists').then(r => r.ok ? r.json() : null).then(j => {
+    if (j && j.lists) { AJ_TPL = j; AJ_TPL_AT = Date.now(); if (ajCode && ajTab === 'tasks') ajRenderPane(); ajTplRender(); ajTplButtons(); }
+    return AJ_TPL;
+  }).catch(() => AJ_TPL);
+}
+function ajTplState(p) { return p && p.state === 'CA' ? 'CA' : 'TX'; }
+function ajTplLists(p) {
+  const st = ajTplState(p);
+  if (AJ_TPL && AJ_TPL.lists && AJ_TPL.lists[st]) return AJ_TPL.lists[st];
+  return Object.assign({}, BOARD_START, BOARD_TEMPLATES);
+}
+// How many items a checklist adds for this job: a move's list, or the three start-up sections together.
+function ajTplLen(p, key) {
+  const L = ajTplLists(p);
+  return key === BOARD_START_KEY ? Object.keys(BOARD_START).reduce((n, ph) => n + (L[ph] || []).length, 0) : (L[key] || []).length;
+}
+// The editor panel.
+let ajTplSt = 'TX', ajTplList = '1st move', ajTplDirty = false;
+function ajTplCan(st) { return !!(AJ_TPL && (AJ_TPL.canEdit || []).indexOf(st) >= 0); }
+function ajTplMayOpen() { return !!window.EBCC_IS_ADMIN || ajSchedStates().length > 0; }
+function ajTplButtons() { const b = document.getElementById('aj-tpl-open'); if (b) b.style.display = ajTplMayOpen() ? '' : 'none'; }
+function ajTplOpen(st) {
+  document.getElementById('aj-tpl').style.display = '';
+  const mine = ajSchedStates();
+  ajTplSt = st || (mine.length === 1 ? mine[0] : ajTplSt);
+  ajTplDirty = false;
+  document.getElementById('aj-tpl-msg').textContent = '';
+  ajTplRender();
+  ajLoadChecklists(true);
+  document.getElementById('aj-tpl').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function ajTplRender() {
+  const panel = document.getElementById('aj-tpl'); if (!panel || panel.style.display === 'none') return;
+  const ta = document.getElementById('aj-tpl-items'), sel = document.getElementById('aj-tpl-list'), save = document.getElementById('aj-tpl-save');
+  document.querySelectorAll('#aj-tpl-state [data-v]').forEach(b => b.classList.toggle('on', b.getAttribute('data-v') === ajTplSt));
+  if (!AJ_TPL) { sel.innerHTML = '<option>Loading…</option>'; ta.value = ''; ta.readOnly = true; save.style.display = 'none'; return; }
+  const L = AJ_TPL.lists[ajTplSt] || {}, names = AJ_TPL.names || Object.keys(L);
+  if (names.indexOf(ajTplList) < 0) ajTplList = names[0];
+  const starts = AJ_TPL.startPhases || Object.keys(BOARD_START);
+  sel.innerHTML = names.map(n => '<option value="' + escAttr(n) + '"' + (n === ajTplList ? ' selected' : '') + '>' + escHTML((starts.indexOf(n) >= 0 ? BOARD_START_KEY + ' — ' : '') + n + ' (' + (L[n] || []).length + ')') + '</option>').join('');
+  const can = ajTplCan(ajTplSt);
+  if (!ajTplDirty) ta.value = (L[ajTplList] || []).join('\n');
+  ta.readOnly = !can;
+  ta.placeholder = can ? 'One item per line' : 'Nothing on this checklist yet.';
+  save.style.display = can ? '' : 'none';
+  const stName = ajTplSt === 'TX' ? 'Texas' : 'California';
+  const u = (AJ_TPL.updated || {})[ajTplSt];
+  document.getElementById('aj-tpl-by').textContent = (can ? '' : 'View only — admins and the ' + stName + ' schedule editors change these. ') +
+    (u && u.at ? stName + ' last changed ' + ajFmt(ajIso(new Date(u.at))) + (u.by ? ' by ' + u.by : '') + (u.list ? ' (' + u.list + ')' : '') + '.' : stName + ' has not changed its checklists yet.');
+}
+
 // The lead line always shows; the rest starts folded so the checklist stays on screen.
 let ajRemindOpen = (function () { try { return localStorage.getItem('ebcc_aj_remind') === '1'; } catch (_) { return false; } })();
 function ajAgo(iso) {
@@ -11180,7 +11255,7 @@ function ajPost(body) {
 // action items, the first time only. Returns true when items were just added.
 function ajActivateAsk(p) {
   return 'Put "' + p.name + '" on the schedule? It will show under Schedule for everyone, and stays there until its retention is billed.\n\n' +
-    'The first time a job goes on the schedule, the ' + BOARD_START_KEY + ' checklist (' + BOARD_START_N + ' items) is added to its Action Items.';
+    'The first time a job goes on the schedule, the ' + BOARD_START_KEY + ' checklist (' + ajTplLen(p, BOARD_START_KEY) + ' items) is added to its Action Items.';
 }
 function ajActivated(p, j) {
   p.active = true;
@@ -11407,6 +11482,7 @@ function ajMountBoard(container, html) {
 
 function ajRenderHome() {
   const aiBtn = document.getElementById('aj-ai-open'); if (aiBtn) aiBtn.style.display = ajSchedStates().length ? '' : 'none';
+  ajTplButtons();
   const list = document.getElementById('aj-list');
   if (!list) return;
   ajRenderTypes([]);   // drawn again below once there are jobs to show
@@ -11605,7 +11681,7 @@ function ajSetMove(mv) {
   let ask = 'Put "' + p.name + '" in its ' + key + '?\n\nAction Items will show the ' + key + ' checklist.';
   if (away.length) ask += ' The other moves\' sections (' + away.length + ' item' + (away.length === 1 ? '' : 's') + (awayOpen ? ', ' + awayOpen + ' still open' : ', all done') + ') fold away — nothing is deleted, and they are one tap from showing again.';
   // The 2nd / 3rd move checklist goes on once per job; the board remembers.
-  if (mv > 1 && !(b && b.moveChecklistAt && b.moveChecklistAt[key])) ask += '\n\nThe ' + key + ' checklist (' + BOARD_TEMPLATES[key].length + ' items) is added to it — any of them already on the list are skipped.';
+  if (mv > 1 && !(b && b.moveChecklistAt && b.moveChecklistAt[key])) ask += '\n\nThe ' + key + ' checklist (' + ajTplLen(p, key) + ' items) is added to it — any of them already on the list are skipped.';
   if (!confirm(ask)) return;
   const st = document.getElementById('aj-move-status');
   st.style.color = 'var(--gray)'; st.textContent = 'Saving…';
@@ -11710,8 +11786,9 @@ function ajRenderTasks() {
     '<div class="adm-cats" style="margin:8px 0 10px">' + [['all', 'All'], ['mine', 'Mine'], ['open', 'Open'], ['done', 'Done']].map(x =>
       '<button type="button" class="adm-cat' + (ajTaskFilter === x[0] ? ' on' : '') + '" data-aj-tf="' + x[0] + '">' + x[1] + ' <b>' + counts[x[0]] + '</b></button>').join('') + '</div>' +
     (admin ? '<select id="aj-template" class="aj-template"><option value="">Add a checklist…</option>' +
-      '<option value="' + escAttr(BOARD_START_KEY) + '">' + escHTML(BOARD_START_KEY) + ' checklist (' + BOARD_START_N + ' items)</option>' + Object.keys(BOARD_TEMPLATES).map(k =>
-      '<option value="' + escAttr(k) + '">' + escHTML(k) + ' checklist (' + BOARD_TEMPLATES[k].length + ' items)</option>').join('') + '</select>' : '');
+      '<option value="' + escAttr(BOARD_START_KEY) + '">' + escHTML(BOARD_START_KEY) + ' checklist (' + ajTplLen(p, BOARD_START_KEY) + ' items)</option>' + Object.keys(BOARD_TEMPLATES).map(k =>
+      '<option value="' + escAttr(k) + '">' + escHTML(k) + ' checklist (' + ajTplLen(p, k) + ' items)</option>').join('') + '</select>' : '') +
+    (admin || ajCanSchedule(p) ? ' <button type="button" class="aj-link" id="aj-tpl-open2">Edit the ' + (ajTplState(p) === 'CA' ? 'California' : 'Texas') + ' checklists</button>' : '');
   const shown = tasks.filter(t => ajTaskFilter === 'mine' ? (t.assignee && t.assignee.email === me) : ajTaskFilter === 'open' ? !t.done : ajTaskFilter === 'done' ? t.done : true);
   const row = t => {
     const overdue = !t.done && t.due && t.due < today;
@@ -12527,6 +12604,36 @@ function ajSaveSchedule(next) {
     ajSetTv(true);
   }
   document.getElementById('aj-collapse-all').addEventListener('click', () => { ajOpenRows = {}; ajRenderHome(); });
+  // Checklists panel
+  const tplLeave = () => !ajTplDirty || confirm('Leave this checklist without saving your changes?');
+  document.getElementById('aj-tpl-open').addEventListener('click', () => ajTplOpen(''));
+  document.getElementById('aj-tpl-close').addEventListener('click', () => { if (tplLeave()) { ajTplDirty = false; document.getElementById('aj-tpl').style.display = 'none'; } });
+  document.getElementById('aj-tpl-state').addEventListener('click', e => {
+    const b = e.target.closest('[data-v]'); if (!b || b.getAttribute('data-v') === ajTplSt || !tplLeave()) return;
+    ajTplSt = b.getAttribute('data-v'); ajTplDirty = false; document.getElementById('aj-tpl-msg').textContent = ''; ajTplRender();
+  });
+  document.getElementById('aj-tpl-list').addEventListener('change', e => {
+    if (!tplLeave()) { e.target.value = ajTplList; return; }
+    ajTplList = e.target.value; ajTplDirty = false; document.getElementById('aj-tpl-msg').textContent = ''; ajTplRender();
+  });
+  document.getElementById('aj-tpl-items').addEventListener('input', () => { ajTplDirty = true; });
+  document.getElementById('aj-tpl-save').addEventListener('click', () => {
+    const msg = document.getElementById('aj-tpl-msg');
+    const items = document.getElementById('aj-tpl-items').value.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const long = items.find(s => s.length > 300);
+    if (long) { msg.style.color = 'var(--red)'; msg.textContent = 'One item is over 300 characters: "' + long.slice(0, 40) + '…"'; return; }
+    msg.style.color = 'var(--gray)'; msg.textContent = 'Saving…';
+    fetch('/api/checklists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: ajTplSt, list: ajTplList, items: items }) })
+      .then(r => r.json().then(j => ({ ok: r.ok && j && j.ok, j: j })).catch(() => ({ ok: false, j: null }))).catch(() => ({ ok: false, j: null }))
+      .then(out => {
+        if (!out.ok) { msg.style.color = 'var(--red)'; msg.textContent = (out.j && out.j.error) || 'Could not save — check your connection.'; return; }
+        AJ_TPL = out.j; AJ_TPL_AT = Date.now(); ajTplDirty = false;
+        ajTplRender();
+        if (ajCode && ajTab === 'tasks') ajRenderPane();
+        const n = (out.j.lists[ajTplSt][ajTplList] || []).length;
+        msg.style.color = 'var(--green)'; msg.textContent = 'Saved — ' + n + ' item' + (n === 1 ? '' : 's') + '. Jobs given this checklist from now on get this list.';
+      });
+  });
   document.getElementById('aj-types').addEventListener('click', e => {
     const b = e.target.closest('[data-aj-type]'); if (!b) return;
     ajTypeToggle(b.getAttribute('data-aj-type'));
@@ -12571,7 +12678,7 @@ function ajSaveSchedule(next) {
     if (e.target.id === 'aj-template') {
       const ph = e.target.value; e.target.value = '';
       const p = ajProj(); if (!ph || !p) return;
-      const tplN = ph === BOARD_START_KEY ? BOARD_START_N : BOARD_TEMPLATES[ph].length;
+      const tplN = ajTplLen(p, ph);
       if (!confirm('Add the ' + ph + ' checklist (' + tplN + ' items)? Items already on the list are skipped.')) return;
       ajBoardPost({ mode: 'addTemplate', code: p.code, phase: ph }).then(out => {
         if (!out.ok) { alert((out.j && out.j.error) || 'Could not add the checklist.'); return; }
@@ -12595,6 +12702,7 @@ function ajSaveSchedule(next) {
       ajRenderReminders(); return;
     }
     if (e.target.id === 'aj-parked-toggle') { ajShowParked = !ajShowParked; ajRenderTasks(); return; }
+    if (e.target.id === 'aj-tpl-open2') { ajTplOpen(ajTplState(p)); return; }
     if (e.target.id === 'aj-tform-cancel') { ajTformReset(); return; }
     if (e.target.id === 'aj-tform-delete') {
       const t = (AJ_BOARDS[p.code].tasks || []).find(x => x.id === ajTformId); if (!t) return;
@@ -12876,6 +12984,7 @@ function ajSaveSchedule(next) {
   });
   document.querySelector('.tab[data-tab="activejobs"]').addEventListener('click', () => {
     ajLoadOperators();
+    ajLoadChecklists();
     ajRefresh();
     jbLoadProjects(); // fresh board — ajRefresh runs again on load
   });

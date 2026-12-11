@@ -2,7 +2,11 @@
 // board) and /api/projects (which puts the job start-up checklist on a job's
 // board the first time the job is made active).
 const { safeName } = require('./blob');
-const { START_KEY, MOVE_KEYS, SECOND_MOVE_OLD, moveOfPhase, templateItems } = require('./boardTemplates');
+const { START_KEY, MOVE_KEYS, SECOND_MOVE_OLD, moveOfPhase } = require('./boardTemplates');
+// Checklists are per state (shared/checklists.js). Everything below that puts a
+// checklist on a board takes `lists` — the lists for the job's state — and falls
+// back to the built-in (Texas) lists when it is not given.
+const { listsOf, templateItemsFor } = require('./checklists');
 const { moveByDates } = require('./schedule');
 const { updateProject } = require('./projects');
 
@@ -52,9 +56,9 @@ function recompute(doc, now) {
 // moveChecklistAt, so going back and forth never re-adds items somebody deleted.
 // (The first move's list is the job start-up checklist, added when the job goes
 // active.) Returns how many items were added.
-function setMove(doc, move, me, now) {
+function setMove(doc, move, me, now, lists) {
   const had = new Set(doc.tasks.map((t) => t.id));
-  upgradeChecklists(doc, now);   // first, so a replaced list is swapped out rather than added to
+  upgradeChecklists(doc, now, lists);   // first, so a replaced list is swapped out rather than added to
   doc.move = move; doc.moveSetBy = me.email; doc.moveSetAt = now;
   const key = MOVE_KEYS[move - 1];
   if (move >= 2) {
@@ -62,7 +66,7 @@ function setMove(doc, move, me, now) {
     if (!doc.moveChecklistAt[key]) {
       doc.moveChecklistAt[key] = now;
       if (key === SECOND_KEY) doc.secondMoveListV = SECOND_LIST_V;
-      addTemplate(doc, key, me, now);
+      addTemplate(doc, key, me, now, lists);
     }
   }
   // Counts what this switch put in the move's own section (a list brought up to date included).
@@ -75,10 +79,10 @@ function setMove(doc, move, me, now) {
 // the 2nd / 3rd move this way adds that move's checklist exactly as the switch does.
 // Returns true when it changed the doc.
 const MOVE_DATES = { email: '', name: 'Move dates' };
-function followMoveDates(doc, project, now) {
+function followMoveDates(doc, project, now, lists) {
   const mv = moveByDates(project);
   if (!mv || moveOf(doc) === mv) return false;
-  setMove(doc, mv, MOVE_DATES, now);
+  setMove(doc, mv, MOVE_DATES, now, lists);
   recompute(doc, now);
   return true;
 }
@@ -87,13 +91,14 @@ function followMoveDates(doc, project, now) {
 async function syncBoardMove(records, project) {
   const mv = moveByDates(project);
   if (!mv) return null;
+  const lists = await listsOf(records, project);
   for (let attempt = 0; attempt < 4; attempt++) {
     let doc = null;
     try { doc = (await records.item(boardId(project.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
     const fresh = !doc;
     if (fresh) { if (mv < 2) return null; doc = emptyBoard(project.code); }
     if (!Array.isArray(doc.tasks)) doc.tasks = [];
-    if (!followMoveDates(doc, project, new Date().toISOString())) return doc.summary || null;
+    if (!followMoveDates(doc, project, new Date().toISOString(), lists)) return doc.summary || null;
     try {
       if (fresh) await records.items.create(doc);
       else await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
@@ -114,14 +119,14 @@ async function syncBoardMove(records, project) {
 const SECOND_KEY = '2nd move';
 const SECOND_LIST_V = 2;
 const SYSTEM = { email: '', name: 'Checklist update' };
-function upgradeChecklists(doc, now) {
+function upgradeChecklists(doc, now, lists) {
   if (!Array.isArray(doc.tasks) || doc.secondMoveListV >= SECOND_LIST_V) return false;
   const oldText = new Set(SECOND_MOVE_OLD.map((s) => s.toLowerCase()));
   const isOld = (t) => t.phase === SECOND_KEY && oldText.has(String(t.text).toLowerCase());
   const seeded = !!(doc.moveChecklistAt && doc.moveChecklistAt[SECOND_KEY]);
   if (!seeded && !doc.tasks.some(isOld)) return false;   // never had the old list
   doc.tasks = doc.tasks.filter((t) => !(isOld(t) && !t.done && !t.assignee && !t.due));
-  addTemplate(doc, SECOND_KEY, SYSTEM, now);
+  addTemplate(doc, SECOND_KEY, SYSTEM, now, lists);
   doc.secondMoveListV = SECOND_LIST_V;
   recompute(doc, now);
   return true;
@@ -196,8 +201,8 @@ async function moveScopeEntries(records, project) {
 
 // Adds a template's items to the board, skipping any already on it (same phase
 // and text). Returns how many were added, or null when there is no such template.
-function addTemplate(doc, key, me, now) {
-  const items = templateItems(key);
+function addTemplate(doc, key, me, now, lists) {
+  const items = templateItemsFor(lists, key);
   if (!items) return null;
   const have = new Set(doc.tasks.map((x) => x.phase + '|' + String(x.text).toLowerCase()));
   let added = 0;
@@ -214,8 +219,11 @@ function addTemplate(doc, key, me, now) {
 // Puts the job start-up checklist on a job's board — once per job. The board
 // remembers it was done (startChecklistAt), so taking a job off Active Jobs and
 // putting it back never re-adds items somebody has since deleted.
-// Returns { added, summary }.
-async function seedStartChecklist(records, code, me) {
+// `project` is the project (its state picks the checklists); a bare job number
+// still works and gets the built-in lists. Returns { added, summary }.
+async function seedStartChecklist(records, project, me) {
+  const code = typeof project === 'string' ? project : project.code;
+  const lists = typeof project === 'string' ? undefined : await listsOf(records, project);
   for (let attempt = 0; attempt < 5; attempt++) {
     let doc = null;
     try { doc = (await records.item(boardId(code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
@@ -224,8 +232,8 @@ async function seedStartChecklist(records, code, me) {
     if (!Array.isArray(doc.tasks)) doc.tasks = [];
     if (doc.startChecklistAt) return { added: 0, summary: doc.summary || null };
     const now = new Date().toISOString();
-    upgradeChecklists(doc, now);
-    const added = addTemplate(doc, START_KEY, me, now) || 0;
+    upgradeChecklists(doc, now, lists);
+    const added = addTemplate(doc, START_KEY, me, now, lists) || 0;
     doc.startChecklistAt = now; doc.startChecklistBy = me.email;
     // A job that goes active for the first time starts in its first move — unless
     // its board already carries later-move items, which that would fold away.

@@ -1,7 +1,9 @@
-// Checklists for the per-job action-item board. Kept identical to
-// BOARD_TEMPLATES / BOARD_START in public/index.html — the client shows them,
-// the server inserts them (mode:'addTemplate', and on its own when a job is
-// made active), so both must agree on the text.
+// The built-in checklists for the per-job action-item board: what Texas and
+// California both start from. Each state's own lists live in a shared doc and are
+// edited in the app (shared/checklists.js) — once a state has changed a list, that
+// is the one jobs in that state are given, and the copy here is only the fallback.
+// Kept identical to BOARD_TEMPLATES / BOARD_START in public/index.html, which the
+// app uses for the same fallback.
 const BOARD_TEMPLATES = {
   '1st move': [
     'Plans sent to the model guys',

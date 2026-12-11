@@ -265,7 +265,7 @@ module.exports = async function (context, req) {
         // add the checklist from the Action Items tab.
         if (active && !wasActive) {
           try {
-            const seeded = await seedStartChecklist(records, p.code, me);
+            const seeded = await seedStartChecklist(records, p, me);
             out.checklistAdded = seeded.added;
             if (seeded.summary) out.board = seeded.summary;
           } catch (e) { context.log.warn('projects start checklist: ' + (e.message || e)); }

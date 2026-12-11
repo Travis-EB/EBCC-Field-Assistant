@@ -167,6 +167,20 @@ try {
     if ($m2.Success -and $tplPh) { $script:startItems += [pscustomobject]@{ phase = $tplPh; text = $m2.Groups[1].Value } }
   }
 } catch { Write-Host "start checklist not loaded: $_" }
+# Checklists per state (see api/checklists): both states start as the built-in lists; POST replaces one list.
+$script:tplNames = @(@($script:startItems | ForEach-Object { $_.phase } | Select-Object -Unique) + @('1st move', '2nd move', '3rd move'))
+function New-TplSet { $set = @{}; foreach ($n in $script:tplNames) { if ($script:moveTpl.ContainsKey($n)) { $set[$n] = @($script:moveTpl[$n]) } else { $set[$n] = @($script:startItems | Where-Object { $_.phase -eq $n } | ForEach-Object { $_.text }) } }; return $set }
+$script:tpl = @{ TX = (New-TplSet); CA = (New-TplSet) }
+$script:tplUpdated = @{}
+function Tpl-Json {
+  $states = @()
+  foreach ($st in 'TX', 'CA') {
+    $parts = @(); foreach ($n in $script:tplNames) { $parts += ((ConvertTo-Json $n -Compress) + ':' + (ConvertTo-Json -InputObject @($script:tpl[$st][$n]) -Compress)) }
+    $states += ('"' + $st + '":{' + ($parts -join ',') + '}')
+  }
+  $can = '[' + ((@($script:sched) | ForEach-Object { '"' + $_ + '"' }) -join ',') + ']'
+  return '"lists":{' + ($states -join ',') + '},"names":' + (ConvertTo-Json -InputObject @($script:tplNames) -Compress) + ',"startKey":"Job start-up","startPhases":' + (ConvertTo-Json -InputObject @($script:tplNames | Select-Object -First ($script:tplNames.Count - 3)) -Compress) + ',"updated":' + (ConvertTo-Json -InputObject $script:tplUpdated -Compress) + ',"canEdit":' + $can
+}
 # Boards of jobs made active in this mock session (code -> board), each seeded with that checklist.
 $script:startBoards = @{}
 function New-StartBoard($code) {
@@ -281,6 +295,13 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/schedule-assist') {
         $d1 = (Get-Date).AddDays(3).ToString('yyyy-MM-dd'); $d2 = (Get-Date).AddDays(23).ToString('yyyy-MM-dd')
         $json = '{"ok":true,"project":{"code":"26-292-03","name":"PROSPER RETAIL"},"summary":"Two CAT657 scrapers, a D6 dozer and a water truck go to Prosper Retail for three weeks starting ' + $d1 + ', with Gabriel Arriaga on the D6.","questions":["Who runs the scrapers?"],"entries":[{"kind":"machine","name":"Scraper: CAT657","qty":2,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Dozer: CAT D6","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Water Truck","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"person","name":"Gabriel Arriaga","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":"Dozer: CAT D6"},{"kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"' + $d1 + '","end":"","note":"north lot","linkName":""},{"kind":"scope","name":"Mass grading","qty":1,"amount":"","start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""}]}'
+      } elseif ($path -eq '/api/checklists' -and $req.HttpMethod -eq 'POST') {
+        $rt = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8); $tb = ($rt.ReadToEnd() | ConvertFrom-Json); $rt.Close()
+        $script:tpl[[string]$tb.state][[string]$tb.list] = @($tb.items | ForEach-Object { [string]$_ })
+        $script:tplUpdated[[string]$tb.state] = @{ at = (Get-Date).ToUniversalTime().ToString('o'); by = 'Travis Pecoy'; list = [string]$tb.list }
+        $json = '{"ok":true,' + (Tpl-Json) + '}'
+      } elseif ($path -eq '/api/checklists') {
+        $json = '{' + (Tpl-Json) + '}'
       } elseif ($path -eq '/api/operators' -and $req.HttpMethod -eq 'POST') {
         $ro = New-Object IO.StreamReader($req.InputStream); $ob = ($ro.ReadToEnd() | ConvertFrom-Json); $ro.Close()
         $impJson = ''

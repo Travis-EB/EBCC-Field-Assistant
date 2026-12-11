@@ -34,6 +34,7 @@ const { BOARD_PHASES } = require('../shared/boardTemplates');
 const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, followMoveDates, upgradeChecklists, addTemplate, SCOPE_CAP, SCOPE_TEXT, moveScopeEntries } = require('../shared/board');
 const { moveByDates, canSchedule } = require('../shared/schedule');
 const { readOps, findOp } = require('../shared/operators');
+const { listsOf } = require('../shared/checklists');
 const { LEN: CONTACT_LEN, CONTACT_CAP } = require('../shared/sheetContacts');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -56,7 +57,7 @@ function cleanAssignee(a) {
 }
 
 // Returns { error, status } on a bad request, otherwise { added? }.
-function apply(doc, body, me, now, admin) {
+function apply(doc, body, me, now, admin, lists) {
   const mode = String(body.mode || '');
   if (mode === 'upsertTask') {
     const t = body.task && typeof body.task === 'object' ? body.task : {};
@@ -78,7 +79,7 @@ function apply(doc, body, me, now, admin) {
   }
   if (mode === 'addTemplate') {
     // `phase` names the template: a move ('1st move' …) or the job start-up checklist.
-    const added = addTemplate(doc, String(body.phase || ''), me, now);
+    const added = addTemplate(doc, String(body.phase || ''), me, now, lists);
     if (added == null) return { error: 'Unknown template.', status: 400 };
     return { added };
   }
@@ -87,7 +88,7 @@ function apply(doc, body, me, now, admin) {
     // folds the other moves' away; the 2nd / 3rd move checklist is added the first time.
     const move = parseInt(body.move, 10);
     if (move !== 1 && move !== 2 && move !== 3) return { error: 'Move must be 1, 2 or 3.', status: 400 };
-    return { added: setMove(doc, move, me, now) };
+    return { added: setMove(doc, move, me, now, lists) };
   }
   if (mode === 'deleteTask') {
     const id = str(body.id, 40);
@@ -205,6 +206,7 @@ module.exports = async function (context, req) {
       // to date as it is read (and saved, so everyone gets the same items). So is one
       // whose job has moved on by its move dates.
       const dated = moveByDates(p);
+      const lists = await listsOf(records, p);   // the checklists for this job's state
       for (let attempt = 0; attempt < 3; attempt++) {
         doc = null;
         try { doc = (await records.item(boardId(p.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
@@ -212,8 +214,8 @@ module.exports = async function (context, req) {
         if (fresh) { if (dated < 2) break; doc = emptyBoard(p.code); }   // entering the 2nd / 3rd move puts its checklist on
         if (!Array.isArray(doc.tasks)) doc.tasks = [];
         const now = new Date().toISOString();
-        const upgraded = upgradeChecklists(doc, now);
-        const moved = followMoveDates(doc, p, now);
+        const upgraded = upgradeChecklists(doc, now, lists);
+        const moved = followMoveDates(doc, p, now, lists);
         if (!upgraded && !moved) { if (fresh) doc = null; break; }
         try {
           if (fresh) await records.items.create(doc);
@@ -248,6 +250,7 @@ module.exports = async function (context, req) {
       if (!p) return json(context, 404, { error: 'Project not found.' });
       if (SCOPE_MODES.has(mode) && !isAdmin(me) && !canSchedule(me, p)) return json(context, 403, { error: 'Only admins and this job\'s schedule editors can change scope notes.' });
       if (mode === 'setMove' && moveByDates(p)) return json(context, 409, { error: 'This job\'s move follows its move dates — change the dates on the Schedule tab.' });
+      const lists = await listsOf(records, p);   // the checklists for this job's state
 
       for (let attempt = 0; attempt < 5; attempt++) {
         let doc = null;
@@ -255,11 +258,11 @@ module.exports = async function (context, req) {
         const fresh = !doc;
         if (fresh) doc = emptyBoard(p.code);
         const now = new Date().toISOString();
-        const res = apply(doc, body, me, now, isAdmin(me));
+        const res = apply(doc, body, me, now, isAdmin(me), lists);
         if (res.error) return json(context, res.status || 400, { error: res.error });
         // After the change, so an old checklist item somebody has just ticked counts as acted on and stays.
-        upgradeChecklists(doc, now);
-        followMoveDates(doc, p, now);
+        upgradeChecklists(doc, now, lists);
+        followMoveDates(doc, p, now, lists);
         recompute(doc, now);
         if (JSON.stringify(doc).length > CAP.bytes) return json(context, 409, { error: 'This job\'s board is full — delete old minutes to make room.' });
         try {
