@@ -1471,6 +1471,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   height: 38px;
   width: max-content;
   max-width: 100%;
+  /* The three parts add up to 2px more than the 120px column the stepper sits in on
+     an equipment card, so the + button used to hang over the right-hand outline.
+     The number box gives up the difference and nothing paints outside the outline. */
+  overflow: hidden;
 }
 .stepper-btn {
   background: var(--light-gray);
@@ -1502,7 +1506,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   border: none;
   text-align: center;
   width: 56px;
-  flex: 0 0 56px;
+  flex: 0 1 56px;
   font-size: 18px;
   padding: 4px;
   background: white;
