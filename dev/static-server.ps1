@@ -72,6 +72,8 @@ $jobMapJson = '{"code":"26-292-03","defaultFile":{"folder":"Plans","name":"Site 
 $script:jobMap = $jobMapJson | ConvertFrom-Json
 $script:jobMapDone = $jobMapJson | ConvertFrom-Json
 $script:jobMapPolls = 0
+# Where the two sample map files sit. They start in Plans (where the map used to read them); GET /_mapfolder?f=Takeoffs moves both.
+$script:mapFolder = @{ 'Site Takeoff.kmz' = 'Plans'; 'Erosion Control.kml' = 'Plans' }
 $script:planJpg = $null
 function JobMap-Json { return '{"ok":true,"map":' + (ConvertTo-Json -InputObject $script:jobMap -Depth 12 -Compress) + '}' }
 function New-BoardId { return ([guid]::NewGuid().ToString('N').Substring(0, 10)) }
@@ -148,6 +150,12 @@ while ($listener.IsListening) {
         $ok = [Text.Encoding]::UTF8.GetBytes('saved')
         $res.OutputStream.Write($ok,0,$ok.Length); $res.Close(); continue
       } catch { try { $res.StatusCode = 500; $res.Close() } catch {}; continue }
+    }
+    if ($path -eq '/_mapfolder') {
+      $mf = [string]$req.QueryString['f']; $mn = [string]$req.QueryString['n']
+      if ($mf) { foreach ($k in @($script:mapFolder.Keys)) { if (-not $mn -or $mn -eq $k) { $script:mapFolder[$k] = $mf } } }
+      $ab = [Text.Encoding]::UTF8.GetBytes(($script:mapFolder | ConvertTo-Json -Compress)); $res.StatusCode = 200; $res.ContentType = 'application/json'
+      $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
     if ($path -eq '/_authmode') {
       $m = [string]$req.QueryString['m']; if ($m) { $script:authMode = $m }
@@ -337,6 +345,9 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'POST') {
         $reader = New-Object IO.StreamReader($req.InputStream); $bodyTxt = $reader.ReadToEnd(); $reader.Close()
         $json = '{"ok":true,"name":"uploaded.pdf"}'
+        # Moving one of the two sample map files really moves it, so the map's Plans -> Takeoffs change can be tested.
+        $mvName = [regex]::Match($bodyTxt, '"name":"([^"]+\.km[lz])"'); $mvTo = [regex]::Match($bodyTxt, '"to":"([^"]*)"')
+        if ($bodyTxt -like '*"mode":"move"*' -and $mvName.Success -and $mvTo.Success -and $script:mapFolder.ContainsKey($mvName.Groups[1].Value)) { $script:mapFolder[$mvName.Groups[1].Value] = $mvTo.Groups[1].Value }
         # The job map saves the boring location plan as a JPG: keep it so the map can load it back.
         $nm = [regex]::Match($bodyTxt, '"name":"([^"]+\.jpg)"')
         $at = $bodyTxt.IndexOf('base64,')
@@ -384,7 +395,7 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/project-files' -and $req.Url.Query -like '*sas=1*') {
         $json = '{"ok":true,"url":"/icons/logo.png"}'
       } elseif ($path -eq '/api/project-files') {
-        $json = '{"files":[{"name":"Harmonson_Logistics_Center_Building_5_Fine_Grade_Takeoff_Rev4_FINAL_2026-08-04.pdf","folder":"Plans","size":2400000,"lastModified":"2026-08-01T10:00:00Z","contentType":"application/pdf"},{"name":"Soils Report.pdf","folder":"Geotech","size":900000,"lastModified":"2026-07-20T10:00:00Z","contentType":"application/pdf"},{"name":"Project Information Sheet.pdf","folder":"Project Information","size":182000,"lastModified":"2026-12-01T10:00:00Z","contentType":"application/pdf"},{"name":"Site Takeoff.kmz","folder":"Plans","size":1137166,"lastModified":"2026-11-10T10:00:00Z","contentType":"application/vnd.google-earth.kmz"},{"name":"Erosion Control.kml","folder":"Plans","size":4200,"lastModified":"2026-11-18T10:00:00Z","contentType":"application/vnd.google-earth.kml+xml"},{"name":"Dropped New.pdf","folder":"","size":120000,"lastModified":"2026-08-04T10:00:00Z","contentType":"application/pdf"},{"name":"GC meeting 10-19.pdf","folder":"Meeting Minutes","size":80000,"lastModified":"2026-10-19T10:00:00Z","contentType":"application/pdf"},{"name":"JHA 2026-11-18 - Tony Blood.pdf","folder":"Safety","size":64000,"lastModified":"2026-11-18T13:00:00Z","contentType":"application/pdf"},{"name":"Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf","folder":"Safety","size":52000,"lastModified":"2026-11-18T12:40:00Z","contentType":"application/pdf"},{"name":"Incident 2026-11-18 - Injury - a1b2.pdf","folder":"Safety","size":91000,"lastModified":"2026-11-18T22:40:00Z","contentType":"application/pdf"},{"name":"SSSP - Prosper Retail rev2.pdf","folder":"Safety","size":410000,"lastModified":"2026-10-02T15:00:00Z","contentType":"application/pdf"},{"name":"2026-10-20-1-1.jpg","folder":"Site Photos","size":180000,"lastModified":"2026-10-20T10:00:00Z","contentType":"image/jpeg"}]}'
+        $json = '{"files":[{"name":"Harmonson_Logistics_Center_Building_5_Fine_Grade_Takeoff_Rev4_FINAL_2026-08-04.pdf","folder":"Plans","size":2400000,"lastModified":"2026-08-01T10:00:00Z","contentType":"application/pdf"},{"name":"Soils Report.pdf","folder":"Geotech","size":900000,"lastModified":"2026-07-20T10:00:00Z","contentType":"application/pdf"},{"name":"Project Information Sheet.pdf","folder":"Project Information","size":182000,"lastModified":"2026-12-01T10:00:00Z","contentType":"application/pdf"},{"name":"Site Takeoff.kmz","folder":"' + $script:mapFolder['Site Takeoff.kmz'] + '","size":1137166,"lastModified":"2026-11-10T10:00:00Z","contentType":"application/vnd.google-earth.kmz"},{"name":"Erosion Control.kml","folder":"' + $script:mapFolder['Erosion Control.kml'] + '","size":4200,"lastModified":"2026-11-18T10:00:00Z","contentType":"application/vnd.google-earth.kml+xml"},{"name":"Dropped New.pdf","folder":"","size":120000,"lastModified":"2026-08-04T10:00:00Z","contentType":"application/pdf"},{"name":"GC meeting 10-19.pdf","folder":"Meeting Minutes","size":80000,"lastModified":"2026-10-19T10:00:00Z","contentType":"application/pdf"},{"name":"JHA 2026-11-18 - Tony Blood.pdf","folder":"Safety","size":64000,"lastModified":"2026-11-18T13:00:00Z","contentType":"application/pdf"},{"name":"Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf","folder":"Safety","size":52000,"lastModified":"2026-11-18T12:40:00Z","contentType":"application/pdf"},{"name":"Incident 2026-11-18 - Injury - a1b2.pdf","folder":"Safety","size":91000,"lastModified":"2026-11-18T22:40:00Z","contentType":"application/pdf"},{"name":"SSSP - Prosper Retail rev2.pdf","folder":"Safety","size":410000,"lastModified":"2026-10-02T15:00:00Z","contentType":"application/pdf"},{"name":"2026-10-20-1-1.jpg","folder":"Site Photos","size":180000,"lastModified":"2026-10-20T10:00:00Z","contentType":"image/jpeg"}]}'
       } elseif ($path -eq '/api/me') {
         $json = '{"authenticated":true,"userId":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","isAdmin":true}'
       } elseif ($path -like '/api/records*' -and $req.Url.Query -like '*userId=*') {

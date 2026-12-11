@@ -2,7 +2,7 @@
 //
 // One shared doc per project in the records container (id 'map:<code>',
 // ownerId '__shared__'). The map itself is drawn in the browser from the
-// KMZ/KML files in the job book's Plans folder; this endpoint holds what has
+// KMZ/KML files in the job book's Takeoffs folder; this endpoint holds what has
 // to be shared: which file is the job's default, the borings an AI read out
 // of the geotech report, and where each boring sits on the map.
 //

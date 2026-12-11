@@ -2658,7 +2658,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <div id="aj-ph-list"><div class="empty">Loading…</div></div>
       </div>
     </div>
-    <!-- Job map: built by /job-map.js from the KMZ/KML files in the job book's Plans folder -->
+    <!-- Job map: built by /job-map.js from the KMZ/KML files in the job book's Takeoffs folder -->
     <div id="aj-pane-map" style="display:none"></div>
     <div id="aj-admin-foot" class="admin-only" style="display:none;margin:4px 0 20px">
       <button class="btn btn-primary" id="aj-activate" style="display:none">Make this an active job</button>
@@ -8972,7 +8972,7 @@ function jbOpenProject(code, folder) {
       '<div style="min-width:0;flex:1 1 150px"><div style="font-weight:650;font-size:16px;letter-spacing:-0.01em">' + escHTML(p.name) + '</div>' +
       '<div style="font-size:12.5px;color:var(--gray)">' + escHTML(p.code) + '</div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto">' +
-        '<button class="btn" id="jb-map-btn" style="flex-shrink:0" title="Site map from the KMZ / KML files in Plans, with the geotech borings">Map</button>' +
+        '<button class="btn" id="jb-map-btn" style="flex-shrink:0" title="Site map from the KMZ / KML files in Takeoffs, with the geotech borings">Map</button>' +
         '<button class="btn" id="jb-hub-btn" style="flex-shrink:0" title="Action items, notes, schedule and more for this job">Project hub</button>' +
         (window.EBCC_IS_ADMIN ? '<button class="btn" id="jb-archive-project" style="flex-shrink:0" title="' + (p.archived ? 'Put this job back on the project list and in the project searches' : 'Park a finished job: it moves to Deactivated projects and out of the project searches. Everything is kept.') + '">' + (p.archived ? 'Reactivate' : 'Deactivate') + '</button>' : '') +
         (window.EBCC_IS_ADMIN ? '<button class="btn" id="jb-delete-project" style="flex-shrink:0;color:var(--red);border-color:var(--red)">Delete project</button>' : '') +

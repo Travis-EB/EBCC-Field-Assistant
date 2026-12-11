@@ -1,8 +1,10 @@
 /* EBCC Field Assistant — job map.
  *
  * Lives in the Active Jobs job page (Map tab) and is reached from Job Books
- * with the Map button. It draws whatever KMZ / KML file is in the job's Plans
- * folder: every folder in the file is a layer that can be switched on or off.
+ * with the Map button. It draws whatever KMZ / KML file is in the job's
+ * Takeoffs folder: every folder in the file is a layer that can be switched on
+ * or off. (The files used to live in Plans; a job that still has them there
+ * keeps its map, with a button to move them over.)
  * On top sits the geotech layer — borings an AI read out of the soils report
  * (/api/job-map) — tap one to see what the log recorded there.
  *
@@ -14,6 +16,8 @@
   var LEAFLET_JS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
   var LEAFLET_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
   var JSZIP_JS = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+  var MAP_FOLDER = 'Takeoffs';      // the job book folder the map's KMZ / KML files are read from
+  var OLD_MAP_FOLDER = 'Plans';     // where they were read from before
   var FILE_PREF_KEY = 'ebcc_jobmap_file_v1';     // { code: "folder/name" } — this device's pick per job
   var LAYER_PREF_KEY = 'ebcc_jobmap_layers_v1';  // { "code|file": { key: true|false } } — layer switches
   var MAX_FILE_BYTES = 40 * 1024 * 1024;
@@ -408,8 +412,9 @@
     pane.innerHTML =
       '<div class="ewt-section">' +
         '<div class="aj-tasks-sum"><h3 style="margin:0">Job map</h3><span class="aj-tjs" id="ajm-sum"></span></div>' +
-        '<div class="ewt-hint">Drawn from the KMZ / KML files in this job’s Plans folder in Job Books. Use Layers to switch parts of the file on and off, and tap a boring to see what the soils report recorded there.</div>' +
+        '<div class="ewt-hint">Drawn from the KMZ / KML files in this job’s Takeoffs folder in Job Books. Use Layers to switch parts of the file on and off, and tap a boring to see what the soils report recorded there.</div>' +
         '<div class="ajm-filebar" id="ajm-filebar"></div>' +
+        '<div id="ajm-moved"></div>' +
         '<div id="ajm-msg"></div>' +
         '<div id="ajm-stage">' +
           '<div id="ajm-map"></div>' +
@@ -440,9 +445,9 @@
     });
     $('ajm-filebar').addEventListener('click', function (e) {
       if (e.target.id === 'ajm-default') setDefaultFile();
-      if (e.target.id === 'ajm-open-plans') openPlans();
     });
-    $('ajm-msg').addEventListener('click', function (e) { if (e.target.id === 'ajm-open-plans') openPlans(); });
+    $('ajm-msg').addEventListener('click', function (e) { if (e.target.id === 'ajm-open-folder') openMapFolder(); });
+    $('ajm-moved').addEventListener('click', function (e) { if (e.target.id === 'ajm-move-old') moveOldFiles(); });
     $('ajm-layers').addEventListener('change', onLayerChange);
     $('ajm-layers').addEventListener('input', function (e) {
       if (e.target.id === 'ajm-strength') { M.strength = Number(e.target.value) / 100; applyStrength(); }
@@ -461,9 +466,9 @@
     $('ajm-geo').addEventListener('click', onGeoClick);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (M.align || M.alignLoading) alignCancel(); else if (M.placing) { M.queue = null; stopPlacing(); } else if ($('ajm-stage') && $('ajm-stage').classList.contains('is-full')) setFull(false); } });
   }
-  function openPlans() {
+  function openMapFolder() {
     if (typeof window.jbOpenProject !== 'function') return;
-    window.jbOpenProject(M.code, 'Plans');
+    window.jbOpenProject(M.code, MAP_FOLDER);
     var t = document.querySelector('.tab[data-tab="jobbooks"]'); if (t) t.click();
   }
   function setFull(on) {
@@ -746,30 +751,76 @@
       if (M.code !== code) return;
       var files = j && Array.isArray(j.files) ? j.files : [];
       M.filesErr = !j; M.filesFor = code;
-      M.files = files.filter(function (f) { return f.folder === 'Plans' && /\.(kmz|kml)$/i.test(f.name); })
-        .sort(function (a, b) { return String(b.lastModified || '').localeCompare(String(a.lastModified || '')); });
+      var mapFiles = function (folder) {
+        return files.filter(function (f) { return f.folder === folder && /\.(kmz|kml)$/i.test(f.name); })
+          .sort(function (a, b) { return String(b.lastModified || '').localeCompare(String(a.lastModified || '')); });
+      };
+      // The map reads Takeoffs. Map files still sitting in Plans (where they used to
+      // be read from) are drawn only while Takeoffs has none, so no job loses its map.
+      var mine = mapFiles(MAP_FOLDER);
+      M.oldFiles = mapFiles(OLD_MAP_FOLDER);
+      M.legacy = !mine.length && M.oldFiles.length > 0;
+      M.files = mine.length ? mine : M.oldFiles;
       M.pdfs = files.filter(function (f) { return /\.pdf$/i.test(f.name); })
         .sort(function (a, b) { return (b.folder === 'Geotech') - (a.folder === 'Geotech') || /geo|soil|boring/i.test(b.name) - /geo|soil|boring/i.test(a.name) || String(a.name).localeCompare(String(b.name)); });
-    }).catch(function () { if (M.code === code) { M.filesErr = true; M.filesFor = code; M.files = []; M.pdfs = []; } });
+    }).catch(function () { if (M.code === code) { M.filesErr = true; M.filesFor = code; M.files = []; M.oldFiles = []; M.legacy = false; M.pdfs = []; } });
+  }
+  // Map files left in Plans: say so, and offer to move them to Takeoffs.
+  function renderMoved(note, kind) {
+    var el = $('ajm-moved'); if (!el) return;
+    var n = (M.oldFiles || []).length;
+    if (note) { el.innerHTML = '<div class="ajm-' + (kind || 'note') + '">' + note + '</div>'; return; }
+    if (!n) { el.innerHTML = ''; return; }
+    var what = n === 1 ? 'map file (' + esc(M.oldFiles[0].name) + ') is' : 'map files are';
+    el.innerHTML = '<div class="ajm-note">' + (M.legacy
+      ? 'The map now reads the job book’s <b>Takeoffs</b> folder. This job’s ' + what + ' still in Plans, so the map is drawn from there for now.'
+      : n + ' more ' + what + ' still in Plans and not shown here — the map reads the <b>Takeoffs</b> folder.') +
+      ' <button type="button" class="btn aj-mini" id="ajm-move-old" style="margin-left:6px">Move ' + (n === 1 ? 'it' : 'them') + ' to Takeoffs</button></div>';
+  }
+  function moveOldFiles() {
+    var code = M.code, list = (M.oldFiles || []).slice(), moved = 0, skipped = [];
+    if (!list.length) return;
+    renderMoved('Moving ' + list.length + ' file' + (list.length === 1 ? '' : 's') + ' to Takeoffs…');
+    var one = function (f) {
+      return fetch('/api/project-files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: code, name: f.name, mode: 'move', from: OLD_MAP_FOLDER, to: MAP_FOLDER }) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j && j.ok, status: r.status, error: j && j.error }; }, function () { return { ok: false, status: r.status }; }); }, function () { return { ok: false, status: 0 }; })
+        .then(function (out) { if (out.ok) moved++; else skipped.push(f.name + (out.status === 409 ? ' (a file with that name is already in Takeoffs)' : '')); });
+    };
+    list.reduce(function (chain, f) { return chain.then(function () { return one(f); }); }, Promise.resolve()).then(function () {
+      if (M.code !== code) return;
+      // this device's pick pointed at the Plans copy: keep the same file selected
+      var pref = readPref(FILE_PREF_KEY); if (pref[code] && pref[code].indexOf(OLD_MAP_FOLDER + '/') === 0) { pref[code] = MAP_FOLDER + pref[code].slice(OLD_MAP_FOLDER.length); writePref(FILE_PREF_KEY, pref); }
+      var note = skipped.length ? 'Could not move: ' + skipped.map(esc).join('; ') + '.' : '';
+      $('ajm-stage').style.display = 'none'; M.loading = false;   // load the map again from where the files are now
+      window.ajmRender(code);
+      if (note) M.movedNote = note;
+      if (typeof window.jbLoadProjects === 'function') window.jbLoadProjects();
+    });
   }
   function pickFile() {
     if (!M.files.length) return null;
     var pref = readPref(FILE_PREF_KEY)[M.code];
-    var byKey = function (k) { return M.files.find(function (f) { return fileKey(f) === k; }); };
+    // By folder and name; failing that by name alone, so a default (or this device's
+    // pick) saved while the file was in Plans still finds it after the move to Takeoffs.
+    var byKey = function (k) {
+      var name = String(k).slice(String(k).indexOf('/') + 1);
+      return M.files.find(function (f) { return fileKey(f) === k; }) || M.files.find(function (f) { return f.name === name; });
+    };
     var d = M.state && M.state.defaultFile;
     return (pref && byKey(pref)) || (d && byKey((d.folder || '') + '/' + d.name)) || M.files[0];
   }
   function renderFileBar() {
     var bar = $('ajm-filebar'); if (!bar) return;
     if (!M.files.length) { bar.innerHTML = ''; return; }
-    var d = M.state && M.state.defaultFile, dKey = d ? (d.folder || '') + '/' + d.name : '';
+    // the job default is matched by name: it may have been set while the file was in Plans
+    var d = M.state && M.state.defaultFile, dName = d ? d.name : '';
     var cur = M.sel ? fileKey(M.sel) : '';
     var h = M.files.length > 1
-      ? '<select id="ajm-file" aria-label="Map file">' + M.files.map(function (f) { var k = fileKey(f); return '<option value="' + escA(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(f.name) + (k === dKey ? '  (job default)' : '') + '</option>'; }).join('') + '</select>'
+      ? '<select id="ajm-file" aria-label="Map file">' + M.files.map(function (f) { var k = fileKey(f); return '<option value="' + escA(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(f.name) + (f.name === dName ? '  (job default)' : '') + '</option>'; }).join('') + '</select>'
       : '<span class="ajm-note" style="margin:0">' + esc(M.files[0].name) + '</span>';
-    if (isAdmin() && M.files.length > 1 && cur && cur !== dKey) h += '<button type="button" class="btn aj-mini" id="ajm-default" title="Everyone opens this file first">Make this the job default</button>';
+    if (isAdmin() && M.files.length > 1 && M.sel && M.sel.name !== dName) h += '<button type="button" class="btn aj-mini" id="ajm-default" title="Everyone opens this file first">Make this the job default</button>';
     bar.innerHTML = h;
-    var sum = $('ajm-sum'); if (sum) sum.textContent = M.files.length + ' map file' + (M.files.length === 1 ? '' : 's') + ' in Plans';
+    var sum = $('ajm-sum'); if (sum) sum.textContent = M.files.length + ' map file' + (M.files.length === 1 ? '' : 's') + ' in ' + (M.legacy ? OLD_MAP_FOLDER : MAP_FOLDER);
   }
   function selectFile(f) {
     M.sel = f; M.parsed = null; M.fileErr = '';
@@ -1535,7 +1586,7 @@
 
   // ------------------------------------------------------------------ entry point
   function reset(code) {
-    M.code = code; M.sel = null; M.parsed = null; M.state = null; M.stateFor = null; M.filesFor = null; M.files = []; M.pdfs = [];
+    M.code = code; M.sel = null; M.parsed = null; M.state = null; M.stateFor = null; M.filesFor = null; M.files = []; M.oldFiles = []; M.legacy = false; M.pdfs = [];
     M.selBoring = null; M.driving = false; M.fileErr = ''; M.loadingFile = '';
     clearTimeout(M.pollTimer); M.alignLoading = null; if (M.align) alignEnd(); M.queue = null; M.autoNote = ''; M.autoBusy = false; M.showPlans = {}; M.queuePlan = null; stopPlacing(); closeSheet();
     if (M.map) Object.keys(M.planLayers).forEach(function (id) { M.map.removeLayer(M.planLayers[id].layer); });
@@ -1543,6 +1594,7 @@
     M.objectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); M.objectUrls = []; M.parseCache = {};
     if (M.map) { M.kmlGroup.clearLayers(); M.boringGroup.clearLayers(); }
     msg('ajm-msg', ''); var fb = $('ajm-filebar'); if (fb) fb.innerHTML = ''; var sm = $('ajm-sum'); if (sm) sm.textContent = '';
+    var mv = $('ajm-moved'); if (mv) mv.innerHTML = '';
   }
   // Called by the job page whenever the Map tab is showing.
   window.ajmRender = function (code) {
@@ -1564,16 +1616,17 @@
       if (M.code !== code) return;
       M.loading = false;
       renderGeo();
+      renderMoved(M.movedNote || '', M.movedNote ? 'warn' : ''); M.movedNote = '';
       if (res[2] === 'nolib') { msg('ajm-msg', 'The map needs an internet connection the first time it opens. Check your signal and try again.', 'err'); return; }
       var hasBorings = boringsPlaced().length > 0;
       if (!M.files.length && !hasBorings) {
-        msg('ajm-msg', M.filesErr ? 'Could not load this job’s files — try again.' : 'There is no KMZ or KML file in this job’s Plans folder yet. Drop one into Job Books › Plans and the map shows up here. <button type="button" class="btn aj-mini" id="ajm-open-plans" style="margin-left:6px">Open the Plans folder</button>', M.filesErr ? 'err' : 'note');
+        msg('ajm-msg', M.filesErr ? 'Could not load this job’s files — try again.' : 'There is no KMZ or KML file in this job’s Takeoffs folder yet. Drop one into Job Books › Takeoffs and the map shows up here. <button type="button" class="btn aj-mini" id="ajm-open-folder" style="margin-left:6px">Open the Takeoffs folder</button>', M.filesErr ? 'err' : 'note');
         return;
       }
       $('ajm-stage').style.display = '';
       initMap();
       setTimeout(function () { M.map.invalidateSize(); if (!M.files.length) fit(false); }, 30);
-      msg('ajm-msg', M.files.length ? '' : 'No KMZ or KML in Plans yet — showing the borings on the satellite view. <button type="button" class="btn aj-mini" id="ajm-open-plans" style="margin-left:6px">Open the Plans folder</button>');
+      msg('ajm-msg', M.files.length ? '' : 'No KMZ or KML in Takeoffs yet — showing the borings on the satellite view. <button type="button" class="btn aj-mini" id="ajm-open-folder" style="margin-left:6px">Open the Takeoffs folder</button>');
       drawBorings(); drawPlan(); renderLayerPanel(); renderFileBar();
       var f = pickFile();
       if (f) selectFile(f);
