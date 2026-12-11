@@ -181,6 +181,15 @@ function Tpl-Json {
   $can = '[' + ((@($script:sched) | ForEach-Object { '"' + $_ + '"' }) -join ',') + ']'
   return '"lists":{' + ($states -join ',') + '},"names":' + (ConvertTo-Json -InputObject @($script:tplNames) -Compress) + ',"startKey":"Job start-up","startPhases":' + (ConvertTo-Json -InputObject @($script:tplNames | Select-Object -First ($script:tplNames.Count - 3)) -Compress) + ',"updated":' + (ConvertTo-Json -InputObject $script:tplUpdated -Compress) + ',"canEdit":' + $can
 }
+# Site photos (see api/project-photos): the files in Site Photos, kept in memory so an upload shows up, and the
+# photo log beside them. Three sample photos: one with a GPS pin on the sample site, two not placed.
+$script:photoFiles = [ordered]@{}
+foreach ($pn in @(($d0 + '-1760000000000-1.jpg'), ($d0 + '-1760000000000-2.jpg'), ($dm3 + '-1759000000000-1.jpg'))) { $script:photoFiles[$pn] = @{ url = '/icons/logo.png'; bytes = $null; at = ($pn.Substring(0, 10) + 'T14:00:00Z') } }
+$script:photoLog = @{ items = @{}; days = @{} }
+$script:photoLog.items[($d0 + '-1760000000000-1.jpg')] = @{ takenAt = ($d0 + 'T09:41:00'); takenSrc = 'exif'; lat = 33.2364; lng = -96.8010; pin = 'gps'; note = 'Pad A at grade'; by = @{ email = 'maria.lopez@earthbasics.net'; name = 'Maria Lopez' }; at = ($d0 + 'T15:00:00Z') }
+$script:photoLog.items[($d0 + '-1760000000000-2.jpg')] = @{ takenAt = ($d0 + 'T10:05:00'); takenSrc = 'upload'; by = @{ email = 'maria.lopez@earthbasics.net'; name = 'Maria Lopez' }; at = ($d0 + 'T15:00:00Z') }
+$script:photoLog.days[$dm3] = @{ 'u2' = @{ name = 'Maria Lopez'; text = 'Lime truck two hours late. Pad A passed density.'; at = ($dm3 + 'T22:00:00Z') } }
+function PhotoLog-Json { return (ConvertTo-Json -InputObject $script:photoLog -Depth 6 -Compress) }
 # Boards of jobs made active in this mock session (code -> board), each seeded with that checklist.
 $script:startBoards = @{}
 function New-StartBoard($code) {
@@ -216,6 +225,12 @@ while ($listener.IsListening) {
       if ($mf) { foreach ($k in @($script:mapFolder.Keys)) { if (-not $mn -or $mn -eq $k) { $script:mapFolder[$k] = $mf } } }
       $ab = [Text.Encoding]::UTF8.GetBytes(($script:mapFolder | ConvertTo-Json -Compress)); $res.StatusCode = 200; $res.ContentType = 'application/json'
       $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
+    }
+    if ($path -eq '/_photo') {
+      $pn = [string]$req.QueryString['n']
+      if ($script:photoFiles.Contains($pn) -and $script:photoFiles[$pn].bytes) { $raw = $script:photoFiles[$pn].bytes; $res.StatusCode = 200; $res.ContentType = 'image/jpeg' }
+      else { $raw = [Text.Encoding]::UTF8.GetBytes('not found'); $res.StatusCode = 404; $res.ContentType = 'text/plain' }
+      $res.ContentLength64 = $raw.Length; $res.OutputStream.Write($raw, 0, $raw.Length); $res.Close(); continue
     }
     if ($path -eq '/_sched') {
       $sv = [string]$req.QueryString['s']
@@ -295,6 +310,32 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/schedule-assist') {
         $d1 = (Get-Date).AddDays(3).ToString('yyyy-MM-dd'); $d2 = (Get-Date).AddDays(23).ToString('yyyy-MM-dd')
         $json = '{"ok":true,"project":{"code":"26-292-03","name":"PROSPER RETAIL"},"summary":"Two CAT657 scrapers, a D6 dozer and a water truck go to Prosper Retail for three weeks starting ' + $d1 + ', with Gabriel Arriaga on the D6.","questions":["Who runs the scrapers?"],"entries":[{"kind":"machine","name":"Scraper: CAT657","qty":2,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Dozer: CAT D6","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Water Truck","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"person","name":"Gabriel Arriaga","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":"Dozer: CAT D6"},{"kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"' + $d1 + '","end":"","note":"north lot","linkName":""},{"kind":"scope","name":"Mass grading","qty":1,"amount":"","start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""}]}'
+      } elseif ($path -eq '/api/project-photos' -and $req.HttpMethod -eq 'POST') {
+        $rp = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8); $pb2 = ($rp.ReadToEnd() | ConvertFrom-Json); $rp.Close()
+        $me2 = @{ email = 'travis@earthbasics.net'; name = 'Travis Pecoy' }; $now2 = (Get-Date).ToUniversalTime().ToString('o')
+        if ($pb2.mode -eq 'setDay') {
+          $dk = [string]$pb2.day
+          if (-not $script:photoLog.days.ContainsKey($dk)) { $script:photoLog.days[$dk] = @{} }
+          if ([string]$pb2.text) { $script:photoLog.days[$dk]['dev-admin'] = @{ name = 'Travis Pecoy'; text = [string]$pb2.text; at = $now2 } } else { $script:photoLog.days[$dk].Remove('dev-admin') }
+          if ($script:photoLog.days[$dk].Count -eq 0) { $script:photoLog.days.Remove($dk) }
+        } else {
+          $nm2 = if ($pb2.mode -eq 'add') { [string]$pb2.photo.name } else { [string]$pb2.name }
+          if ($pb2.mode -eq 'remove') { $script:photoLog.items.Remove($nm2) }
+          else {
+            if (-not $script:photoLog.items.ContainsKey($nm2)) { $script:photoLog.items[$nm2] = @{ by = $me2; at = $now2 } }
+            $it2 = $script:photoLog.items[$nm2]
+            if ($pb2.mode -eq 'add') {
+              $it2.takenAt = [string]$pb2.photo.takenAt; $it2.takenSrc = [string]$pb2.photo.takenSrc
+              if ($pb2.photo.lat -ne $null) { $it2.lat = [double]$pb2.photo.lat; $it2.lng = [double]$pb2.photo.lng; $it2.pin = 'gps' }
+              if ($pb2.photo.PSObject.Properties['orig'] -and $pb2.photo.orig) { $it2.orig = [string]$pb2.photo.orig }
+            } elseif ($pb2.mode -eq 'setPin') {
+              if ($pb2.lat -eq $null) { $it2.Remove('lat'); $it2.Remove('lng'); $it2.Remove('pin') } else { $it2.lat = [double]$pb2.lat; $it2.lng = [double]$pb2.lng; $it2.pin = 'placed' }
+            } elseif ($pb2.mode -eq 'setNote') { if ([string]$pb2.note) { $it2.note = [string]$pb2.note } else { $it2.Remove('note') } }
+          }
+        }
+        $json = '{"ok":true,"log":' + (PhotoLog-Json) + '}'
+      } elseif ($path -eq '/api/project-photos') {
+        if ($req.Url.Query -like '*code=26-292-03*') { $json = '{"log":' + (PhotoLog-Json) + '}' } else { $json = '{"log":{"items":{},"days":{}}}' }
       } elseif ($path -eq '/api/checklists' -and $req.HttpMethod -eq 'POST') {
         $rt = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8); $tb = ($rt.ReadToEnd() | ConvertFrom-Json); $rt.Close()
         $script:tpl[[string]$tb.state][[string]$tb.list] = @($tb.items | ForEach-Object { [string]$_ })
@@ -469,6 +510,7 @@ while ($listener.IsListening) {
         $script:projects.projects[0].board = $script:board.summary
         $json = ConvertTo-Json -InputObject $script:projects -Depth 8 -Compress
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'DELETE') {
+        $dn = [string]$req.QueryString['name']; if ($script:photoFiles.Contains($dn)) { $script:photoFiles.Remove($dn) }
         $json = '{"ok":true}'
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'POST') {
         $reader = New-Object IO.StreamReader($req.InputStream); $bodyTxt = $reader.ReadToEnd(); $reader.Close()
@@ -476,6 +518,12 @@ while ($listener.IsListening) {
         # Moving one of the two sample map files really moves it, so the map's Plans -> Takeoffs change can be tested.
         $mvName = [regex]::Match($bodyTxt, '"name":"([^"]+\.km[lz])"'); $mvTo = [regex]::Match($bodyTxt, '"to":"([^"]*)"')
         if ($bodyTxt -like '*"mode":"move"*' -and $mvName.Success -and $mvTo.Success -and $script:mapFolder.ContainsKey($mvName.Groups[1].Value)) { $script:mapFolder[$mvName.Groups[1].Value] = $mvTo.Groups[1].Value }
+        # A site photo: keep the image so the Photos tab and the map can show what was really uploaded.
+        if ($bodyTxt -like '*"folder":"Site Photos"*') {
+          $pnm = [regex]::Match($bodyTxt, '"name":"([^"]+)"'); $pdat = [regex]::Match($bodyTxt, '"data":"([A-Za-z0-9+/=]+)"')
+          if ($pnm.Success -and $pdat.Success) { $script:photoFiles[$pnm.Groups[1].Value] = @{ url = ('/_photo?n=' + [Uri]::EscapeDataString($pnm.Groups[1].Value)); bytes = [Convert]::FromBase64String($pdat.Groups[1].Value); at = (Get-Date).ToUniversalTime().ToString('o') } }
+          elseif ($pnm.Success -and $bodyTxt -like '*"mode":"commit"*') { $script:photoFiles[$pnm.Groups[1].Value] = @{ url = '/icons/logo.png'; bytes = $null; at = (Get-Date).ToUniversalTime().ToString('o') } }
+        }
         # The job map saves the boring location plan as a JPG: keep it so the map can load it back.
         $nm = [regex]::Match($bodyTxt, '"name":"([^"]+\.jpg)"')
         $at = $bodyTxt.IndexOf('base64,')
@@ -519,7 +567,8 @@ while ($listener.IsListening) {
         elseif ($req.Url.Query -like '*.kmz*' -and (Test-Path $sample)) { $raw = [System.IO.File]::ReadAllBytes($sample) } else { $raw = [Text.Encoding]::UTF8.GetBytes($script:sampleKml) }
         $res.StatusCode = 200; $res.ContentType = 'application/octet-stream'; $res.ContentLength64 = $raw.Length; $res.OutputStream.Write($raw, 0, $raw.Length); $res.Close(); continue
       } elseif ($path -eq '/api/project-files' -and $req.Url.Query -like '*sas=list*') {
-        $json = '{"files":[{"name":"' + $d0 + '-1760000000000-1.jpg","folder":"Site Photos","size":180000,"lastModified":"' + $d0 + 'T14:00:00Z","contentType":"image/jpeg","url":"/icons/logo.png"},{"name":"' + $d0 + '-1760000000000-2.jpg","folder":"Site Photos","size":170000,"lastModified":"' + $d0 + 'T14:00:01Z","contentType":"image/jpeg","url":"/icons/logo.png"},{"name":"' + $dm3 + '-1759000000000-1.jpg","folder":"Site Photos","size":160000,"lastModified":"' + $dm3 + 'T15:00:00Z","contentType":"image/jpeg","url":"/icons/logo.png"}]}'
+        $pl = @(); foreach ($k in $script:photoFiles.Keys) { $pv = $script:photoFiles[$k]; $pl += ('{"name":' + (ConvertTo-Json $k -Compress) + ',"folder":"Site Photos","size":' + $(if ($pv.bytes) { $pv.bytes.Length } else { 180000 }) + ',"lastModified":"' + $pv.at + '","contentType":"image/jpeg","url":' + (ConvertTo-Json $pv.url -Compress) + '}') }
+        $json = '{"files":[' + ($pl -join ',') + ']}'
       } elseif ($path -eq '/api/project-files' -and $req.Url.Query -like '*sas=1*') {
         $json = '{"ok":true,"url":"/icons/logo.png"}'
       } elseif ($path -eq '/api/project-files') {

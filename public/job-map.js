@@ -5,6 +5,11 @@
  * Takeoffs folder: every folder in the file is a layer that can be switched on
  * or off. (The files used to live in Plans; a job that still has them there
  * keeps its map, with a button to move them over.)
+ * A Photos layer shows the job's site photos as pins: where the photo's GPS says
+ * it was taken, or where somebody placed it by hand (tap the map, or drag the pin).
+ * Tapping a pin opens the photo with its date, caption and that day's notes. The
+ * photos themselves and their records belong to the Photos tab in index.html —
+ * this file only draws them (window.ajPhotosForMap / window.ajPhotoSetPin).
  * On top sits the geotech layer — borings an AI read out of the soils report
  * (/api/job-map) — tap one to see what the log recorded there.
  *
@@ -20,6 +25,7 @@
   var OLD_MAP_FOLDER = 'Plans';     // where they were read from before
   var FILE_PREF_KEY = 'ebcc_jobmap_file_v1';     // { code: "folder/name" } — this device's pick per job
   var LAYER_PREF_KEY = 'ebcc_jobmap_layers_v1';  // { "code|file": { key: true|false } } — layer switches
+  var PHOTO_PREF_KEY = 'ebcc_jobmap_photos_v1';  // { off: true } when this device has the Photos layer switched off
   var MAX_FILE_BYTES = 40 * 1024 * 1024;
   var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
   var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -50,6 +56,11 @@
     align: null,          // the boring location plan while it is being pinned to the map
     pollTimer: null, objectUrls: [],
     me: null, watchId: null,
+    photos: [],           // site photos as the Photos tab hands them over: { name, url, lat, lng, when, note, notes }
+    showPhotos: !readPref(PHOTO_PREF_KEY).off,
+    photoPlacing: null,   // name of the photo whose spot the next tap (or drag) sets
+    photoPick: false,     // the "which photo?" strip in the Layers panel is open
+    pendingPhoto: null,   // { name, place } asked for from the Photos tab before the map was up
   };
 
   // ------------------------------------------------------------------ loading libraries
@@ -356,6 +367,20 @@
     '.ajm-scroll{overflow-x:auto}',
     '.ajm-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}',
     '.ajm-fine{font-size:11px;color:var(--gray);margin-top:8px;line-height:1.4}',
+    '.ajm-ph{width:30px;height:30px;transform:translate(-15px,-15px);border-radius:50%;background:#2563eb;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;cursor:pointer;box-sizing:border-box}',
+    '.ajm-ph svg{width:16px;height:16px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}',
+    '.ajm-ph.is-move{background:#ea580c;cursor:grab;width:38px;height:38px;transform:translate(-19px,-19px)}',
+    '.ajm-phpop{width:230px;max-width:100%}',
+    '.ajm-phpop img{display:block;width:100%;height:160px;object-fit:contain;border-radius:8px;background:#111;margin-bottom:6px;cursor:zoom-in}',
+    '.ajm-phpop .w{font-weight:700;font-size:13px;color:#1c1917}',
+    '.ajm-phpop .n{font-size:13px;margin-top:3px;color:#1c1917;overflow-wrap:anywhere}',
+    '.ajm-phpop .j{font-size:12px;color:#57534e;margin-top:6px;border-top:1px solid #e7e5e4;padding-top:5px;white-space:pre-wrap;max-height:110px;overflow:auto;overflow-wrap:anywhere}',
+    '.ajm-phpop .b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}',
+    '.ajm-phpop .b button{border:1px solid #d6d3d1;background:#fff;color:#1c1917;border-radius:99px;font:inherit;font-size:12px;font-weight:650;padding:4px 10px;cursor:pointer}',
+    '.ajm-phlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;margin:6px 0 2px}',
+    '.ajm-phlist button{padding:0;border:0;border-radius:8px;overflow:hidden;background:#111;cursor:pointer;aspect-ratio:1;position:relative}',
+    '.ajm-phlist img{width:100%;height:100%;object-fit:cover;display:block}',
+    '.ajm-phlist span{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);color:#fff;font-size:9.5px;font-weight:650;padding:1px 2px;text-align:center}',
     '.ajm-bor{display:flex;align-items:center;gap:4px;white-space:nowrap;transform:translate(-9px,-9px);cursor:pointer}',
     '.ajm-bor i{width:18px;height:18px;border-radius:50%;background:#b45309;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.6);flex:none;display:block;box-sizing:border-box}',
     '.ajm-bor span{display:none;pointer-events:none;font-size:11.5px;font-weight:750;color:#fff;background:rgba(20,24,30,.82);border-radius:6px;padding:1px 5px;line-height:1.35}',
@@ -412,7 +437,7 @@
     pane.innerHTML =
       '<div class="ewt-section">' +
         '<div class="aj-tasks-sum"><h3 style="margin:0">Job map</h3><span class="aj-tjs" id="ajm-sum"></span></div>' +
-        '<div class="ewt-hint">Drawn from the KMZ / KML files in this job’s Takeoffs folder in Job Books. Use Layers to switch parts of the file on and off, and tap a boring to see what the soils report recorded there.</div>' +
+        '<div class="ewt-hint">Drawn from the KMZ / KML files in this job’s Takeoffs folder in Job Books. Use Layers to switch parts of the file on and off, tap a boring to see what the soils report recorded there, and tap a photo pin to see the photo.</div>' +
         '<div class="ajm-filebar" id="ajm-filebar"></div>' +
         '<div id="ajm-moved"></div>' +
         '<div id="ajm-msg"></div>' +
@@ -503,12 +528,14 @@
     M.renderer = L.canvas({ padding: 0.4, tolerance: 7 });
     M.kmlGroup = L.layerGroup().addTo(M.map);
     M.boringGroup = L.layerGroup().addTo(M.map);
+    M.photoGroup = L.layerGroup().addTo(M.map);
     M.meGroup = L.layerGroup().addTo(M.map);
     M.map.setView([32.9, -97.0], 10);
     M.alignMarks = L.layerGroup().addTo(M.map);
     M.map.on('click', function (e) {
       if (M.align) alignTap(e.latlng);
       else if (M.placing) placeAt(e.latlng);
+      else if (M.photoPlacing) placePhotoAt(e.latlng);
       else { var nb = boringNear(e.latlng); if (nb) selectBoring(nb.id, false); }
     });
     M.map.on('locationfound', onLocated);
@@ -549,7 +576,7 @@
   // the corner you were aiming at can never be chosen.
   function featureTap(obj, html, maxWidth) {
     obj.on('click', function (e) {
-      if (M.align || M.placing) return;   // left alone, Leaflet hands the tap on to the map
+      if (M.align || M.placing || M.photoPlacing) return;   // left alone, Leaflet hands the tap on to the map
       window.L.DomEvent.stop(e);
       var nb = boringNear(e.latlng);
       if (nb) { selectBoring(nb.id, false); return; }   // the finger was on a boring, not on this line or area
@@ -677,6 +704,10 @@
       if (site && !site.contains([b.lat, b.lon])) return;
       bounds = bounds ? bounds.extend([b.lat, b.lon]) : L.latLngBounds([b.lat, b.lon], [b.lat, b.lon]);
     });
+    if (M.showPhotos) photosPlaced().forEach(function (p) {
+      if (site && !site.contains([p.lat, p.lng])) return;   // a photo taken miles off (at the yard) does not stretch the view
+      bounds = bounds ? bounds.extend([p.lat, p.lng]) : L.latLngBounds([p.lat, p.lng], [p.lat, p.lng]);
+    });
     if (bounds && bounds.isValid()) M.map.fitBounds(bounds.pad(0.08), { animate: !!animate, maxZoom: 19 });
   }
 
@@ -698,6 +729,17 @@
       h += '<label class="ajm-row"><input type="checkbox" data-ajm-plan="' + escA(planId(p)) + '"' + (planOn(p) ? ' checked' : '') + '><span class="ajm-sw" style="background:#fff"></span><span class="nm">Boring plan</span><span class="ct">page ' + p.page + '</span></label>';
     });
     if (anyPlanOn()) h += '<input type="range" id="ajm-plan-strength" min="15" max="100" step="5" value="' + Math.round(M.planStrength * 100) + '" style="width:100%" aria-label="Plan strength">';
+    if (M.photos.length) {
+      var onMap = photosPlaced().length, loose = M.photos.length - onMap;
+      h += '<div class="ajm-lh">Photos</div>' +
+        '<label class="ajm-row"><input type="checkbox" id="ajm-l-photos"' + (M.showPhotos ? ' checked' : '') + '><span class="ajm-sw" style="background:#2563eb;border-radius:50%"></span><span class="nm">Site photos</span><span class="ct">' + onMap + ' of ' + M.photos.length + ' on the map</span></label>';
+      if (loose) {
+        h += '<div class="ajm-links"><button type="button" data-ajm-phtoggle="1">' + (M.photoPick ? 'Hide them' : 'Place a photo on the map (' + loose + ' not placed)') + '</button></div>';
+        if (M.photoPick) h += '<div class="ajm-phlist">' + M.photos.filter(function (p) { return p.lat == null; }).slice(0, 60).map(function (p) {
+          return '<button type="button" data-ajm-phpick="' + escA(p.name) + '" title="' + escA(p.when || p.name) + '">' + (p.url ? '<img src="' + escA(p.url) + '" loading="lazy" alt="">' : '') + '<span>' + esc(p.short || '') + '</span></button>';
+        }).join('') + '</div>';
+      }
+    }
     if (M.parsed && M.parsed.layers.length) {
       h += '<div class="ajm-lh">' + esc(M.sel ? M.sel.name : 'Site file') + '</div>' +
         '<div class="ajm-links"><button type="button" data-ajm-all="1">All on</button><button type="button" data-ajm-all="0">All off</button></div>';
@@ -725,6 +767,7 @@
   function onLayerChange(e) {
     var t = e.target;
     if (t.id === 'ajm-l-borings') { M.showBorings = t.checked; drawBorings(); return; }
+    if (t.id === 'ajm-l-photos') { M.showPhotos = t.checked; writePref(PHOTO_PREF_KEY, t.checked ? {} : { off: true }); drawPhotos(); return; }
     var planKey = t.getAttribute('data-ajm-plan');
     if (planKey) { M.showPlans[planKey] = t.checked; drawPlan(); renderLayerPanel(); renderGeo(); return; }
     if (t.id === 'ajm-plan-strength') return;
@@ -737,6 +780,8 @@
   }
   function onLayerClick(e) {
     var base = e.target.closest('[data-ajm-base]'); if (base) { setBase(base.getAttribute('data-ajm-base')); return; }
+    if (e.target.closest('[data-ajm-phtoggle]')) { M.photoPick = !M.photoPick; renderLayerPanel(); return; }
+    var pick = e.target.closest('[data-ajm-phpick]'); if (pick) { startPhotoPlacing(pick.getAttribute('data-ajm-phpick')); return; }
     var all = e.target.closest('[data-ajm-all]');
     if (all && M.parsed) { var on = all.getAttribute('data-ajm-all') === '1'; M.parsed.layers.forEach(function (l) { showLayer(l, on); setLayerPref(l.key, on); }); renderLayerPanel(); return; }
     var caret = e.target.closest('[data-ajm-caret]');
@@ -1009,12 +1054,90 @@
         if (ev.originalEvent) ev.originalEvent.stopPropagation();
         var at = tapPoint(ev);
         if (M.align) { alignTap(at); return; }
+        if (M.photoPlacing) { placePhotoAt(at); return; }
         if (M.placing) return;
         var near = boringNear(at);   // two targets overlapping: the one closer to the finger wins
         selectBoring((near || b).id, false);
       });
       M.boringGroup.addLayer(mk);
     });
+  }
+  // ------------------------------------------------------------------ photos layer
+  var PHOTO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.2a1.2 1.2 0 0 1 1.2-1.2h2.9l1.9-2.2h6l1.9 2.2h2.9A1.2 1.2 0 0 1 21 8.2v9.6a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 17.8V8.2z"/><circle cx="12" cy="13" r="3.4"/></svg>';
+  function photosPlaced() { return M.photos.filter(function (p) { return p.lat != null && p.lng != null; }); }
+  function photo(name) { return M.photos.find(function (p) { return p.name === name; }) || null; }
+  // The Photos tab owns the photos; ask it for this job's list (it caches).
+  function loadPhotos(code, force) {
+    if (typeof window.ajPhotosForMap !== 'function') { M.photos = []; return Promise.resolve(); }
+    return window.ajPhotosForMap(code, !!force).then(function (list) { if (M.code === code) M.photos = Array.isArray(list) ? list : []; })
+      .catch(function () { if (M.code === code) M.photos = []; });
+  }
+  function photoPopup(p) {
+    var h = '<div class="ajm-phpop">' + (p.url ? '<img src="' + escA(p.url) + '" alt="" data-ajm-phopen="' + escA(p.name) + '">' : '') +
+      '<div class="w">' + esc(p.when || 'Site photo') + '</div>' +
+      (p.note ? '<div class="n">' + esc(p.note) + '</div>' : '') +
+      (p.notes && p.notes.length ? '<div class="j">' + p.notes.map(function (n) { return esc(n.name + ': ' + n.text); }).join('\n\n') + '</div>' : '') +
+      '<div class="b"><button type="button" data-ajm-phopen="' + escA(p.name) + '">Open the photo</button><button type="button" data-ajm-phmove="' + escA(p.name) + '">Move the pin</button></div></div>';
+    return h;
+  }
+  function drawPhotos() {
+    if (!M.map || !M.photoGroup) return;
+    var L = window.L;
+    M.photoGroup.clearLayers();
+    if (!M.showPhotos) return;
+    photosPlaced().forEach(function (p) {
+      var moving = M.photoPlacing === p.name;
+      var mk = L.marker([p.lat, p.lng], {
+        icon: L.divIcon({ className: '', html: '<div class="ajm-ph' + (moving ? ' is-move' : '') + '">' + PHOTO_SVG + '</div>', iconSize: [0, 0] }),
+        keyboard: false, draggable: moving, zIndexOffset: moving ? 900 : 200, title: p.when || '',
+      });
+      mk.on('click', function (ev) {
+        if (ev.originalEvent) ev.originalEvent.stopPropagation();
+        var at = tapPoint(ev);
+        if (M.align) { alignTap(at); return; }
+        if (M.placing) { placeAt(at); return; }
+        if (M.photoPlacing) { if (M.photoPlacing !== p.name) placePhotoAt(at); return; }
+        L.popup({ maxWidth: 260, minWidth: 200, offset: [0, -10] }).setLatLng([p.lat, p.lng]).setContent(photoPopup(p)).openOn(M.map);
+      });
+      // While a pin is being moved it can be dragged; letting go saves the new spot.
+      mk.on('dragend', function () { var ll = mk.getLatLng(); placePhotoAt(ll); });
+      M.photoGroup.addLayer(mk);
+    });
+  }
+  // Placing: the next tap on the map is where this photo was taken. For a photo that
+  // already has a pin this is "move": its pin turns orange and can also be dragged.
+  function startPhotoPlacing(name) {
+    var p = photo(name); if (!p || !M.map) return;
+    if (M.placing) stopPlacing();
+    M.photoPlacing = name; M.photoPick = false; M.map.closePopup(); closeSheet();
+    $('ajm-layers').classList.remove('open'); $('ajm-t-layers').classList.remove('on');
+    if (!M.showPhotos) { M.showPhotos = true; writePref(PHOTO_PREF_KEY, {}); }
+    banner((p.lat != null ? 'Drag the orange pin, or tap the spot where this photo was taken' : 'Tap the map where this photo was taken') +
+      (p.when ? '<div style="font-weight:500">' + esc(p.when) + '</div>' : '') + '<div class="bn-acts">' + bnBtn('photo-stop', 'Cancel') + '</div>');
+    picking(true);
+    drawPhotos(); renderLayerPanel();
+    var st = $('ajm-stage'); if (st && !st.classList.contains('is-full')) st.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function stopPhotoPlacing() { M.photoPlacing = null; if (!M.align && !M.placing) { banner(''); picking(false); } drawPhotos(); }
+  function placePhotoAt(latlng) {
+    var name = M.photoPlacing, p = photo(name);
+    if (!p || !latlng || typeof window.ajPhotoSetPin !== 'function') { stopPhotoPlacing(); return; }
+    var was = { lat: p.lat, lng: p.lng };
+    p.lat = latlng.lat; p.lng = latlng.lng;   // shown at once; put back if the save fails
+    stopPhotoPlacing(); renderLayerPanel();
+    window.ajPhotoSetPin(M.code, name, latlng.lat, latlng.lng).then(function (out) {
+      if (out && out.ok) return;
+      p.lat = was.lat; p.lng = was.lng; drawPhotos(); renderLayerPanel();
+      msg('ajm-msg', esc((out && out.error) || 'Could not save where that photo goes — check your connection.'), 'warn');
+    });
+  }
+  // From the Photos tab: put this photo's pin in view and open it, or start placing it.
+  function showPhoto(name, place) {
+    var p = photo(name); if (!p || !M.map) return;
+    if (place || p.lat == null) { startPhotoPlacing(name); return; }
+    if (!M.showPhotos) { M.showPhotos = true; writePref(PHOTO_PREF_KEY, {}); drawPhotos(); renderLayerPanel(); }
+    M.map.setView([p.lat, p.lng], Math.max(M.map.getZoom(), 18), { animate: false });
+    window.L.popup({ maxWidth: 260, minWidth: 200, offset: [0, -10] }).setLatLng([p.lat, p.lng]).setContent(photoPopup(p)).openOn(M.map);
   }
   function fingers() { try { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { return false; } }
   // The boring nearest a tap, if one is within reach of it (a fingertip on a touch
@@ -1147,6 +1270,7 @@
     else if (act === 'stop') { M.queue = null; M.autoNote = ''; stopPlacing(); }
     else if (act === 'ok') banner('');
     else if (act === 'queue') { M.autoNote = ''; startQueue(M.queuePlan); }
+    else if (act === 'photo-stop') stopPhotoPlacing();
     else if (act === 'align-cancel') alignCancel();
     else if (act === 'align-restart') alignRestart();
     else if (act === 'align-save') alignSave();
@@ -1592,7 +1716,8 @@
     if (M.map) Object.keys(M.planLayers).forEach(function (id) { M.map.removeLayer(M.planLayers[id].layer); });
     M.planLayers = {}; sweepPlan();
     M.objectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); M.objectUrls = []; M.parseCache = {};
-    if (M.map) { M.kmlGroup.clearLayers(); M.boringGroup.clearLayers(); }
+    if (M.map) { M.kmlGroup.clearLayers(); M.boringGroup.clearLayers(); M.photoGroup.clearLayers(); M.map.closePopup(); }
+    M.photos = []; M.photoPlacing = null; M.photoPick = false;
     msg('ajm-msg', ''); var fb = $('ajm-filebar'); if (fb) fb.innerHTML = ''; var sm = $('ajm-sum'); if (sm) sm.textContent = '';
     var mv = $('ajm-moved'); if (mv) mv.innerHTML = '';
   }
@@ -1605,6 +1730,8 @@
     if (M.code === code && (M.loading || $('ajm-stage').style.display !== 'none')) {
       if (M.map) setTimeout(function () { M.map.invalidateSize(); }, 30);
       schedulePoll();
+      // photos may have been added, captioned or placed on the Photos tab since
+      if (!M.loading) loadPhotos(code).then(function () { if (M.code !== code || !M.map) return; drawPhotos(); renderLayerPanel(); takePendingPhoto(); });
       return;
     }
     reset(code);
@@ -1612,28 +1739,54 @@
     renderGeo(); renderLayerPanel();
     $('ajm-stage').style.display = 'none';
     msg('ajm-msg', 'Loading the map…');
-    Promise.all([loadFiles(code), loadState(code), ensureLibs().catch(function () { return 'nolib'; })]).then(function (res) {
+    Promise.all([loadFiles(code), loadState(code), ensureLibs().catch(function () { return 'nolib'; }), loadPhotos(code)]).then(function (res) {
       if (M.code !== code) return;
       M.loading = false;
       renderGeo();
       renderMoved(M.movedNote || '', M.movedNote ? 'warn' : ''); M.movedNote = '';
       if (res[2] === 'nolib') { msg('ajm-msg', 'The map needs an internet connection the first time it opens. Check your signal and try again.', 'err'); return; }
       var hasBorings = boringsPlaced().length > 0;
-      if (!M.files.length && !hasBorings) {
+      if (!M.files.length && !hasBorings && !M.photos.length) {
         msg('ajm-msg', M.filesErr ? 'Could not load this job’s files — try again.' : 'There is no KMZ or KML file in this job’s Takeoffs folder yet. Drop one into Job Books › Takeoffs and the map shows up here. <button type="button" class="btn aj-mini" id="ajm-open-folder" style="margin-left:6px">Open the Takeoffs folder</button>', M.filesErr ? 'err' : 'note');
         return;
       }
       $('ajm-stage').style.display = '';
       initMap();
       setTimeout(function () { M.map.invalidateSize(); if (!M.files.length) fit(false); }, 30);
-      msg('ajm-msg', M.files.length ? '' : 'No KMZ or KML in Takeoffs yet — showing the borings on the satellite view. <button type="button" class="btn aj-mini" id="ajm-open-folder" style="margin-left:6px">Open the Takeoffs folder</button>');
-      drawBorings(); drawPlan(); renderLayerPanel(); renderFileBar();
+      msg('ajm-msg', M.files.length ? '' : 'No KMZ or KML in Takeoffs yet — showing the ' + (hasBorings ? 'borings' : 'site photos') + ' on the satellite view. <button type="button" class="btn aj-mini" id="ajm-open-folder" style="margin-left:6px">Open the Takeoffs folder</button>');
+      drawBorings(); drawPlan(); drawPhotos(); renderLayerPanel(); renderFileBar();
       var f = pickFile();
       if (f) selectFile(f);
+      takePendingPhoto();
       var g = M.state && M.state.geotech;
       if (g && g.status === 'reading') schedulePoll();
     });
   };
+  // ---- what the Photos tab calls ----
+  function takePendingPhoto() {
+    var pend = M.pendingPhoto; if (!pend || !M.map) return;
+    M.pendingPhoto = null;
+    setTimeout(function () { M.map.invalidateSize(); showPhoto(pend.name, pend.place); }, 60);
+  }
+  // Photos were added, deleted, captioned or placed: draw the layer again.
+  window.ajmPhotosChanged = function (code) {
+    if (M.code !== code || !M.map || M.loading) return;
+    loadPhotos(code).then(function () { if (M.code !== code) return; if (M.photoPlacing && !photo(M.photoPlacing)) stopPhotoPlacing(); drawPhotos(); renderLayerPanel(); });
+  };
+  // "Show on the map" / "Place on the map" on a photo. The Map tab is opened by the
+  // caller; this runs once the map for that job is up.
+  window.ajmShowPhoto = function (code, name, place) {
+    M.pendingPhoto = { name: name, place: !!place };
+    if (M.code === code && M.map && !M.loading && $('ajm-stage').style.display !== 'none') loadPhotos(code).then(function () { drawPhotos(); renderLayerPanel(); takePendingPhoto(); });
+  };
+  // Buttons inside a photo's popup.
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target : null; if (!t) return;
+    var open = t.closest('[data-ajm-phopen]');
+    if (open && typeof window.ajPhotoOpen === 'function') { window.ajPhotoOpen(M.code, open.getAttribute('data-ajm-phopen')); return; }
+    var move = t.closest('[data-ajm-phmove]');
+    if (move) startPhotoPlacing(move.getAttribute('data-ajm-phmove'));
+  });
   // For tests / debugging in the console.
   window.ajmState = M;
   window.ajmParseKml = parseKml;

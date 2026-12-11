@@ -405,7 +405,17 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-photo { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: var(--light-gray); }
 .aj-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .aj-photo-none { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 11px; color: var(--gray); }
-.aj-photo-del { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(0,0,0,.55); color: #fff; font-size: 17px; line-height: 1; cursor: pointer; }
+button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; width: 100%; }
+.aj-photo-pin { position: absolute; left: 5px; bottom: 5px; width: 14px; height: 14px; border-radius: 50%; background: #2563eb; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+/* One photo, opened */
+.aj-phv { position: fixed; inset: 0; z-index: 4000; background: rgba(0, 0, 0, .74); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.aj-phv-box { background: var(--card, #fff); color: var(--dark); border-radius: 14px; width: min(900px, 100%); max-height: 100%; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.aj-phv-top { display: flex; align-items: center; gap: 8px; }
+.aj-phv-top > div { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; }
+.aj-phv-img { background: #111; border-radius: 10px; display: flex; justify-content: center; }
+.aj-phv-img img { max-width: 100%; max-height: 62vh; display: block; border-radius: 10px; }
+.aj-phv-box input[type="text"] { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark); }
+.aj-phv-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .aj-saf-photos img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
 .aj-min-date { color: var(--gray); font-size: 12.5px; }
 .aj-min-title { font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
@@ -2755,9 +2765,23 @@ body.tv-mode .aj-legend { font-size: 14px; }
           <h3 style="margin:0">Site photos</h3><span class="aj-tjs" id="aj-ph-sum"></span>
           <label class="btn btn-primary aj-mini" style="margin-left:auto;cursor:pointer">Add photos<input type="file" id="aj-ph-input" accept="image/*" multiple style="display:none"></label>
         </div>
-        <div class="ewt-hint">Daily job photos — they file under this job's Site Photos folder in Job Books, so they're there when someone asks. Tap one to open it full size.</div>
+        <div class="ewt-hint">Daily job photos — they file under this job's Site Photos folder in Job Books, so they're there when someone asks. Tap one to open it, caption it, or put it on the job map; a photo with GPS in it goes on the map by itself.</div>
         <div id="aj-ph-status" class="aj-tjs" style="min-height:16px;margin:4px 0"></div>
         <div id="aj-ph-list"><div class="empty">Loading…</div></div>
+      </div>
+    </div>
+    <div class="aj-phv" id="aj-phv" style="display:none" role="dialog" aria-modal="true" aria-label="Site photo">
+      <div class="aj-phv-box">
+        <div class="aj-phv-top"><div id="aj-phv-when"></div><button type="button" class="btn aj-mini" id="aj-phv-close">Close</button></div>
+        <div class="aj-phv-img"><img id="aj-phv-img" alt="Site photo"></div>
+        <input type="text" id="aj-phv-note" maxlength="500" placeholder="Caption — what is this a photo of?" autocomplete="off">
+        <div class="aj-tjs" id="aj-phv-where" style="white-space:normal"></div>
+        <div class="aj-phv-acts">
+          <button type="button" class="btn btn-primary" id="aj-phv-map">Place on the map</button>
+          <a class="btn" id="aj-phv-full" target="_blank" rel="noopener">Full size</a>
+          <button type="button" class="btn" id="aj-phv-del" style="display:none;margin-left:auto;color:var(--red);border-color:var(--red)">Delete</button>
+        </div>
+        <div id="aj-phv-msg" style="font-size:12.5px;font-weight:600;color:var(--gray);min-height:16px"></div>
       </div>
     </div>
     <!-- Job map: built by /job-map.js from the KMZ/KML files in the job book's Takeoffs folder -->
@@ -11588,7 +11612,7 @@ function ajOpen(code, entryId, opts) {
   ajCode = code; ajEditing = false; ajEditId = null; ajDay = ajToday();
   ajTab = opts.tab || (entryId ? 'schedule' : ajTab) || 'schedule';
   ajOrigin = opts.origin || '';
-  ajTaskFilter = 'all'; ajTformId = null; ajShowParked = false; ajScformReset();
+  ajTaskFilter = 'all'; ajTformId = null; ajShowParked = false; ajScformReset(); ajPhotoViewClose();
   document.getElementById('aj-move-status').textContent = '';
   document.getElementById('aj-home').style.display = 'none';
   document.getElementById('aj-detail').style.display = '';
@@ -11964,63 +11988,210 @@ document.addEventListener('click', (e) => {
   ajRenderSafety();
 });
 // ---- Site photos (job-books/<code>/Site Photos/<date>-<stamp>-<n>.jpg) ----
+// The images are files in the job book. What else the app knows about each one —
+// when it was taken, where it sits on the job map, its caption — is the job's photo
+// log (/api/project-photos). The job map's Photos layer draws from the same list.
 const AJ_PHOTO_FOLDER = 'Site Photos';
-const AJ_PHOTOS = {};   // code -> { at, files, loading }
+const AJ_PHOTO_RE = /\.(jpe?g|png|webp|heic|gif)$/i;
+const AJ_PHOTOS = {};   // code -> { at, files, log:{items,days}, loading, promise, error }
 function ajLoadPhotos(code, force) {
   const c = AJ_PHOTOS[code];
-  if (!force && c && c.files && Date.now() - c.at < 10 * 60 * 1000) return Promise.resolve(c.files);
-  AJ_PHOTOS[code] = { at: Date.now(), files: null, loading: true };
-  return fetch('/api/project-files?project=' + encodeURIComponent(code) + '&folder=' + encodeURIComponent(AJ_PHOTO_FOLDER) + '&sas=list')
-    .then(r => r.ok ? r.json() : null).then(j => {
-      AJ_PHOTOS[code] = { at: Date.now(), files: (j && Array.isArray(j.files)) ? j.files : [], error: !j };
-      if (ajCode === code && ajTab === 'photos') ajRenderPhotos();
-      return AJ_PHOTOS[code].files;
-    }).catch(() => { AJ_PHOTOS[code] = { at: 0, files: [], error: true }; if (ajCode === code && ajTab === 'photos') ajRenderPhotos(); return []; });
+  if (!force && c && c.files && !c.loading && Date.now() - c.at < 10 * 60 * 1000) return Promise.resolve(c.files);
+  if (c && c.loading && c.promise) return c.promise;
+  const had = c && c.files ? { files: c.files, log: c.log } : { files: null, log: null };
+  const getJson = url => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
+  const promise = Promise.all([
+    getJson('/api/project-files?project=' + encodeURIComponent(code) + '&folder=' + encodeURIComponent(AJ_PHOTO_FOLDER) + '&sas=list'),
+    getJson('/api/project-photos?code=' + encodeURIComponent(code)),
+  ]).then(res => {
+    const files = res[0] && Array.isArray(res[0].files) ? res[0].files : null;
+    AJ_PHOTOS[code] = { at: files ? Date.now() : 0, files: files || had.files || [], log: (res[1] && res[1].log) || had.log || { items: {}, days: {} }, error: !files };
+    if (ajCode === code && ajTab === 'photos') ajRenderPhotos();
+    return AJ_PHOTOS[code].files;
+  });
+  AJ_PHOTOS[code] = { at: 0, files: had.files, log: had.log, loading: true, promise: promise };
+  return promise;
 }
-function ajPhotoDay(f) {
+function ajPhotoLog(code) { const c = AJ_PHOTOS[code]; return (c && c.log) || { items: {}, days: {} }; }
+// The day a photo belongs to: the day it was taken when that is known, else the day
+// in its file name (the day it was filed).
+function ajPhotoDay(f, meta) {
+  if (meta && meta.takenAt) return String(meta.takenAt).slice(0, 10);
   const m = String(f.name || '').match(/^(\d{4}-\d{2}-\d{2})/);
   if (m) return m[1];
   return f.lastModified ? String(new Date(f.lastModified).toISOString()).slice(0, 10) : '';
 }
+// 'YYYY-MM-DDTHH:mm[:ss]' (time at the camera) -> "Dec 11, 2026, 2:35 PM"
+function ajFmtTaken(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(iso || ''));
+  if (!m) return '';
+  return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+function ajNowTaken() { const d = new Date(), p = n => String(n).padStart(2, '0'); return ajIso(d) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
+// The job's photos, newest first: { name, url, day, takenAt, takenSrc, when, short, lat, lng, pin, note, notes }.
+// (notes = that day's journal entries.) This is also what the job map draws.
+function ajPhotoList(code) {
+  const c = AJ_PHOTOS[code];
+  if (!c || !c.files) return [];
+  const log = ajPhotoLog(code);
+  return c.files.filter(f => AJ_PHOTO_RE.test(f.name)).map(f => {
+    const m = log.items[f.name] || {}, day = ajPhotoDay(f, m), dn = log.days[day] || {};
+    return {
+      name: f.name, url: f.url || '', day: day, takenAt: m.takenAt || '', takenSrc: m.takenSrc || '',
+      when: m.takenAt ? ajFmtTaken(m.takenAt) : (day ? ajFmt(day, true) : ''), short: day ? ajFmt(day) : '',
+      lat: m.lat != null ? m.lat : null, lng: m.lng != null ? m.lng : null, pin: m.pin || '', note: m.note || '',
+      notes: Object.keys(dn).map(k => ({ name: dn[k].name, text: dn[k].text })),
+    };
+  }).sort((x, y) => String(y.takenAt || y.day).localeCompare(String(x.takenAt || x.day)) || String(y.name).localeCompare(String(x.name)));
+}
+// A change to the photo log. Resolves { ok, error }; the log on hand is replaced by the server's.
+function ajPhotoPost(code, body) {
+  return fetch('/api/project-photos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ code: code }, body)) })
+    .then(r => r.json().then(j => ({ ok: r.ok && j && j.ok, j: j })).catch(() => ({ ok: false, j: null })))
+    .catch(() => ({ ok: false, j: null }))
+    .then(out => {
+      if (out.ok && out.j.log && AJ_PHOTOS[code]) AJ_PHOTOS[code].log = out.j.log;
+      return out.ok ? { ok: true } : { ok: false, error: (out.j && out.j.error) || '' };
+    });
+}
+// What the job map (job-map.js) uses.
+window.ajPhotosForMap = function (code, force) { return ajLoadPhotos(code, force).then(() => ajPhotoList(code)); };
+window.ajPhotoSetPin = function (code, name, lat, lng) {
+  return ajPhotoPost(code, { mode: 'setPin', name: name, lat: lat, lng: lng }).then(out => { if (out.ok && ajCode === code && ajTab === 'photos') ajRenderPhotos(); return out; });
+};
+window.ajPhotoOpen = function (code, name) { if (ajCode === code) ajPhotoView(name); };
+function ajPhotosChanged(code) { if (typeof window.ajmPhotosChanged === 'function') window.ajmPhotosChanged(code); }
+
 function ajRenderPhotos() {
   const p = ajProj(); if (!p) return;
   const list = document.getElementById('aj-ph-list'), sum = document.getElementById('aj-ph-sum');
   const c = AJ_PHOTOS[p.code];
   if (!c || (!c.files && !c.loading)) ajLoadPhotos(p.code);
   if (!c || !c.files) { list.innerHTML = '<div class="empty">Loading…</div>'; sum.textContent = ''; return; }
-  const files = c.files.filter(f => /\.(jpe?g|png|webp|heic|gif)$/i.test(f.name));
-  sum.textContent = files.length ? files.length + ' photo' + (files.length === 1 ? '' : 's') : (c.error ? 'Could not load' : 'None yet');
-  if (!files.length) { list.innerHTML = '<div class="empty">' + (c.error ? 'Could not load the photos — try again.' : 'No photos yet. Tap Add photos to file today\'s.') + '</div>'; return; }
+  const photos = ajPhotoList(p.code);
+  const onMap = photos.filter(x => x.lat != null).length;
+  sum.textContent = photos.length ? photos.length + ' photo' + (photos.length === 1 ? '' : 's') + (onMap ? ' · ' + onMap + ' on the map' : '') : (c.error ? 'Could not load' : 'None yet');
+  if (!photos.length) { list.innerHTML = '<div class="empty">' + (c.error ? 'Could not load the photos — try again.' : 'No photos yet. Tap Add photos to file today\'s.') + '</div>'; return; }
   const byDay = {};
-  files.forEach(f => { const d = ajPhotoDay(f); (byDay[d] = byDay[d] || []).push(f); });
-  const admin = !!window.EBCC_IS_ADMIN;
+  photos.forEach(x => { (byDay[x.day] = byDay[x.day] || []).push(x); });
   list.innerHTML = Object.keys(byDay).sort().reverse().map(day =>
     '<div class="aj-glabel">' + (day ? ajFmt(day, true) : 'Undated') + ' (' + byDay[day].length + ')</div>' +
-    '<div class="aj-photo-grid">' + byDay[day].sort((a, b) => String(b.name).localeCompare(String(a.name))).map(f =>
-      '<div class="aj-photo">' +
-        (f.url ? '<a href="' + escAttr(f.url) + '" target="_blank" rel="noopener"><img src="' + escAttr(f.url) + '" loading="lazy" alt="' + escAttr(f.name) + '"></a>' : '<div class="aj-photo-none">no link</div>') +
-        (admin ? '<button type="button" class="aj-photo-del" data-aj-ph-del="' + escAttr(f.name) + '" aria-label="Delete photo">&times;</button>' : '') +
-      '</div>').join('') + '</div>').join('');
+    '<div class="aj-photo-grid">' + byDay[day].map(x =>
+      '<button type="button" class="aj-photo" data-aj-ph-open="' + escAttr(x.name) + '" title="' + escAttr(x.when + (x.note ? ' — ' + x.note : '')) + '">' +
+        (x.url ? '<img src="' + escAttr(x.url) + '" loading="lazy" alt="' + escAttr(x.note || x.when || 'Site photo') + '">' : '<span class="aj-photo-none">no link</span>') +
+        (x.lat != null ? '<span class="aj-photo-pin" title="On the job map" aria-label="On the job map"></span>' : '') +
+      '</button>').join('') + '</div>').join('');
 }
-// Compress each picked image (same canvas path as ticket photos) and file it
-// under the job's Site Photos folder, named by the day it was filed.
+
+// ---- One photo, opened: the image, when it was taken, its caption, and its place on the map ----
+let ajPhvName = null;
+function ajPhotoView(name) {
+  const p = ajProj(); if (!p) return;
+  const x = ajPhotoList(p.code).find(y => y.name === name); if (!x) return;
+  ajPhvName = name;
+  document.getElementById('aj-phv-img').src = x.url || '';
+  document.getElementById('aj-phv-when').textContent = x.takenAt ? 'Taken ' + ajFmtTaken(x.takenAt) + (x.takenSrc === 'upload' ? ' — the time it was added (the photo carried no time of its own)' : '') : (x.day ? 'Filed ' + ajFmt(x.day, true) : '');
+  const note = document.getElementById('aj-phv-note'); note.value = x.note;
+  const mapBtn = document.getElementById('aj-phv-map');
+  mapBtn.textContent = x.lat != null ? 'Show on the map' : 'Place on the map';
+  document.getElementById('aj-phv-where').textContent = x.lat == null ? 'Not on the job map yet.' : x.pin === 'gps' ? 'On the job map, from the photo\'s GPS.' : 'On the job map, placed by hand.';
+  const full = document.getElementById('aj-phv-full'); full.href = x.url || '#'; full.style.display = x.url ? '' : 'none';
+  document.getElementById('aj-phv-del').style.display = window.EBCC_IS_ADMIN ? '' : 'none';
+  document.getElementById('aj-phv-msg').textContent = '';
+  document.getElementById('aj-phv').style.display = '';
+}
+function ajPhotoViewClose() { ajPhvName = null; document.getElementById('aj-phv').style.display = 'none'; document.getElementById('aj-phv-img').removeAttribute('src'); }
+
+// ---- EXIF: when and where a photo was taken ----
+// Reads the capture time and the GPS position out of a JPEG's EXIF block. Resolves
+// { takenAt: 'YYYY-MM-DDTHH:mm:ss' | '', lat, lng } (lat / lng null when the photo
+// has no position). Never rejects; anything it cannot read comes back empty.
+function ajPhotoExif(file) {
+  const none = { takenAt: '', lat: null, lng: null };
+  if (!file || typeof file.slice !== 'function') return Promise.resolve(none);
+  return file.slice(0, 256 * 1024).arrayBuffer().then(buf => ajExifRead(buf) || none).catch(() => none);
+}
+function ajExifRead(buf) {
+  const v = new DataView(buf);
+  if (v.byteLength < 12 || v.getUint16(0) !== 0xFFD8) return null;   // not a JPEG
+  let off = 2;
+  while (off + 4 <= v.byteLength && v.getUint8(off) === 0xFF) {
+    const marker = v.getUint8(off + 1), size = v.getUint16(off + 2);
+    if (marker === 0xDA || marker === 0xD9 || size < 2) break;        // image data: no EXIF before it
+    if (marker === 0xE1 && off + 10 <= v.byteLength && v.getUint32(off + 4) === 0x45786966 && v.getUint16(off + 8) === 0) {
+      try { return ajExifTiff(v, off + 10, Math.min(v.byteLength, off + 2 + size)); } catch (_) { return null; }
+    }
+    off += 2 + size;
+  }
+  return null;
+}
+function ajExifTiff(v, t0, end) {
+  const order = v.getUint16(t0);
+  if (order !== 0x4949 && order !== 0x4D4D) return null;
+  const le = order === 0x4949;
+  const u16 = o => v.getUint16(o, le), u32 = o => v.getUint32(o, le);
+  const inside = (o, n) => o >= t0 && o + n <= end;
+  const SIZE = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
+  // tag -> { count, at } where "at" is where the value's bytes are
+  const ifd = o => {
+    const out = {};
+    if (!inside(o, 2)) return out;
+    const n = u16(o);
+    for (let i = 0; i < n; i++) {
+      const e = o + 2 + i * 12;
+      if (!inside(e, 12)) break;
+      const count = u32(e + 4), bytes = (SIZE[u16(e + 2)] || 1) * count;
+      out[u16(e)] = { count: count, at: bytes <= 4 ? e + 8 : t0 + u32(e + 8) };
+    }
+    return out;
+  };
+  const text = f => { if (!f || !inside(f.at, f.count)) return ''; let s = ''; for (let i = 0; i < f.count; i++) { const ch = v.getUint8(f.at + i); if (!ch) break; s += String.fromCharCode(ch); } return s.trim(); };
+  const rational = (f, i) => { const o = f.at + i * 8; if (!inside(o, 8)) return NaN; const den = u32(o + 4); return den ? u32(o) / den : NaN; };
+  const sub = (dir, tag) => (dir[tag] && inside(dir[tag].at, 4) ? ifd(t0 + u32(dir[tag].at)) : {});
+  const base = ifd(t0 + u32(t0 + 4)), exif = sub(base, 0x8769), gps = sub(base, 0x8825);
+  // DateTimeOriginal, then DateTimeDigitized, then the file's DateTime
+  const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(text(exif[0x9003]) || text(exif[0x9004]) || text(base[0x0132]));
+  const takenAt = m && +m[1] > 1990 && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 && +m[4] < 24 && +m[5] < 60 ? m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + (m[6] || '00') : '';
+  let lat = null, lng = null;
+  if (gps[2] && gps[4] && gps[2].count === 3 && gps[4].count === 3) {
+    const deg = f => rational(f, 0) + rational(f, 1) / 60 + rational(f, 2) / 3600;
+    const la = deg(gps[2]) * (/^S/i.test(text(gps[1])) ? -1 : 1), lo = deg(gps[4]) * (/^W/i.test(text(gps[3])) ? -1 : 1);
+    if (isFinite(la) && isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0)) { lat = la; lng = lo; }
+  }
+  return { takenAt: takenAt, lat: lat, lng: lng };
+}
+
+// Add photos: each picked image is read for when and where it was taken, compressed
+// (same canvas path as ticket photos) and filed under the job's Site Photos folder,
+// named by the day it was taken; then its record goes on the photo log. A photo
+// with GPS in it lands on the job map by itself.
 function ajPhotosUpload(code, fileList) {
   const files = Array.from(fileList || []).filter(f => f && f.type && f.type.indexOf('image/') === 0);
   const st = document.getElementById('aj-ph-status');
   if (!files.length) { st.textContent = 'No images picked.'; return Promise.resolve(); }
-  const day = ajToday(), stamp = Date.now();
-  let done = 0, failed = 0;
-  const one = (file, i) => Promise.resolve(trkCompressPhoto(file)).then(res => {
-    const dataUrl = typeof res === 'string' ? res : (res && (res.data || res.dataUrl)) || '';
-    if (!dataUrl) throw new Error('compress');
-    return fetch('/api/project-files', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: code, name: day + '-' + stamp + '-' + (i + 1) + '.jpg', folder: AJ_PHOTO_FOLDER, contentType: 'image/jpeg', data: dataUrl.slice(dataUrl.indexOf(',') + 1) }) })
-      .then(r => r.json().then(j => { if (!(r.ok && j && j.ok)) throw new Error((j && j.error) || 'upload'); }));
-  }).then(() => { done++; }, () => { failed++; }).then(() => { st.textContent = 'Uploading ' + Math.min(done + failed + 1, files.length) + ' of ' + files.length + '…'; });
+  const stamp = Date.now();
+  let done = 0, failed = 0, placed = 0;
+  const one = (file, i) => ajPhotoExif(file).then(exif => {
+    const takenAt = exif.takenAt || ajNowTaken();
+    const name = takenAt.slice(0, 10) + '-' + stamp + '-' + (i + 1) + '.jpg';
+    return Promise.resolve(trkCompressPhoto(file)).then(res => {
+      const dataUrl = typeof res === 'string' ? res : (res && (res.data || res.dataUrl)) || '';
+      if (!dataUrl) throw new Error('compress');
+      return fetch('/api/project-files', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: code, name: name, folder: AJ_PHOTO_FOLDER, contentType: 'image/jpeg', data: dataUrl.slice(dataUrl.indexOf(',') + 1) }) })
+        .then(r => r.json().then(j => { if (!(r.ok && j && j.ok)) throw new Error((j && j.error) || 'upload'); }));
+    }).then(() => {
+      done++;
+      if (exif.lat != null) placed++;
+      // The record is a second step: if it fails the photo is still filed, just without its time and place.
+      return ajPhotoPost(code, { mode: 'add', photo: { name: name, takenAt: takenAt, takenSrc: exif.takenAt ? 'exif' : 'upload', lat: exif.lat, lng: exif.lng } });
+    });
+  }).then(() => {}, () => { failed++; }).then(() => { st.textContent = 'Uploading ' + Math.min(done + failed + 1, files.length) + ' of ' + files.length + '…'; });
   st.textContent = 'Uploading 1 of ' + files.length + '…';
   return files.reduce((chain, f, i) => chain.then(() => one(f, i)), Promise.resolve()).then(() => {
-    st.textContent = failed ? (done + ' saved, ' + failed + ' failed — try those again.') : done + ' photo' + (done === 1 ? '' : 's') + ' saved to Site Photos.';
-    return ajLoadPhotos(code, true).then(() => { if (typeof jbLoadProjects === 'function') jbLoadProjects(); });
+    st.textContent = (failed ? (done + ' saved, ' + failed + ' failed — try those again.') : done + ' photo' + (done === 1 ? '' : 's') + ' saved to Site Photos.') +
+      (done ? ' ' + (placed === done ? (done === 1 ? 'It is' : 'All are') + ' on the job map from the photo\'s GPS.' : placed ? placed + ' went on the job map from their GPS; open the others to place them.' : 'No GPS in ' + (done === 1 ? 'it' : 'them') + ' — open a photo to place it on the job map.') : '');
+    return ajLoadPhotos(code, true).then(() => { ajPhotosChanged(code); if (typeof jbLoadProjects === 'function') jbLoadProjects(); });
   });
 }
 // ---- Contacts from the project information sheet ----
@@ -12781,12 +12952,39 @@ function ajSaveSchedule(next) {
     e.target.value = '';
   });
   document.getElementById('aj-ph-list').addEventListener('click', e => {
-    const b = e.target.closest('[data-aj-ph-del]'); if (!b) return;
-    const code = ajCode, name = b.getAttribute('data-aj-ph-del');
-    if (!code || !confirm('Delete this photo for everyone?')) return;
+    const b = e.target.closest('[data-aj-ph-open]'); if (b) ajPhotoView(b.getAttribute('data-aj-ph-open'));
+  });
+  // The opened photo
+  const phv = document.getElementById('aj-phv');
+  phv.addEventListener('click', e => { if (e.target === phv || e.target.id === 'aj-phv-close') ajPhotoViewClose(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ajPhvName) ajPhotoViewClose(); });
+  document.getElementById('aj-phv-note').addEventListener('change', e => {
+    const code = ajCode, name = ajPhvName; if (!code || !name) return;
+    const msg = document.getElementById('aj-phv-msg');
+    msg.style.color = 'var(--gray)'; msg.textContent = 'Saving…';
+    ajPhotoPost(code, { mode: 'setNote', name: name, note: e.target.value }).then(out => {
+      if (ajPhvName !== name) return;
+      msg.style.color = out.ok ? 'var(--gray)' : 'var(--red)'; msg.textContent = out.ok ? 'Caption saved' : (out.error || 'Could not save the caption.');
+      if (out.ok) { if (ajTab === 'photos') ajRenderPhotos(); ajPhotosChanged(code); setTimeout(() => { if (msg.textContent === 'Caption saved') msg.textContent = ''; }, 1500); }
+    });
+  });
+  document.getElementById('aj-phv-map').addEventListener('click', () => {
+    const p = ajProj(), name = ajPhvName; if (!p || !name) return;
+    const x = ajPhotoList(p.code).find(y => y.name === name); if (!x) return;
+    ajPhotoViewClose();
+    ajShowTab('map');
+    if (typeof window.ajmShowPhoto === 'function') window.ajmShowPhoto(p.code, name, x.lat == null);
+  });
+  document.getElementById('aj-phv-del').addEventListener('click', () => {
+    const code = ajCode, name = ajPhvName;
+    if (!code || !name || !confirm('Delete this photo for everyone?')) return;
     fetch('/api/project-files?project=' + encodeURIComponent(code) + '&folder=' + encodeURIComponent(AJ_PHOTO_FOLDER) + '&name=' + encodeURIComponent(name), { method: 'DELETE' })
       .then(r => r.json().then(j => ({ ok: r.ok && j && j.ok, j })).catch(() => ({ ok: false })))
-      .then(out => { if (!out.ok) { alert((out.j && out.j.error) || 'Could not delete.'); return; } ajLoadPhotos(code, true); });
+      .then(out => {
+        if (!out.ok) { document.getElementById('aj-phv-msg').textContent = (out.j && out.j.error) || 'Could not delete.'; return; }
+        ajPhotoViewClose();
+        ajPhotoPost(code, { mode: 'remove', name: name }).then(() => ajLoadPhotos(code, true)).then(() => ajPhotosChanged(code));
+      });
   });
   document.getElementById('aj-saf-refresh').addEventListener('click', () => { if (ajCode) { ajLoadSafety(ajCode, true); ajRenderSafety(); } });
   // Scope pane
