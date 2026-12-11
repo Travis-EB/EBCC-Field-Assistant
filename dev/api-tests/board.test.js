@@ -7,7 +7,8 @@ const apiDir = path.resolve(process.argv[2]);
 const h = require('./harness')(apiDir);
 
 const admin = { id: 'u-admin', email: 'pm@example.com', name: 'Pat Manager', role: 'admin' };
-const hand = { id: 'u-hand', email: 'hand@example.com', name: 'Field Hand', role: 'user' };
+// not an admin, but a schedule editor (its own permission) — see schedule.test.js for who may edit
+const hand = { id: 'u-hand', email: 'hand@example.com', name: 'Field Hand', role: 'user', sched: ['TX', 'CA'] };
 const A = '26-900-01', B = '26-900-02', C = '26-900-03', D = '26-900-04', E = '26-900-05', F = '26-900-06';
 const tpl = require(path.join(apiDir, 'shared/boardTemplates.js'));
 const N2 = tpl.BOARD_TEMPLATES['2nd move'].length;   // the current 2nd move checklist

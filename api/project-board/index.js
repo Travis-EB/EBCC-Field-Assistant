@@ -8,7 +8,10 @@
 // POST { code, mode, … } -> { ok, board, added? }   every mode is a server-side
 //      delta applied under an etag-checked replace, so two people editing at
 //      once can't clobber each other.
-//   admin only : upsertTask {task} · addTemplate {phase} · deleteTask {id}
+//   any user   : upsertTask {task} to ADD an action item; changing or deleting one
+//                (upsertTask with an id, deleteTask {id}) is for admins and for the
+//                person who added it
+//   admin only : addTemplate {phase}
 //                (the job start-up checklist is also added by /api/projects,
 //                 by itself, the first time a job is made active)
 //                setMove {move: 1|2|3} — the move the job is in; the summary then
@@ -30,7 +33,10 @@ const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // taskText: long enough for the longest checklist item (240), so editing one never cuts it short.
 const CAP = { tasks: TASK_CAP, taskText: 300, minutes: 100, contacts: CONTACT_CAP, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
-const ADMIN_MODES = new Set(['upsertTask', 'addTemplate', 'setMove', 'deleteTask', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
+const ADMIN_MODES = new Set(['addTemplate', 'setMove', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
+// An action item belongs to whoever added it: they, and admins, may change or delete it.
+const mine = (t, me) => !!(t && t.createdBy && t.createdBy.email && t.createdBy.email === me.email);
+const NOT_YOURS = 'Only an admin or the person who added this action item can change it.';
 
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 
@@ -42,7 +48,7 @@ function cleanAssignee(a) {
 }
 
 // Returns { error, status } on a bad request, otherwise { added? }.
-function apply(doc, body, me, now) {
+function apply(doc, body, me, now, admin) {
   const mode = String(body.mode || '');
   if (mode === 'upsertTask') {
     const t = body.task && typeof body.task === 'object' ? body.task : {};
@@ -54,6 +60,7 @@ function apply(doc, body, me, now) {
     const assignee = cleanAssignee(t.assignee);
     const cur = t.id ? doc.tasks.find((x) => x.id === String(t.id)) : null;
     if (cur) {
+      if (!admin && !mine(cur, me)) return { error: NOT_YOURS, status: 403 };
       Object.assign(cur, { text, phase, assignee, due, updatedAt: now });
     } else {
       if (doc.tasks.length >= CAP.tasks) return { error: 'Too many action items (max ' + CAP.tasks + ').', status: 400 };
@@ -76,6 +83,8 @@ function apply(doc, body, me, now) {
   }
   if (mode === 'deleteTask') {
     const id = str(body.id, 40);
+    const cur = doc.tasks.find((x) => x.id === id);
+    if (cur && !admin && !mine(cur, me)) return { error: NOT_YOURS, status: 403 };
     doc.tasks = doc.tasks.filter((x) => x.id !== id);
     return {};
   }
@@ -207,7 +216,7 @@ module.exports = async function (context, req) {
         const fresh = !doc;
         if (fresh) doc = emptyBoard(p.code);
         const now = new Date().toISOString();
-        const res = apply(doc, body, me, now);
+        const res = apply(doc, body, me, now, isAdmin(me));
         if (res.error) return json(context, res.status || 400, { error: res.error });
         // After the change, so an old checklist item somebody has just ticked counts as acted on and stays.
         upgradeChecklists(doc, now);

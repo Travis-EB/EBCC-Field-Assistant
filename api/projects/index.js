@@ -20,14 +20,18 @@
 //           in blob storage, so 'restore' brings back the project exactly as it was.
 //           GET returns the deleted ones to admins as `deleted`.
 //
+// WHO MAY CHANGE A SCHEDULE: setSchedule, setMoves and setDates are for the schedule
+// editors of the job's state only (shared/schedule.js canSchedule) — not admins as
+// such. Everyone else reads.
+//
 // Stored as ONE doc in the records container under ownerId '__shared__', so it
 // never collides with per-user record queries. Writes use etag-checked replace
 // with retries (same pattern as the ticket-number counter).
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getJobBooksContainer, safeName } = require('../shared/blob');
-const { DOC_ID, DOC_PK, readDoc, updateProject } = require('../shared/projects');
+const { DOC_ID, DOC_PK, readDoc, findProject, updateProject } = require('../shared/projects');
 const { seedStartChecklist, syncBoardMove } = require('../shared/board');
-const { movesOf, movesSaved, cleanMoves, spanOf, moveByDates } = require('../shared/schedule');
+const { movesOf, movesSaved, cleanMoves, spanOf, moveByDates, canSchedule, NOT_EDITOR } = require('../shared/schedule');
 
 // Starter job books provided by Travis (2026-08)
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
@@ -151,6 +155,12 @@ module.exports = async function (context, req) {
 
       // ---- project links (Procore / Autodesk / etc.) ----
       const mode = String((body && body.mode) || '');
+
+      // Schedule changes: only the schedule editors for the job's state.
+      if (mode === 'setSchedule' || mode === 'setMoves' || mode === 'setDates') {
+        const cur = findProject(await readDoc(records), String((body && body.code) || '').trim());
+        if (cur && !canSchedule(me, cur)) return json(context, 403, { error: NOT_EDITOR });
+      }
 
       // ---- state (CA/TX) — picks the calculator rate library for the job ----
       if (mode === 'setState') {

@@ -178,6 +178,9 @@
     renderAccountMenu(me);
     renderProfileTab(me);
     if (me.isAdmin) enableAdmin();
+    // The schedule drew before we knew who this is: redraw it so its edit controls
+    // match what this account may change (me.sched).
+    try { if (typeof window.ajRefresh === 'function' && (window.EBCC_PROJECTS || []).length) window.ajRefresh(); } catch (e) {}
     hydrateFromServer().then(function () {
       installSyncHooks();
       flushPending();
@@ -981,6 +984,14 @@
     while (parts.length > 2 && /^(jr|sr|ii|iii|iv|v)$/i.test(parts[parts.length - 1])) parts.pop();
     return ((parts[0] || '?').charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : '')).toUpperCase();
   }
+  // Which states' schedules the user may change — its own permission, not part of the role.
+  var ADM_SCHED = [['', 'View only'], ['TX', 'Texas'], ['CA', 'California'], ['TX,CA', 'Texas + California']];
+  function admSchedSelect(u) {
+    var cur = (u.sched || []).slice().sort().reverse().join(',');   // 'TX,CA' | 'TX' | 'CA' | ''
+    return '<select data-sched-for="' + esc(u.id) + '" aria-label="Schedule editing">' + ADM_SCHED.map(function (o) {
+      return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>';
+  }
   function admRoleSelect(u) {
     return '<select data-role-for="' + esc(u.id) + '" aria-label="Role">' + ['admin', 'user', 'disabled'].map(function (r) {
       return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r + '</option>';
@@ -1173,7 +1184,8 @@
               '<div class="adm-user-email">' + esc(u.email || '') + '</div>' +
               '<div class="adm-last" style="margin-top:3px">Last active ' + esc(admLast(u)) + '</div>' +
             '</div>' +
-            '<div class="adm-actions"><label class="adm-role-label">Role</label>' + admRoleSelect(u) + '</div>' +
+            '<div class="adm-actions"><label class="adm-role-label">Role</label>' + admRoleSelect(u) +
+              '<label class="adm-role-label" title="Whose job schedules this person can change: move dates, machines, people and materials">Edits schedules</label>' + admSchedSelect(u) + '</div>' +
           '</div>' +
           '<div class="adm-cats" role="tablist">' + cats.map(function (c) {
             return '<button type="button" role="tab" class="adm-cat' + (c.n ? '' : ' is-empty') + '" data-adm-cat="' + c.id + '">' + esc(c.label) + ' <b data-n="' + c.n + '">' + c.n + '</b></button>';
@@ -1192,6 +1204,18 @@
             if (out.error) { alert(out.error); sel.value = prev; } else { u.role = sel.value; }
           })
           .catch(function () { alert('Could not change the role — try again.'); sel.value = prev; });
+      });
+
+      var schedSel = box.querySelector('select[data-sched-for]');
+      schedSel.addEventListener('change', function () {
+        var prevSched = (u.sched || []).slice().sort().reverse().join(',');
+        var next = schedSel.value ? schedSel.value.split(',') : [];
+        apiFetch('/api/users', { method: 'PATCH', body: { userId: userId, sched: next } })
+          .then(function (r) { return r.json(); })
+          .then(function (out) {
+            if (out.error) { alert(out.error); schedSel.value = prevSched; } else { u.sched = (out.user && out.user.sched) || next; }
+          })
+          .catch(function () { alert('Could not change schedule editing — try again.'); schedSel.value = prevSched; });
       });
 
       var showCat = function (id) {

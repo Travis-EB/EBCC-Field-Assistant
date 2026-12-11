@@ -11,7 +11,8 @@
 // Calls the Anthropic Messages API directly (same convention as ocr-truck-ticket)
 // with a JSON-schema structured output, so the reply is always well-formed.
 // Requires app setting ANTHROPIC_API_KEY (already used by OCR).
-const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
+const { getContainers, getPrincipal, ensureUser, json } = require('../shared/auth');
+const { schedStates } = require('../shared/schedule');
 const { readDoc } = require('../shared/projects');
 
 const MODEL = process.env.ASSIST_MODEL || 'claude-opus-5-5';
@@ -66,7 +67,8 @@ module.exports = async function (context, req) {
   try { me = await ensureUser(principal, principal.email); }
   catch (e) { context.log.error('schedule-assist ensureUser', e); return json(context, 500, { ok: false, error: 'Server error.' }); }
   if (me.role === 'disabled') return json(context, 403, { ok: false, error: 'Account disabled.' });
-  if (!isAdmin(me)) return json(context, 403, { ok: false, error: 'Admin only.' });
+  // The assistant drafts schedule entries, so it is for the people who can save them.
+  if (!schedStates(me).length) return json(context, 403, { ok: false, error: 'Only schedule editors can use the schedule assistant.' });
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return json(context, 503, { ok: false, error: 'The assistant is not set up: ANTHROPIC_API_KEY is missing in the Static Web App configuration.' });

@@ -10965,6 +10965,17 @@ function ajMix(sched) {
 // Text on an entry's bar, and the line under its name.
 function ajBarLabel(e) { return (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (e.note || (ajAmount(e) ? e.name + ' · ' + ajAmount(e) : e.name)); }
 function ajSub(e) { return (ajAmount(e) ? ajAmount(e) + ' · ' : '') + ajWhen(e); }
+// Who may change a schedule: the schedule editors for the job's state — their own
+// permission, not part of admin (/api/me sends the states as `sched`; the server
+// checks every save). A job with no state can be changed by any schedule editor.
+// Everyone else sees the schedule and its dates but cannot change them.
+function ajSchedStates() { const s = window.EBCC_ME && window.EBCC_ME.sched; return Array.isArray(s) ? s : []; }
+function ajCanSchedule(p) {
+  const mine = ajSchedStates();
+  if (!mine.length) return false;
+  const st = p && (p.state === 'TX' || p.state === 'CA') ? p.state : '';
+  return !st || mine.includes(st);
+}
 // On the schedule: an admin put the job there, and it stays until its retention is
 // billed (or the job book is deactivated).
 function ajOnSchedule(p) { return !!(p && p.active && !p.archived && !p.retentionBilled); }
@@ -11110,7 +11121,7 @@ function ajMountBoard(container, html) {
 }
 
 function ajRenderHome() {
-  const aiBtn = document.getElementById('aj-ai-open'); if (aiBtn) aiBtn.style.display = window.EBCC_IS_ADMIN ? '' : 'none';
+  const aiBtn = document.getElementById('aj-ai-open'); if (aiBtn) aiBtn.style.display = ajSchedStates().length ? '' : 'none';
   const list = document.getElementById('aj-list');
   if (!list) return;
   const all = ajActiveJobs();
@@ -11247,7 +11258,7 @@ function ajRenderPane() {
   ['schedule', 'tasks', 'minutes', 'contacts', 'safety', 'photos', 'map'].forEach(k => {
     const el = document.getElementById('aj-pane-' + k); if (el) el.style.display = k === ajTab ? '' : 'none';
   });
-  document.getElementById('aj-edit-toggle').style.display = ajTab === 'schedule' ? '' : 'none';
+  document.getElementById('aj-edit-toggle').style.display = ajTab === 'schedule' && ajCanSchedule(p) ? '' : 'none';
   ajRenderMove(p);
   const b = AJ_BOARDS[p.code];
   const openN = b ? (b.tasks || []).filter(t => !t.done && ajTaskInView(t, ajMove(p))).length : (p.board ? p.board.open : null);
@@ -11264,13 +11275,16 @@ function ajRenderPane() {
 // move the job is in is marked.
 function ajRenderMoves(p) {
   const box = document.getElementById('aj-moves'); if (!box) return;
-  const moves = ajMoves(p), cur = ajMoveByDates(p);
+  const moves = ajMoves(p), cur = ajMoveByDates(p), can = ajCanSchedule(p);
   const st = ajStatus(p);
   document.getElementById('aj-stline').innerHTML = '<span class="aj-st st-' + st.color + '"></span><span>' + escHTML(st.text) + '</span>';
   box.querySelectorAll('[data-aj-mv]').forEach(row => {
     const i = parseInt(row.getAttribute('data-aj-mv'), 10) - 1;
     row.classList.toggle('is-cur', cur === i + 1);
-    row.querySelectorAll('[data-mv-f]').forEach(inp => { if (document.activeElement !== inp) inp.value = moves[i][inp.getAttribute('data-mv-f')] || ''; });
+    row.querySelectorAll('[data-mv-f]').forEach(inp => {
+      inp.disabled = !can;
+      if (document.activeElement !== inp) inp.value = moves[i][inp.getAttribute('data-mv-f')] || '';
+    });
   });
 }
 // The 1st / 2nd / 3rd switch under the move dates. A job with move dates is in the
@@ -11379,7 +11393,7 @@ function ajRenderTasks() {
   const admin = !!window.EBCC_IS_ADMIN;
   const head = document.getElementById('aj-tasks-head'), list = document.getElementById('aj-tasks-list');
   const b = AJ_BOARDS[p.code];
-  document.getElementById('aj-tform').style.display = admin ? '' : 'none';
+  document.getElementById('aj-tform').style.display = '';   // anyone can add an action item
   if (!document.getElementById('aj-tform-phase').options.length) ajSetTformPhase(ajTformPhase);   // first draw fills the section picker
   ajRenderReminders();
   if (!b) { head.innerHTML = ''; list.innerHTML = '<div class="empty">Loading…</div>'; return; }
@@ -11408,7 +11422,7 @@ function ajRenderTasks() {
     const overdue = !t.done && t.due && t.due < today;
     return '<div class="aj-task' + (t.done ? ' is-done' : '') + '" data-aj-task-row="' + escAttr(t.id) + '">' +
       '<input type="checkbox" data-aj-task="' + escAttr(t.id) + '"' + (t.done ? ' checked' : '') + ' aria-label="Done">' +
-      '<div class="aj-task-body"' + (admin ? ' data-aj-task-edit="' + escAttr(t.id) + '" title="Tap to edit"' : '') + '>' +
+      '<div class="aj-task-body"' + (admin || (t.createdBy && t.createdBy.email && t.createdBy.email === me) ? ' data-aj-task-edit="' + escAttr(t.id) + '" title="Tap to edit"' : '') + '>' +
         '<div class="aj-task-text">' + escHTML(t.text) + '</div>' +
         '<div class="aj-task-meta">' +
           (t.assignee ? '<span class="aj-chip' + (t.assignee.email === me ? ' is-me' : '') + '">' + escHTML(t.assignee.name) + '</span>' : '') +
@@ -11438,7 +11452,7 @@ function ajRenderTasks() {
       parked.length + ' item' + (parked.length === 1 ? '' : 's') + ', ' + (pOpen ? '<b>' + pOpen + ' still open</b>' : 'all done') + '.</span>' +
       '<button type="button" class="btn aj-mini" id="aj-parked-toggle" aria-expanded="' + (ajShowParked ? 'true' : 'false') + '">' + (ajShowParked ? 'Fold away' : 'Show') + '</button></div>';
   }
-  list.innerHTML = (byPhase || '<div class="empty">' + (tasks.length ? 'Nothing matches that filter.' : parked.length ? 'Nothing on the ' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + ' list yet.' : (admin ? 'Add an action item below, or start from a checklist.' : 'No action items yet.')) + '</div>') + fold;
+  list.innerHTML = (byPhase || '<div class="empty">' + (tasks.length ? 'Nothing matches that filter.' : parked.length ? 'Nothing on the ' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + ' list yet.' : (admin ? 'Add an action item below, or start from a checklist.' : 'No action items yet — add one below.')) + '</div>') + fold;
   // notes
   document.getElementById('aj-notes-view').innerHTML = admin ? '' : ajNotesHtml(b.notes);
   document.getElementById('aj-notes-view').style.display = admin ? 'none' : '';
@@ -11790,7 +11804,9 @@ function ajTaskToggle(id, done) {
 function ajRenderDetail() {
   const p = ajProj();
   if (!p) { ajBack(); return; }
-  const aiBtn2 = document.getElementById('aj-ai-open2'); if (aiBtn2) aiBtn2.style.display = window.EBCC_IS_ADMIN && ajTab === 'schedule' ? '' : 'none';
+  const canSched = ajCanSchedule(p);
+  if (!canSched) { ajEditing = false; ajEditId = null; }
+  const aiBtn2 = document.getElementById('aj-ai-open2'); if (aiBtn2) aiBtn2.style.display = canSched && ajTab === 'schedule' ? '' : 'none';
   const sched = ajSchedule(p);
   document.getElementById('aj-title').innerHTML =
     '<div style="font-weight:650;font-size:16px;letter-spacing:-0.01em;overflow-wrap:anywhere">' + escHTML(p.name) + '</div>' +
@@ -11811,7 +11827,7 @@ function ajRenderDetail() {
   retNote.style.display = billed ? '' : 'none';
   retNote.textContent = billed ? 'Retention billed' + (billed.at ? ' ' + ajFmt(ajIso(new Date(billed.at))) : '') + (billed.by ? ' by ' + String(billed.by).split('@')[0] : '') + ' — this job is off the schedule. Everything on it is kept.' : '';
   ajRenderPane();
-  document.getElementById('aj-dhint').textContent = ajEditing ? 'Tap a bar to change it' : 'Tap a bar to edit it';
+  document.getElementById('aj-dhint').textContent = !canSched ? 'View only — the schedule editors' + (p.state === 'TX' || p.state === 'CA' ? ' for ' + p.state : '') + ' change it' : ajEditing ? 'Tap a bar to change it' : 'Tap a bar to edit it';
 
   document.getElementById('aj-dsum').textContent = ajMix(sched);
   const byStart = (a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name);
@@ -11848,7 +11864,7 @@ function ajRenderDetail() {
     materials.forEach(e => rows.push(rowFor(e, '', ajSub(e))));
   }
   const box = document.getElementById('aj-dboard');
-  if (!rows.length) { box.innerHTML = '<div class="empty">Nothing scheduled yet. Tap Edit to add machines, people, materials and scope items.</div>'; return; }
+  if (!rows.length) { box.innerHTML = '<div class="empty">Nothing scheduled yet.' + (canSched ? ' Tap Edit to add machines, people, materials and scope items.' : '') + '</div>'; return; }
   ajMountBoard(box, ajBoardHtml(rows, 'On site'));
   if (ajEditing) { ajFillNames(p); ajFillLinks(p); }
 }
@@ -11924,6 +11940,7 @@ function ajFormLoad(e) {
 }
 // Tapping a bar: switch on edit mode (if needed) and load that entry.
 function ajStartEdit(e) {
+  if (!ajCanSchedule(ajProj())) return;   // view only
   if (!ajEditing) { ajEditing = true; ajSetKind('machine'); ajFormReset(); ajRenderDetail(); }
   ajFormLoad(e);
 }
@@ -12030,6 +12047,7 @@ function ajAiApply() {
   const code = document.getElementById('aj-ai-proj').value;
   const p = (window.EBCC_PROJECTS || []).find(x => x.code === code);
   if (!p) { ajAiStatus('Pick the job first.', 'var(--red)'); return; }
+  if (!ajCanSchedule(p)) { ajAiStatus('You are not a schedule editor for ' + (p.state || 'that job') + ' — pick one of your jobs.', 'var(--red)'); return; }
   const prev = ajSchedule(p);
   const added = [];
   // machines first so people can link to them by name (new entries, then ones already on the job)
@@ -12375,7 +12393,7 @@ function ajSaveSchedule(next) {
   // move the job is in, so the board (and its checklist) may change with them.
   document.getElementById('aj-moves').addEventListener('change', e => {
     if (!e.target.closest('[data-mv-f]')) return;
-    const p = ajProj(); if (!p) return;
+    const p = ajProj(); if (!p || !ajCanSchedule(p)) return;
     const st = document.getElementById('aj-dates-status');
     const next = [1, 2, 3].map(n => {
       const row = document.querySelector('#aj-moves [data-aj-mv="' + n + '"]');

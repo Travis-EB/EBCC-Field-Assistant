@@ -1,8 +1,12 @@
 // /api/users — ADMIN ONLY, except GET ?scope=directory (any signed-in user):
 // a names-and-emails list of active accounts, used to pick a job's foreman.
 // GET   -> list all users (id, email, name, role, lastActiveAt, counts).
-// PATCH -> { userId, role } where role in { admin, user, disabled }.
+// PATCH -> { userId, role } where role in { admin, user, disabled }, and / or
+//          { userId, sched: ['TX','CA'] } — the states whose schedules the user may
+//          change ([] = view only). Schedule editing is its own permission, not part
+//          of admin; an account nobody has set uses the default list in shared/schedule.js.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json, realName, contactName } = require('../shared/auth');
+const { schedStates, cleanStates } = require('../shared/schedule');
 
 const VALID_ROLES = new Set(['admin', 'user', 'disabled']);
 
@@ -46,7 +50,7 @@ module.exports = async function (context, req) {
         try { await users.items.upsert(u); } catch (e) { context.log.warn('name heal failed for ' + u.email, e); }
       }
       const out = resources.map((u) => ({
-        id: u.id, email: u.email, name: u.name, role: u.role,
+        id: u.id, email: u.email, name: u.name, role: u.role, sched: schedStates(u),
         createdAt: u.createdAt, lastActiveAt: u.lastActiveAt, counts: u.counts,
       }));
       out.sort((a, b) => (b.lastActiveAt || '').localeCompare(a.lastActiveAt || ''));
@@ -56,10 +60,12 @@ module.exports = async function (context, req) {
     if (method === 'PATCH') {
       let body = req.body;
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch (_) { body = null; } }
-      if (!body || !body.userId || !VALID_ROLES.has(body.role)) {
-        return json(context, 400, { error: 'Body must be { userId, role } with a valid role.' });
+      const hasRole = !!body && VALID_ROLES.has(body.role);
+      const hasSched = !!body && Array.isArray(body.sched);
+      if (!body || !body.userId || (!hasRole && !hasSched) || (body.role != null && !hasRole)) {
+        return json(context, 400, { error: 'Body must be { userId, role } with a valid role, or { userId, sched }.' });
       }
-      if (body.userId === me.id && body.role !== 'admin') {
+      if (hasRole && body.userId === me.id && body.role !== 'admin') {
         return json(context, 400, { error: 'You cannot remove your own admin access.' });
       }
       let target;
@@ -67,9 +73,10 @@ module.exports = async function (context, req) {
         const { resource } = await users.item(body.userId, body.userId).read();
         target = resource;
       } catch (e) { if (e.code === 404) return json(context, 404, { error: 'User not found.' }); throw e; }
-      target.role = body.role;
+      if (hasRole) target.role = body.role;
+      if (hasSched) target.sched = cleanStates(body.sched);
       const { resource } = await users.items.upsert(target);
-      return json(context, 200, { ok: true, user: { id: resource.id, role: resource.role } });
+      return json(context, 200, { ok: true, user: { id: resource.id, role: resource.role, sched: schedStates(resource) } });
     }
 
     return json(context, 405, { error: 'Method not allowed.' });

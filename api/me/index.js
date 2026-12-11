@@ -4,6 +4,7 @@
 // first login when neither Entra nor the contact list provides one). A
 // user-set name is authoritative: nothing overwrites it afterwards.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
+const { schedStates } = require('../shared/schedule');
 
 const cleanName = (v) => String(v == null ? '' : v).replace(/[^\p{L}\p{M} .,'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
@@ -27,7 +28,7 @@ module.exports = async function (context, req) {
       await users.items.upsert(user);
       return json(context, 200, {
         authenticated: true, userId: user.id, email: user.email,
-        name: user.name, role: user.role, isAdmin: isAdmin(user),
+        name: user.name, role: user.role, isAdmin: isAdmin(user), sched: schedStates(user),
       });
     } catch (e) {
       context.log.error('me set-name error', e);
@@ -71,6 +72,8 @@ module.exports = async function (context, req) {
       name: user.name,
       role: user.role,
       isAdmin: isAdmin(user),
+      // the states whose schedules this account may change ([] = view only)
+      sched: schedStates(user),
     });
   } catch (e) {
     context.log.error('me error', e);
