@@ -4,6 +4,7 @@
 const { safeName } = require('./blob');
 const { START_KEY, MOVE_KEYS, SECOND_MOVE_OLD, moveOfPhase, templateItems } = require('./boardTemplates');
 const { moveByDates } = require('./schedule');
+const { updateProject } = require('./projects');
 
 const DOC_PK = '__shared__';
 const TASK_CAP = 300;
@@ -126,6 +127,73 @@ function upgradeChecklists(doc, now) {
   return true;
 }
 
+// ---- Scope notes ----
+// Dated notes of site knowledge on the job's Scope tab ("stay off the west side,
+// don't fine grade the crane path"): doc.scopeNotes = [{ id, date, text, by, at,
+// editedBy?, editedAt?, src? }]. Scope used to be a kind of schedule entry; those
+// entries become notes (below) and the schedule no longer takes them.
+const SCOPE_CAP = 300;
+const SCOPE_TEXT = 1000;
+const FROM_SCHEDULE = { email: '', name: 'Schedule' };
+const isScope = (e) => !!e && e.kind === 'scope';
+function scopeText(e) {
+  const amount = String(e.amount || '').trim(), note = String(e.note || '').trim();
+  const name = String(e.name || '').trim() || 'Scope item';
+  return (name + (amount ? ' — ' + amount : '') + (note ? '. ' + note : '') +
+    ' (was on the schedule ' + e.start + (e.end ? ' to ' + e.end : ' onward') + ')').slice(0, SCOPE_TEXT);
+}
+// Puts scope items from a schedule onto the board as notes, dated the day each one
+// started. Each item goes across once: scopeFrom remembers it, so a note somebody has
+// since changed or deleted is never brought back by a second pass (or by an older
+// copy of the app re-sending the item). Returns how many notes were added.
+function takeScope(doc, entries, now) {
+  if (!Array.isArray(doc.scopeNotes)) doc.scopeNotes = [];
+  if (!doc.scopeFrom || typeof doc.scopeFrom !== 'object') doc.scopeFrom = {};
+  let added = 0;
+  entries.forEach((e) => {
+    if (!e || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(e.start || ''))) return;
+    const key = String(e.id || '').slice(0, 40) || (String(e.name || '') + '|' + e.start).slice(0, 80);
+    if (doc.scopeFrom[key] || doc.scopeNotes.length >= SCOPE_CAP) return;
+    doc.scopeFrom[key] = now;
+    doc.scopeNotes.push({ id: newId(), date: e.start, text: scopeText(e), by: FROM_SCHEDULE, at: now, src: 'schedule' });
+    added++;
+  });
+  return added;
+}
+// Writes them to the job's board (creating it if need be). Returns how many were added.
+async function moveScope(records, code, entries) {
+  if (!entries.length) return 0;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let doc = null;
+    try { doc = (await records.item(boardId(code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
+    const fresh = !doc;
+    if (fresh) doc = emptyBoard(code);
+    const now = new Date().toISOString();
+    const added = takeScope(doc, entries, now);
+    if (!added) return 0;
+    doc.updatedAt = now;
+    try {
+      if (fresh) await records.items.create(doc);
+      else await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
+      return added;
+    } catch (e) {
+      if (e.code !== 412 && e.code !== 409) throw e; // raced another writer — read again
+    }
+  }
+  throw new Error('board doc contention');
+}
+// One job's migration: its schedule's scope items become notes, then come off the
+// schedule. The notes are written first — if the second step fails the next run
+// finds them already taken and only finishes the removal. Returns true when the
+// job had any.
+async function moveScopeEntries(records, project) {
+  const scope = (Array.isArray(project.schedule) ? project.schedule : []).filter(isScope);
+  if (!scope.length) return false;
+  await moveScope(records, project.code, scope);
+  await updateProject(records, project.code, (x) => { if (Array.isArray(x.schedule)) x.schedule = x.schedule.filter((e) => !isScope(e)); });
+  return true;
+}
+
 // Adds a template's items to the board, skipping any already on it (same phase
 // and text). Returns how many were added, or null when there is no such template.
 function addTemplate(doc, key, me, now) {
@@ -174,4 +242,4 @@ async function seedStartChecklist(records, code, me) {
   throw new Error('board doc contention');
 }
 
-module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, moveOf, inView, setMove, followMoveDates, syncBoardMove, upgradeChecklists, addTemplate, seedStartChecklist };
+module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, moveOf, inView, setMove, followMoveDates, syncBoardMove, upgradeChecklists, addTemplate, seedStartChecklist, SCOPE_CAP, SCOPE_TEXT, isScope, takeScope, moveScope, moveScopeEntries };

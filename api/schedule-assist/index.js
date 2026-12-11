@@ -1,11 +1,11 @@
 // POST /api/schedule-assist — the Active Jobs assistant. A project manager
-// says (or types) who and what is going to a job — machines, people, materials
-// and scope items — and this turns it into schedule entries for ONE project. ADMIN ONLY. It never writes anything: the client
+// says (or types) who and what is going to a job — machines, people and materials —
+// and this turns it into schedule entries for ONE project. For schedule editors only. It never writes anything: the client
 // shows the proposal for review and saves it through /api/projects setSchedule.
 //
 // Body:  { text, today: 'YYYY-MM-DD', code?: '<job the PM is looking at>', machineNames?: [] }
 // Reply: { ok:true, project:{code,name}|null, entries:[{kind,name,qty,amount,start,end,note,linkName}],
-//          (kind: machine | person | material | scope; amount only on the last two)
+//          (kind: machine | person | material; amount only on materials)
 //          questions:[], summary }
 //
 // Calls the Anthropic Messages API directly (same convention as ocr-truck-ticket)
@@ -17,7 +17,7 @@ const { readDoc } = require('../shared/projects');
 
 const MODEL = process.env.ASSIST_MODEL || 'claude-opus-5-5';
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
-const KINDS = ['machine', 'person', 'material', 'scope'];
+const KINDS = ['machine', 'person', 'material'];
 
 const SCHEMA = {
   type: 'object',
@@ -30,10 +30,10 @@ const SCHEMA = {
         type: 'object',
         additionalProperties: false,
         properties: {
-          kind: { type: 'string', enum: ['machine', 'person', 'material', 'scope'] },
-          name: { type: 'string', description: 'Machine name (catalog spelling when it matches), the person\'s name, the material, or the scope item (the piece of work).' },
+          kind: { type: 'string', enum: ['machine', 'person', 'material'] },
+          name: { type: 'string', description: 'Machine name (catalog spelling when it matches), the person\'s name, the material, or the material.' },
           qty: { type: 'integer', description: 'Unit count for machines (1-99); always 1 for anything else.' },
-          amount: { type: 'string', description: 'Material or scope item only: the quantity with its unit as the PM said it ("400 tons", "45,000 CY"); else "".' },
+          amount: { type: 'string', description: 'Material only: the quantity with its unit as the PM said it ("400 tons", "45,000 CY"); else "".' },
           start: { type: 'string', description: 'YYYY-MM-DD' },
           end: { type: 'string', description: 'YYYY-MM-DD, or "" when ongoing / not stated.' },
           note: { type: 'string', description: 'Shift, unit number, supplier, area or other detail the PM gave; else "".' },
@@ -55,9 +55,9 @@ Rules:
 - Machines: one entry per machine type with qty = how many ("two 657s" = one entry, qty 2). When the spoken machine clearly matches a MACHINE CATALOG name (e.g. "657" or "657 scraper" -> "Scraper: CAT657", "D6" -> the D6 dozer entry), use that exact catalog spelling; otherwise write a short clean name.
 - People: one entry per person, qty 1. When a spoken name clearly matches someone in PEOPLE, use that spelling; otherwise keep the name as said. If the PM says a person runs or rides on a machine that is also in this note, set linkName to that machine entry's name.
 - Materials (kind "material"): something delivered to or placed on the job — lime, cement, base rock, select or import fill, topsoil, rip rap, pipe. One entry per material, qty 1. Put the quantity with its unit in amount exactly as said ("400 tons"); leave amount "" when none was given. The supplier or where it goes belongs in note.
-- Scope items (kind "scope"): a piece of the work with its own dates — clearing, mass grading, over-excavation, building pad, lime treatment, fine grade, curb backfill and the like. One entry per piece of work, qty 1; amount is its quantity if the PM gave one ("45,000 CY"), else "". Only make a scope item when the PM names the work itself; a machine or a person going to the job is not a scope item.
-- Dates: resolve everything against TODAY. A weekday name means the next one on or after today. "next week" means the coming Monday. "for N weeks" means end = start + 7N - 1 days; "for N days" means end = start + N - 1. "through Friday" ends that Friday. With no start stated, start today. With no end stated, end is "". Entries share the job's dates unless the PM gives a person, machine, material or scope item its own.
-- Never invent people, machines, materials, scope items, quantities or dates that were not said. Put anything uncertain in questions instead of guessing.
+- The work itself is NOT a schedule entry. A piece of work (mass grading, fine grade) or a site instruction ("stay off the west side") belongs on the job's Scope tab as a note, not here: leave it out of entries and say in summary that it was left for the Scope tab.
+- Dates: resolve everything against TODAY. A weekday name means the next one on or after today. "next week" means the coming Monday. "for N weeks" means end = start + 7N - 1 days; "for N days" means end = start + N - 1. "through Friday" ends that Friday. With no start stated, start today. With no end stated, end is "". Entries share the job's dates unless the PM gives a person, machine or material its own.
+- Never invent people, machines, materials, quantities or dates that were not said. Put anything uncertain in questions instead of guessing.
 - summary: one plain sentence a foreman could read back.`;
 
 module.exports = async function (context, req) {
@@ -115,7 +115,7 @@ module.exports = async function (context, req) {
   // Three shapes, most capable first. A 400 on one (unsupported field, API
   // version, schema keyword) moves on to the next; anything else stops.
   const JSON_ONLY = '\n\nReply with ONLY a JSON object (no prose, no code fence) with exactly these keys: ' +
-    '"projectCode" (string, "" if unknown), "entries" (array of {kind:"machine"|"person"|"material"|"scope", name, qty (integer), amount, start "YYYY-MM-DD", end "YYYY-MM-DD" or "", note, linkName}), "questions" (array of strings), "summary" (string).';
+    '"projectCode" (string, "" if unknown), "entries" (array of {kind:"machine"|"person"|"material", name, qty (integer), amount, start "YYYY-MM-DD", end "YYYY-MM-DD" or "", note, linkName}), "questions" (array of strings), "summary" (string).';
   const attempts = [
     { version: '2026-10-21', body: { model: MODEL, max_tokens: 4000, system, messages: [{ role: 'user', content: text }], output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } } } },
     { version: '2023-06-01', body: { model: MODEL, max_tokens: 4000, system, messages: [{ role: 'user', content: text }], output_config: { format: { type: 'json_schema', schema: SCHEMA } } } },
@@ -172,7 +172,7 @@ module.exports = async function (context, req) {
     entries.push({
       kind, name,
       qty: kind === 'machine' ? Math.min(99, Math.max(1, parseInt(it.qty, 10) || 1)) : 1,
-      amount: kind === 'material' || kind === 'scope' ? String(it.amount || '').replace(/\s+/g, ' ').trim().slice(0, 40) : '',
+      amount: kind === 'material' ? String(it.amount || '').replace(/\s+/g, ' ').trim().slice(0, 40) : '',
       start, end,
       note: String(it.note || '').trim().slice(0, 200),
       linkName: kind === 'person' ? String(it.linkName || '').trim().slice(0, 80) : '',

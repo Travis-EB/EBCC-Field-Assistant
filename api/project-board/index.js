@@ -25,11 +25,14 @@
 //                setNotes {notes} · upsertMinutes {entry} · deleteMinutes {id}
 //                setContacts {contacts[]}
 //   any user   : toggleTask {id, done}   (records who / when)
+//   admins and the job's schedule editors :
+//                upsertScope {note:{id?, date, text}} · deleteScope {id} — the dated
+//                notes on the Scope tab
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { readDoc, findProject } = require('../shared/projects');
 const { BOARD_PHASES } = require('../shared/boardTemplates');
-const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, followMoveDates, upgradeChecklists, addTemplate } = require('../shared/board');
-const { moveByDates } = require('../shared/schedule');
+const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, followMoveDates, upgradeChecklists, addTemplate, SCOPE_CAP, SCOPE_TEXT, moveScopeEntries } = require('../shared/board');
+const { moveByDates, canSchedule } = require('../shared/schedule');
 const { readOps, findOp } = require('../shared/operators');
 const { LEN: CONTACT_LEN, CONTACT_CAP } = require('../shared/sheetContacts');
 
@@ -37,6 +40,7 @@ const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // taskText: long enough for the longest checklist item (240), so editing one never cuts it short.
 const CAP = { tasks: TASK_CAP, taskText: 300, minutes: 100, contacts: CONTACT_CAP, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
+const SCOPE_MODES = new Set(['upsertScope', 'deleteScope']);
 const ADMIN_MODES = new Set(['addTemplate', 'setMove', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
 // An action item belongs to whoever added it: they, and admins, may change or delete it.
 const mine = (t, me) => !!(t && t.createdBy && t.createdBy.email && t.createdBy.email === me.email);
@@ -126,6 +130,27 @@ function apply(doc, body, me, now, admin) {
     doc.minutes = doc.minutes.filter((x) => x.id !== id);
     return {};
   }
+  if (mode === 'upsertScope') {
+    const n = body.note && typeof body.note === 'object' ? body.note : {};
+    const date = str(n.date, 10);
+    if (!DATE_RE.test(date)) return { error: 'Pick a date.', status: 400 };
+    const text = str(n.text, SCOPE_TEXT);
+    if (!text) return { error: 'Write the note first.', status: 400 };
+    if (!Array.isArray(doc.scopeNotes)) doc.scopeNotes = [];
+    const cur = n.id ? doc.scopeNotes.find((x) => x.id === String(n.id)) : null;
+    if (cur) Object.assign(cur, { date, text, editedBy: who(me), editedAt: now });
+    else {
+      if (n.id) return { error: 'That note is no longer there.', status: 404 };
+      if (doc.scopeNotes.length >= SCOPE_CAP) return { error: 'Too many scope notes (max ' + SCOPE_CAP + ') — delete old ones first.', status: 400 };
+      doc.scopeNotes.push({ id: newId(), date, text, by: who(me), at: now });
+    }
+    return {};
+  }
+  if (mode === 'deleteScope') {
+    const id = str(body.id, 40);
+    doc.scopeNotes = (doc.scopeNotes || []).filter((x) => x.id !== id);
+    return {};
+  }
   if (mode === 'setContacts') {
     const raw = Array.isArray(body.contacts) ? body.contacts.slice(0, CAP.contacts) : [];
     const was = new Map((doc.contacts || []).map((c) => [c.id, c]));
@@ -173,6 +198,8 @@ module.exports = async function (context, req) {
       const projects = await readDoc(records);
       const p = findProject(projects, code);
       if (!p) return json(context, 404, { error: 'Project not found.' });
+      // Scope items still on this job's schedule become Scope notes before the board is read.
+      try { await moveScopeEntries(records, p); } catch (e) { context.log.warn('project-board scope move: ' + (e.message || e)); }
       let doc = null;
       // A board still carrying a checklist that has since been replaced is brought up
       // to date as it is read (and saved, so everyone gets the same items). So is one
@@ -219,6 +246,7 @@ module.exports = async function (context, req) {
       const projects = await readDoc(records);
       const p = findProject(projects, code);
       if (!p) return json(context, 404, { error: 'Project not found.' });
+      if (SCOPE_MODES.has(mode) && !isAdmin(me) && !canSchedule(me, p)) return json(context, 403, { error: 'Only admins and this job\'s schedule editors can change scope notes.' });
       if (mode === 'setMove' && moveByDates(p)) return json(context, 409, { error: 'This job\'s move follows its move dates — change the dates on the Schedule tab.' });
 
       for (let attempt = 0; attempt < 5; attempt++) {

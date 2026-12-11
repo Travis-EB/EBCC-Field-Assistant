@@ -36,7 +36,7 @@ const task = (id, phase, done) => ({ id, text: id, phase, assignee: null, due: '
   await h.records.items.upsert({ id: 'board:' + C, ownerId: '__shared__', type: 'project_board', code: C, tasks: [task('c1', '2nd move')], notes: '', minutes: [], contacts: [], summary: { open: 1, done: 0, updatedAt: '' }, updatedAt: '' });
 
   console.log('schedule kinds');
-  await ok('machines, people, materials and scope items are all kept, each with only its own fields', async () => {
+  await ok('machines, people and materials are kept, each with only its own fields; scope items go to the Scope tab instead', async () => {
     const r = await post('projects', hand, { mode: 'setSchedule', code: A, schedule: [
       { id: 'm1', kind: 'machine', name: 'Scraper: CAT657', qty: 3, amount: 'ignored', start: '2026-12-10', end: '2026-12-20', note: '' },
       { id: 'p1', kind: 'person', name: 'Sam Operator', qty: 5, linkId: 'm1', start: '2026-12-10', end: '', note: '' },
@@ -49,17 +49,17 @@ const task = (id, phase, done) => ({ id, text: id, phase, assignee: null, due: '
     ] });
     assert.strictEqual(r.status, 200);
     const by = {}; r.body.schedule.forEach((e) => { by[e.id] = e; });
-    assert.deepStrictEqual(Object.keys(by).sort(), ['m1', 'p1', 'p2', 's1', 's2', 't1', 'x1']);
+    assert.deepStrictEqual(Object.keys(by).sort(), ['m1', 'p1', 'p2', 't1', 'x1']);
     assert.strictEqual(by.m1.kind, 'machine'); assert.strictEqual(by.m1.qty, 3); assert.ok(!('amount' in by.m1));
     assert.strictEqual(by.p1.qty, 1); assert.strictEqual(by.p1.linkId, 'm1');
     assert.ok(!by.p2.linkId, 'a person cannot be linked to a scope item');
     assert.strictEqual(by.t1.kind, 'material'); assert.strictEqual(by.t1.amount, '400 tons'); assert.strictEqual(by.t1.qty, 1); assert.ok(!by.t1.linkId);
-    assert.strictEqual(by.s1.kind, 'scope'); assert.strictEqual(by.s1.amount, '45,000 CY');
-    assert.ok(!('amount' in by.s2));
     assert.strictEqual(by.x1.kind, 'machine'); assert.strictEqual(by.x1.qty, 2);
     const list = await h.call('projects', hand, {});
     const p = list.body.projects.find((x) => x.code === A);
-    assert.strictEqual(p.schedule.length, 7);
+    assert.strictEqual(p.schedule.length, 5);
+    const notes = (await board(A)).scopeNotes;
+    assert.deepStrictEqual(notes.map((n) => n.date + ' ' + n.text), ['2026-12-10 Mass grading — 45,000 CY (was on the schedule 2026-12-10 to 2027-01-15)', '2027-01-16 Fine grade (was on the schedule 2027-01-16 onward)']);
     assert.strictEqual(p.schedule.find((e) => e.id === 't1').amount, '400 tons');
   });
   await ok('a nameless material is refused', async () => {

@@ -44,7 +44,6 @@ $projectsTpl = @'
   {"id":"a12","kind":"machine","name":"Blade: JD772/CAT140","qty":1,"start":"{{d+40}}","end":"{{d+55}}","note":""},
   {"id":"a3","kind":"person","name":"Maria Lopez","start":"{{d-38}}","end":"{{d+12}}","note":"Foreman","linkId":"a1"},
   {"id":"a4","kind":"person","name":"Ben Carter","start":"{{d-1}}","end":"{{d+12}}","note":"","linkId":"a10"},
-  {"id":"a5","kind":"scope","name":"Mass grading","qty":1,"amount":"45,000 CY","start":"{{d-10}}","end":"{{d+12}}","note":""},
   {"id":"a7","kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"{{d+4}}","end":"{{d+6}}","note":""},
   {"id":"a8","kind":"machine","name":"Water Truck","qty":2,"start":"{{d-10}}","end":"","note":""},
   {"id":"a9","kind":"person","name":"Gabriel Arriaga","start":"{{d-3}}","end":"{{d+12}}","note":"","linkId":"a8"}],
@@ -90,6 +89,10 @@ $boardJson = '{"id":"board:26-292-03","type":"project_board","code":"26-292-03",
   '{"id":"c4","role":"Saw cut","name":"","company":"Precision Cutting","phone":"469.555.0120","email":"","note":""}' +
   '],"summary":{"open":3,"done":3,"updatedAt":"' + $dm1 + 'T14:00:00Z"},"updatedAt":"' + $dm1 + 'T14:00:00Z"}'
 $script:board = $boardJson | ConvertFrom-Json
+$script:board | Add-Member -NotePropertyName scopeNotes -NotePropertyValue @(
+  [pscustomobject]@{ id = 'sn1'; date = $dm1; text = 'Stay off the west side - the crane path is staked. Don''t fine grade it until the steel is up.'; by = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; at = ($dm1 + 'T15:00:00Z') },
+  [pscustomobject]@{ id = 'sn2'; date = $dm3; text = 'Mass grading - 45,000 CY (was on the schedule ' + $dm3 + ' onward)'; by = [pscustomobject]@{ email = ''; name = 'Schedule' }; at = ($dm3 + 'T15:00:00Z'); src = 'schedule' }
+)
 # ---- job map fixtures: a small site KML near Prosper, and a geotech reading with four borings ----
 $script:sampleKml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Prosper Retail takeoff</name>' +
   '<Style id="pad"><LineStyle><color>ff00ffff</color><width>2</width></LineStyle><PolyStyle><color>8000ffff</color></PolyStyle></Style>' +
@@ -300,7 +303,7 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/operators') {
         $json = '{' + (Ops-Json) + '}'
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'GET') {
-        if ($req.Url.Query -like '*code=26-292-03*') { $json = '{"board":' + (Board-Json) + '}' }
+        if ($req.Url.Query -like '*code=26-292-03*') { $json = '{"board":' + (Board-Json) + ',"foreman":{"name":"Maria Lopez","email":"maria.lopez@earthbasics.net","phone":"214-555-0101","title":"Foreman"}}' }
         elseif ($script:startBoards.ContainsKey([string]$req.QueryString['code'])) { $json = '{"board":' + (ConvertTo-Json -InputObject $script:startBoards[[string]$req.QueryString['code']] -Depth 10 -Compress) + '}' }
         else { $code = ($req.QueryString['code']); $json = '{"board":{"id":"board:' + $code + '","type":"project_board","code":"' + $code + '","tasks":[],"notes":"","notesBy":"","notesAt":"","minutes":[],"contacts":[],"summary":{"open":0,"done":0,"updatedAt":""},"updatedAt":""}}' }
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'POST') {
@@ -350,6 +353,13 @@ while ($listener.IsListening) {
             else { $script:board.minutes = @($script:board.minutes) + [pscustomobject]@{ id = (New-BoardId); kind = $e.kind; date = $e.date; title = $e.title; body = $e.body; createdBy = $me; createdAt = $now; updatedAt = $now } }
           }
           'deleteMinutes' { $script:board.minutes = @($script:board.minutes | Where-Object { $_.id -ne $b.id }) }
+          'upsertScope' {
+            if (-not $script:board.PSObject.Properties['scopeNotes']) { $script:board | Add-Member -NotePropertyName scopeNotes -NotePropertyValue @() -Force }
+            $n = $b.note; $cur = $null; if ($n.id) { $cur = $script:board.scopeNotes | Where-Object { $_.id -eq $n.id } }
+            if ($cur) { $cur.date = $n.date; $cur.text = $n.text; $cur | Add-Member -NotePropertyName editedBy -NotePropertyValue $me -Force }
+            else { $script:board.scopeNotes = @($script:board.scopeNotes) + [pscustomobject]@{ id = (New-BoardId); date = $n.date; text = $n.text; by = $me; at = $now } }
+          }
+          'deleteScope' { $script:board.scopeNotes = @($script:board.scopeNotes | Where-Object { $_.id -ne $b.id }) }
           'setContacts' {
             # like the server: contacts that arrived after the form was opened (not in base) are kept
             $keep = @(); if ($b.PSObject.Properties['base']) { $keep = @($script:board.contacts | Where-Object { $cid = $_.id; (@($b.base) -notcontains $cid) -and (@($b.contacts | Where-Object { $_.id -eq $cid }).Count -eq 0) }) }

@@ -30,14 +30,17 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getJobBooksContainer, safeName } = require('../shared/blob');
 const { DOC_ID, DOC_PK, readDoc, findProject, updateProject } = require('../shared/projects');
-const { seedStartChecklist, syncBoardMove } = require('../shared/board');
+const { seedStartChecklist, syncBoardMove, isScope, moveScope, moveScopeEntries } = require('../shared/board');
 const { movesOf, movesSaved, cleanMoves, spanOf, moveByDates, canSchedule, NOT_EDITOR } = require('../shared/schedule');
 
 // Starter job books provided by Travis (2026-08)
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 // What can go on a job's schedule. Anything else is read as a machine (the only
-// other kind there was before materials and scope items).
-const SCHEDULE_KINDS = ['machine', 'person', 'material', 'scope'];
+// other kind there was before materials). Scope items were a kind until 2026-12:
+// they are dated notes on the job's Scope tab now (shared/board.js). A schedule
+// never holds one any more — those already saved are moved across as the project
+// list is read, and one sent by an older copy of the app is turned into a note.
+const SCHEDULE_KINDS = ['machine', 'person', 'material'];
 
 const SEED = [
   ['26-292-03', 'PROSPER RETAIL'],
@@ -118,6 +121,14 @@ module.exports = async function (context, req) {
         const { resources } = await records.items.query(q, { partitionKey: DOC_PK }).fetchAll();
         resources.forEach((b) => { if (b && b.code) boards[String(b.code).toLowerCase()] = b.summary || null; });
       } catch (e) { context.log.warn('projects board join: ' + (e.message || e)); }
+      // Scope items still sitting on a schedule become Scope notes (a few jobs per request;
+      // the rest on the next). Whether or not that worked, the list never shows one.
+      let moved = 0;
+      for (const p of (doc.data || [])) {
+        if (!p || !Array.isArray(p.schedule) || !p.schedule.some(isScope)) continue;
+        if (moved < 5) { moved++; try { await moveScopeEntries(records, p); } catch (e) { context.log.warn('projects scope move: ' + (e.message || e)); } }
+        p.schedule = p.schedule.filter((e) => !isScope(e));
+      }
       // A job with move dates is in the move the dates say. Its board normally catches
       // up when somebody opens the job; a job on the schedule whose board is behind
       // (a finish date passed overnight) is brought up here, a few per request.
@@ -322,19 +333,21 @@ module.exports = async function (context, req) {
         return json(context, 500, { error: 'Busy — try again.' });
       }
 
-      // ---- job schedule: machines, personnel, materials and scope items with date ranges ----
+      // ---- job schedule: machines, personnel and materials with date ranges ----
       if (mode === 'setSchedule') {
         const code = String((body && body.code) || '').trim();
         if (!code) return json(context, 400, { error: 'code required.' });
         const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
         const raw = Array.isArray(body && body.schedule) ? body.schedule.slice(0, 300) : [];
         const schedule = [];
+        const scopeIn = [];   // scope items from an older copy of the app: they go to the Scope tab instead
         for (const it of raw) {
           if (!it || typeof it !== 'object') continue;
           const start = String(it.start || '');
           const end = String(it.end || '');
           if (!DATE_RE.test(start)) continue;
           if (end && (!DATE_RE.test(end) || end < start)) continue;
+          if (isScope(it)) { scopeIn.push({ id: String(it.id || '').slice(0, 40), name: String(it.name || '').trim().slice(0, 80), amount: String(it.amount || '').replace(/\s+/g, ' ').trim().slice(0, 40), start, end, note: String(it.note || '').trim().slice(0, 200) }); continue; }
           const kind = SCHEDULE_KINDS.includes(it.kind) ? it.kind : 'machine';
           const entry = {
             id: String(it.id || '').slice(0, 40) || Math.random().toString(36).slice(2, 10),
@@ -359,8 +372,8 @@ module.exports = async function (context, req) {
             const unit = String(it.unit || '').replace(/\s+/g, ' ').trim().slice(0, 24);
             if (unit) { entry.unit = unit; entry.qty = 1; }
           }
-          // materials and scope items carry a free-text amount ("400 tons", "45,000 CY")
-          if (kind === 'material' || kind === 'scope') {
+          // materials carry a free-text amount ("400 tons")
+          if (kind === 'material') {
             const amount = String(it.amount || '').replace(/\s+/g, ' ').trim().slice(0, 40);
             if (amount) entry.amount = amount;
           }
@@ -371,6 +384,7 @@ module.exports = async function (context, req) {
         if (schedule.some((x) => !x.name)) return json(context, 400, { error: 'Every entry needs a name.' });
         const p = await updateProject(records, code, (x) => { x.schedule = schedule; x.scheduleSetBy = me.email; x.scheduleSetAt = new Date().toISOString(); });
         if (!p) return json(context, 404, { error: 'Project not found.' });
+        if (scopeIn.length) { try { await moveScope(records, p.code, scopeIn); } catch (e) { context.log.warn('projects scope divert: ' + (e.message || e)); } }
         return json(context, 200, { ok: true, schedule });
       }
 

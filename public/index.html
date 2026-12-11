@@ -438,10 +438,8 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-notes-ul li, #aj-notes-view p { font-size: 14.5px; line-height: 1.45; margin: 3px 0; overflow-wrap: anywhere; }
 .aj-bar.is-machine { background: var(--orange); }
 .aj-bar.is-person { background: #3b82f6; }
-.aj-bar.is-scope { background: #059669; }
 .aj-bar.is-material { background: #7c3aed; }
 .aj-trow.is-person .aj-dot { background: #3b82f6; }
-.aj-trow.is-scope .aj-dot { background: #059669; }
 .aj-trow.is-material .aj-dot { background: #7c3aed; }
 /* Operators are coloured by their rating wherever they show on the schedule:
    A green, B yellow, C red. Someone with no rating keeps the personnel blue. */
@@ -451,6 +449,11 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-bar.is-person.rt-A, .aj-bar.is-person.rt-B, .aj-bar.is-person.rt-C { background: var(--rt); color: var(--rt-ink); }
 .aj-trow.is-person.rt-A .aj-dot, .aj-trow.is-person.rt-B .aj-dot, .aj-trow.is-person.rt-C .aj-dot { background: var(--rt); }
 .aj-rt { display: inline-block; min-width: 9px; padding: 0 4px; margin-left: 6px; border-radius: 5px; background: var(--rt); color: var(--rt-ink); font-size: 10.5px; font-weight: 800; line-height: 16px; text-align: center; vertical-align: 1px; }
+/* Scope tab: dated notes of site knowledge */
+.aj-scnote { padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid var(--orange); border-radius: 10px; margin-bottom: 8px; background: var(--card, #fff); }
+.aj-scnote.can-edit { cursor: pointer; }
+.aj-scnote .aj-glabel { margin: 0; }
+.aj-scnote-text { font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; margin: 3px 0 4px; }
 /* ABC Operator Program tab */
 .abc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 8px; }
 .abc-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; background: var(--card, #fff); min-width: 0; }
@@ -495,7 +498,6 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-ai-ent { display: grid; grid-template-columns: 10px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
 .aj-ai-ent .aj-dot { width: 10px; height: 10px; border-radius: 50%; }
 .aj-ai-ent .aj-dot.person { background: #3b82f6; }
-.aj-ai-ent .aj-dot.scope { background: #059669; }
 .aj-ai-ent .aj-dot.material { background: #7c3aed; }
 .aj-ai-ent .nm { font-weight: 600; overflow-wrap: anywhere; }
 .aj-ai-ent .sub { font-size: 12px; color: var(--gray); }
@@ -2490,7 +2492,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
     </div>
     <div class="ewt-hint">Say or type who and what is going to a job — for example “Put two 657 scrapers, a D6 and a water truck on Prosper Retail starting Monday for three weeks. Gabriel Arriaga runs the D6.” Materials and scope items work too — “lime, 400 tons, the week of the 14th” or “mass grading through the end of January”. Check what it understood, then add it to the schedule.</div>
     <div class="aj-ai-row">
-      <textarea id="aj-ai-text" rows="3" placeholder="Who and what is going where, and when — machines, people, materials, scope…" autocomplete="off"></textarea>
+      <textarea id="aj-ai-text" rows="3" placeholder="Who and what is going where, and when — machines, people, materials…" autocomplete="off"></textarea>
       <button type="button" class="btn aj-ai-mic" id="aj-ai-mic" title="Talk instead of typing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg><span>Talk</span></button>
     </div>
     <div class="aj-ai-actions">
@@ -2528,7 +2530,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
       <div class="aj-types" id="aj-types" role="group" aria-label="Equipment shown in the job bars" style="display:none"></div>
       <div id="aj-list"><div class="empty">Loading…</div></div>
       <button type="button" class="btn btn-primary" id="aj-tv-exit" style="display:none">Exit wall display</button>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
     </div>
   </div>
   <div id="aj-detail" style="display:none">
@@ -2544,6 +2546,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
       <button type="button" role="tab" class="adm-cat" data-aj-tab="minutes">Minutes</button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="contacts">Contacts</button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="safety">Safety</button>
+      <button type="button" role="tab" class="adm-cat" data-aj-tab="scope">Scope <b id="aj-tab-scope"></b></button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="photos">Photos</button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="map">Map</button>
     </div>
@@ -2581,7 +2584,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <div id="aj-dsum" class="aj-tjs" style="align-self:center"></div>
       </div>
       <div id="aj-dboard"></div>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span id="aj-dhint">Tap a bar to edit it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-mt"></i>materials</span><span id="aj-dhint">Tap a bar to edit it</span></div>
     </div>
     <div class="ewt-section aj-form" id="aj-editor" style="display:none">
       <h3 id="aj-form-title">Add to the schedule</h3>
@@ -2589,7 +2592,6 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <button type="button" data-aj-kind="machine" class="on">Machine</button>
         <button type="button" data-aj-kind="person">Person</button>
         <button type="button" data-aj-kind="material">Material</button>
-        <button type="button" data-aj-kind="scope">Scope</button>
       </div>
       <div class="aj-namerow">
         <input type="text" id="aj-name" list="aj-names" placeholder="Machine — e.g. Scraper: CAT651" autocomplete="off">
@@ -2709,6 +2711,26 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <div class="aj-tasks-sum"><h3 style="margin:0">Safety records on this job</h3><span class="aj-tjs" id="aj-saf-sum"></span><button type="button" class="btn aj-mini" id="aj-saf-refresh" style="margin-left:auto">Refresh</button></div>
         <div class="ewt-hint">Every JHA, tailgate talk and incident report anyone has filed against this job, plus the job’s SSSP. Open PDF shows the signed copy.</div>
         <div id="aj-saf-list"><div class="empty">Loading…</div></div>
+      </div>
+    </div>
+    <div id="aj-pane-scope" style="display:none">
+      <div class="ewt-section">
+        <div class="aj-tasks-sum"><h3 style="margin:0">Scope notes</h3><span class="aj-tjs" id="aj-sc-count"></span></div>
+        <div class="ewt-hint">What the next person on this job needs to know about the site and the work — where to stay off, what not to grade, what was agreed. Dated, newest first.</div>
+        <div id="aj-sc-list" style="margin-top:10px"><div class="empty">Loading…</div></div>
+      </div>
+      <div class="ewt-section aj-form" id="aj-scform" style="display:none">
+        <h3 id="aj-scform-title">Add a scope note</h3>
+        <div class="aj-dates" style="grid-template-columns:1fr">
+          <label>Date<input type="date" id="aj-scform-date"></label>
+        </div>
+        <textarea id="aj-scform-text" rows="4" maxlength="1000" placeholder="e.g. Stay off the west side — don't fine grade the crane path"></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" id="aj-scform-save">Add note</button>
+          <button class="btn" id="aj-scform-cancel" style="display:none">Cancel</button>
+          <button class="btn" id="aj-scform-delete" style="display:none;margin-left:auto;color:var(--red);border-color:var(--red)">Delete</button>
+        </div>
+        <div id="aj-scform-msg" style="font-size:12.5px;font-weight:600;color:var(--red);min-height:16px;margin-top:6px"></div>
       </div>
     </div>
     <div id="aj-pane-photos" style="display:none">
@@ -9093,6 +9115,7 @@ function jbOpenProject(code, folder) {
       '<div style="font-size:12.5px;color:var(--gray)">' + escHTML(p.code) + '</div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto">' +
         '<button class="btn" id="jb-map-btn" style="flex-shrink:0" title="Site map from the KMZ / KML files in Takeoffs, with the geotech borings">Map</button>' +
+        '<button class="btn" id="jb-scope-btn" style="flex-shrink:0" title="Dated notes about the site and the work — where to stay off, what was agreed">Scope</button>' +
         '<button class="btn" id="jb-hub-btn" style="flex-shrink:0" title="Action items, notes, schedule and more for this job">Project hub</button>' +
         (window.EBCC_IS_ADMIN ? '<button class="btn" id="jb-archive-project" style="flex-shrink:0" title="' + (p.archived ? 'Put this job back on the project list and in the project searches' : 'Park a finished job: it moves to Deactivated projects and out of the project searches. Everything is kept.') + '">' + (p.archived ? 'Reactivate' : 'Deactivate') + '</button>' : '') +
         (window.EBCC_IS_ADMIN ? '<button class="btn" id="jb-delete-project" style="flex-shrink:0;color:var(--red);border-color:var(--red)">Delete project</button>' : '') +
@@ -9136,6 +9159,10 @@ function jbOpenProject(code, folder) {
   window.scrollTo(0, 0);
   document.getElementById('jb-hub-btn').onclick = () => {
     ajOpen(code, '', { origin: 'jobbooks', tab: 'tasks' });
+    document.querySelector('.tab[data-tab="activejobs"]').click();
+  };
+  document.getElementById('jb-scope-btn').onclick = () => {
+    ajOpen(code, '', { origin: 'jobbooks', tab: 'scope' });
     document.querySelector('.tab[data-tab="activejobs"]').click();
   };
   document.getElementById('jb-map-btn').onclick = () => {
@@ -11076,18 +11103,18 @@ function ajFillPeople(selected, keep) {
 }
 
 // What goes on a job's schedule. Machines carry a unit count, people can be linked
-// to a machine, materials and scope items carry a free-text amount ("400 tons").
+// to a machine, materials carry a free-text amount ("400 tons"). (Scope items were a
+// kind until 2026-12; they are dated notes on the job's Scope tab now, and the server
+// moves any that are left.)
 // An entry with a kind this copy of the app has never heard of reads as a machine.
 const AJ_KIND = {
   machine: { one: 'machine', many: 'machines', label: 'Machine', name: 'Machine — e.g. Scraper: CAT651', note: 'Note (optional) — shift, unit #…', missing: 'Enter the machine.' },
   person: { one: 'person', many: 'people', label: 'Person', name: 'Name — e.g. Maria Lopez', note: 'Note (optional) — shift, role…', missing: 'Enter the person\'s name.' },
   material: { one: 'material', many: 'materials', label: 'Material', name: 'Material — e.g. Lime', amount: 'Amount (optional) — e.g. 400 tons', note: 'Note (optional) — supplier, where it goes…', missing: 'Enter the material.' },
-  scope: { one: 'scope item', many: 'scope items', label: 'Scope item', name: 'Scope item — e.g. Mass grading', amount: 'Quantity (optional) — e.g. 45,000 CY', note: 'Note (optional) — area, who is doing it…', missing: 'Enter the scope item.' },
 };
-const AJ_KIND_ORDER = ['scope', 'machine', 'person', 'material'];   // top to bottom on the board
+const AJ_KIND_ORDER = ['machine', 'person', 'material'];   // top to bottom on the board
 // Starting suggestions; anything typed on any job's schedule is offered after that.
 const AJ_MATERIALS = ['Lime', 'Cement', 'Rock / base', 'Select fill', 'Import fill', 'Topsoil', 'Rip rap', 'Erosion control materials'];
-const AJ_SCOPES = ['Clear and grub', 'Demolition', 'Mass grading', 'Over-excavation', 'Building pad', 'Lime treatment', 'Fine grade', 'Curb backfill', 'Sidewalk grade', 'Topsoil spread', 'Erosion control'];
 function ajKindOf(e) { return Object.prototype.hasOwnProperty.call(AJ_KIND, e.kind) ? e.kind : 'machine'; }
 function ajIsPerson(e) { return e.kind === 'person'; }
 function ajIsMachine(e) { return ajKindOf(e) === 'machine'; }
@@ -11120,9 +11147,9 @@ function ajClashNote(e, code) {
 function ajLabel(e) { return e.name + (ajUnit(e) ? ' #' + ajUnit(e) : '') + (ajQty(e) > 1 ? ' ×' + ajQty(e) : ''); }
 // Units on the job: machines count by quantity, everything else one each.
 function ajCount(list, kind) { return list.filter(e => ajKindOf(e) === kind).reduce((n, e) => n + ajQty(e), 0); }
-// "3 machines · 4 people · 2 scope items · 1 material" — only what is there.
+// "3 machines · 4 people · 1 material" — only what is there.
 function ajMix(sched) {
-  return ['machine', 'person', 'scope', 'material'].map(k => { const n = ajCount(sched, k); return n ? n + ' ' + (n === 1 ? AJ_KIND[k].one : AJ_KIND[k].many) : ''; }).filter(Boolean).join(' · ');
+  return ['machine', 'person', 'material'].map(k => { const n = ajCount(sched, k); return n ? n + ' ' + (n === 1 ? AJ_KIND[k].one : AJ_KIND[k].many) : ''; }).filter(Boolean).join(' · ');
 }
 // Text on an entry's bar, and the line under its name.
 function ajBarLabel(e) { return (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (ajUnit(e) ? '#' + ajUnit(e) + ' · ' : '') + (e.note || (ajAmount(e) ? e.name + ' · ' + ajAmount(e) : e.name)); }
@@ -11485,7 +11512,7 @@ function ajOpen(code, entryId, opts) {
   ajCode = code; ajEditing = false; ajEditId = null; ajDay = ajToday();
   ajTab = opts.tab || (entryId ? 'schedule' : ajTab) || 'schedule';
   ajOrigin = opts.origin || '';
-  ajTaskFilter = 'all'; ajTformId = null; ajShowParked = false;
+  ajTaskFilter = 'all'; ajTformId = null; ajShowParked = false; ajScformReset();
   document.getElementById('aj-move-status').textContent = '';
   document.getElementById('aj-home').style.display = 'none';
   document.getElementById('aj-detail').style.display = '';
@@ -11520,7 +11547,7 @@ function ajRenderPane() {
     const on = b.getAttribute('data-aj-tab') === ajTab;
     b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  ['schedule', 'tasks', 'minutes', 'contacts', 'safety', 'photos', 'map'].forEach(k => {
+  ['schedule', 'tasks', 'minutes', 'contacts', 'safety', 'scope', 'photos', 'map'].forEach(k => {
     const el = document.getElementById('aj-pane-' + k); if (el) el.style.display = k === ajTab ? '' : 'none';
   });
   document.getElementById('aj-edit-toggle').style.display = ajTab === 'schedule' && ajCanSchedule(p) ? '' : 'none';
@@ -11533,6 +11560,9 @@ function ajRenderPane() {
   if (ajTab === 'safety') ajRenderSafety();
   if (ajTab === 'photos') ajRenderPhotos();
   if (ajTab === 'contacts') ajRenderContacts();
+  const scopeN = b ? (b.scopeNotes || []).length : 0;
+  document.getElementById('aj-tab-scope').textContent = scopeN ? String(scopeN) : '';
+  if (ajTab === 'scope') ajRenderScope();
   if (ajTab === 'map' && typeof window.ajmRender === 'function') window.ajmRender(p.code);
 }
 
@@ -11984,6 +12014,57 @@ function jbContactsFromSheet(code) {
   } });
 }
 
+// ---- Scope: dated notes of site knowledge, newest first ----
+// ("Stay off the west side, don't fine grade the crane path.") Everyone reads them;
+// admins and the job's schedule editors add and change them. They live on the job's
+// board (scopeNotes). Scope used to be a kind of schedule entry — the server turns
+// any such entry into a note here.
+function ajCanScope(p) { return !!window.EBCC_IS_ADMIN || ajCanSchedule(p); }
+let ajScformId = null;
+function ajScopeNotes(b) {
+  return ((b && b.scopeNotes) || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)) || String(y.at || '').localeCompare(String(x.at || '')));
+}
+function ajScformReset() {
+  ajScformId = null;
+  document.getElementById('aj-scform-title').textContent = 'Add a scope note';
+  document.getElementById('aj-scform-save').textContent = 'Add note';
+  document.getElementById('aj-scform-cancel').style.display = 'none';
+  document.getElementById('aj-scform-delete').style.display = 'none';
+  document.getElementById('aj-scform-date').value = ajToday();
+  document.getElementById('aj-scform-text').value = '';
+  document.getElementById('aj-scform-msg').textContent = '';
+}
+function ajScformLoad(n) {
+  ajScformId = n.id;
+  document.getElementById('aj-scform-title').textContent = 'Edit scope note';
+  document.getElementById('aj-scform-save').textContent = 'Save changes';
+  document.getElementById('aj-scform-cancel').style.display = '';
+  document.getElementById('aj-scform-delete').style.display = '';
+  document.getElementById('aj-scform-date').value = n.date;
+  document.getElementById('aj-scform-text').value = n.text;
+  document.getElementById('aj-scform-msg').textContent = '';
+  document.getElementById('aj-scform').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function ajRenderScope() {
+  const p = ajProj(); if (!p) return;
+  const can = ajCanScope(p);
+  const list = document.getElementById('aj-sc-list');
+  const b = AJ_BOARDS[p.code];
+  document.getElementById('aj-scform').style.display = can ? '' : 'none';
+  if (can && !ajScformId && !document.getElementById('aj-scform-date').value) document.getElementById('aj-scform-date').value = ajToday();
+  if (!b) { list.innerHTML = '<div class="empty">Loading…</div>'; document.getElementById('aj-sc-count').textContent = ''; return; }
+  const notes = ajScopeNotes(b);
+  document.getElementById('aj-sc-count').textContent = notes.length ? notes.length + ' note' + (notes.length === 1 ? '' : 's') : 'None yet';
+  const day = d => ajParse(d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  list.innerHTML = notes.length ? notes.map(n =>
+    '<div class="aj-scnote' + (can ? ' can-edit' : '') + '"' + (can ? ' data-aj-sc-edit="' + escAttr(n.id) + '" role="button" tabindex="0" title="Tap to edit"' : '') + '>' +
+      '<div class="aj-glabel">' + escHTML(day(n.date)) + '</div>' +
+      '<div class="aj-scnote-text">' + escHTML(n.text) + '</div>' +
+      '<div class="aj-tjs">' + escHTML((n.src === 'schedule' ? 'Moved from the schedule' : (n.by && n.by.name) || '') + (n.editedBy ? ' · edited by ' + n.editedBy.name : '')) + '</div>' +
+    '</div>').join('')
+    : '<div class="empty">' + (can ? 'No scope notes yet — add the first one below.' : 'No scope notes yet.') + '</div>';
+}
+
 // ---- Contacts ----
 function ajTelHref(phone) { const d = String(phone || '').replace(/[^0-9+]/g, ''); return d ? 'tel:' + d : ''; }
 function ajRenderContacts() {
@@ -12110,7 +12191,7 @@ function ajRenderDetail() {
   document.getElementById('aj-dsum').textContent = ajMix(sched);
   const byStart = (a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name);
   const ofKind = k => sched.filter(e => ajKindOf(e) === k).sort(byStart);
-  const scopes = ofKind('scope'), machines = ofKind('machine'), people = ofKind('person'), materials = ofKind('material');
+  const machines = ofKind('machine'), people = ofKind('person'), materials = ofKind('material');
   const linked = (mid) => people.filter(e => e.linkId === mid);
   const loose = people.filter(e => !ajLinkedTo(e, sched));
   const rows = [];
@@ -12122,10 +12203,6 @@ function ajRenderDetail() {
       bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e) + ajRtCls(e), attrs: attrs, label: ajBarLabel(e) },
     };
   };
-  if (scopes.length) {
-    rows.push({ group: 'Scope (' + scopes.length + ')' });
-    scopes.forEach(e => rows.push(rowFor(e, '', ajSub(e))));
-  }
   if (machines.length) {
     rows.push({ group: 'Machines (' + ajCount(sched, 'machine') + ')' });
     machines.forEach(mc => {
@@ -12143,7 +12220,7 @@ function ajRenderDetail() {
     materials.forEach(e => rows.push(rowFor(e, '', ajSub(e))));
   }
   const box = document.getElementById('aj-dboard');
-  if (!rows.length) { box.innerHTML = '<div class="empty">Nothing scheduled yet.' + (canSched ? ' Tap Edit to add machines, people, materials and scope items.' : '') + '</div>'; return; }
+  if (!rows.length) { box.innerHTML = '<div class="empty">Nothing scheduled yet.' + (canSched ? ' Tap Edit to add machines, people and materials.' : '') + '</div>'; return; }
   ajMountBoard(box, ajBoardHtml(rows, 'On site'));
   if (ajEditing) { ajFillNames(p); ajFillLinks(p); }
 }
@@ -12159,7 +12236,6 @@ function ajFillNames(p) {
     lib.forEach(e => { if (!/^Labor:/i.test(e.name)) names.add(e.name); });
   }
   if (ajKind === 'material') AJ_MATERIALS.forEach(n => names.add(n));
-  if (ajKind === 'scope') AJ_SCOPES.forEach(n => names.add(n));
   (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajKindOf(e) === ajKind) names.add(e.name); }));
   dl.innerHTML = Array.from(names).sort().map(n => '<option value="' + escAttr(n) + '">').join('');
   const k = AJ_KIND[ajKind];
@@ -12361,7 +12437,7 @@ function ajAiApply() {
     if (op) x.empId = op.id;
     added.push(x);
   });
-  pr.entries.filter(e => e.kind === 'material' || e.kind === 'scope').forEach(e => {
+  pr.entries.filter(e => e.kind === 'material').forEach(e => {
     const x = { id: Math.random().toString(36).slice(2, 10), kind: e.kind, name: e.name, qty: 1, linkId: '', start: e.start, end: e.end || '', note: e.note || '' };
     if (ajAmount(e)) x.amount = ajAmount(e);
     added.push(x);
@@ -12605,6 +12681,40 @@ function ajSaveSchedule(next) {
       .then(out => { if (!out.ok) { alert((out.j && out.j.error) || 'Could not delete.'); return; } ajLoadPhotos(code, true); });
   });
   document.getElementById('aj-saf-refresh').addEventListener('click', () => { if (ajCode) { ajLoadSafety(ajCode, true); ajRenderSafety(); } });
+  // Scope pane
+  const scPane = document.getElementById('aj-pane-scope');
+  const scOpen = e => {
+    const p = ajProj(); const row = e.target.closest('[data-aj-sc-edit]');
+    if (!p || !row || !ajCanScope(p)) return false;
+    const n = ((AJ_BOARDS[p.code] || {}).scopeNotes || []).find(x => x.id === row.getAttribute('data-aj-sc-edit'));
+    if (n) ajScformLoad(n);
+    return true;
+  };
+  scPane.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-aj-sc-edit]')) { e.preventDefault(); scOpen(e); } });
+  scPane.addEventListener('click', e => {
+    const p = ajProj(); if (!p) return;
+    if (scOpen(e)) return;
+    if (e.target.id === 'aj-scform-cancel') { ajScformReset(); return; }
+    const msg = document.getElementById('aj-scform-msg');
+    if (e.target.id === 'aj-scform-delete') {
+      if (!ajScformId || !confirm('Delete this scope note for everyone?')) return;
+      ajBoardPost({ mode: 'deleteScope', code: p.code, id: ajScformId }).then(out => {
+        if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not delete.'; return; }
+        ajScformReset(); ajAdoptBoard(p.code, out.j.board); ajRenderPane();
+      });
+      return;
+    }
+    if (e.target.id === 'aj-scform-save') {
+      const note = { id: ajScformId || '', date: document.getElementById('aj-scform-date').value, text: document.getElementById('aj-scform-text').value.trim() };
+      if (!note.date) { msg.textContent = 'Pick the date.'; return; }
+      if (!note.text) { msg.textContent = 'Write the note first.'; document.getElementById('aj-scform-text').focus(); return; }
+      msg.textContent = '';
+      ajBoardPost({ mode: 'upsertScope', code: p.code, note: note }).then(out => {
+        if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save — check your connection.'; return; }
+        ajScformReset(); ajAdoptBoard(p.code, out.j.board); ajRenderPane();
+      });
+    }
+  });
   // Contacts pane
   const conPane = document.getElementById('aj-pane-contacts');
   conPane.addEventListener('click', e => {
