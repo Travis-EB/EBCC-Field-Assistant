@@ -11,14 +11,20 @@
 //   /api/operators { mode: 'import', table }. tableToRows() below turns that
 //   table into operator rows; shared/operators.js merges them into the list.
 //
-// THE ONLY PART THAT IS A GUESS is the column names. No real Clue export has been
-// seen yet, so COLUMNS lists the headings such a report is likely to use. When a
-// real export is in hand:
-//   1. open it, look at the header row;
-//   2. add any heading that is missing to the right list in COLUMNS;
-//   3. if the grade is not a plain A / B / C in one cell, fix gradeOf().
-// Nothing else needs to change. If Clue ever ships an API, replace the import
-// with a call here and keep returning the same rows.
+// WHAT A CLUE EXPORT LOOKS LIKE. Clue's People directory export
+// (people_directory_<date>.csv, first seen 2026-12-11) has these headings:
+//   Name, User Code, Role Name, User Status, Job Title, Pay Class,
+//   Associated Projects, crew, Email, Phone Number, Operational Status, Clock In Status
+// From it the import takes the name, Job Title, Email, Phone Number, the state out
+// of Pay Class ("Operator TX", "Foreman CA") and whether the person is Active. It
+// has NO grade column: the A / B / C ratings are not kept in Clue, so importing the
+// directory adds people and fills in contact details, and never changes a rating.
+// Ratings come from a list with a Grade column (or are set by hand in the tab).
+// COLUMNS also lists other headings a report might use. For a different report:
+//   1. look at its header row and add any heading that is missing to COLUMNS;
+//   2. if the grade is not a plain A / B / C in one cell, fix gradeOf().
+// If Clue ever ships an API, replace the import with a call here and keep
+// returning the same rows.
 // ============================================================================
 
 // field -> the headings (lower case, punctuation ignored) that feed it
@@ -29,7 +35,8 @@ const COLUMNS = {
   rating: ['rating', 'grade', 'abc', 'abc rating', 'abc grade', 'operator grade', 'operator rating', 'operator class', 'abc class'],
   phone: ['phone', 'cell', 'cell phone', 'mobile', 'mobile phone', 'phone number', 'cell number'],
   email: ['email', 'e-mail', 'email address', 'work email'],
-  state: ['state', 'region', 'office', 'work state', 'division'],
+  state: ['state', 'pay class', 'region', 'office', 'work state', 'division'],
+  status: ['user status', 'employee status', 'status'],
   title: ['title', 'job title', 'position', 'role', 'craft', 'trade'],
 };
 const norm = (h) => String(h == null ? '' : h).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -49,15 +56,26 @@ function nameOf(v) {
   if (s && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
   return s;
 }
+// Clue writes a cell as +17145550100; on the list it reads (714) 555-0100. Anything
+// that is not a ten-digit US number is left as it came.
+function phoneOf(v) {
+  const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const d = s.replace(/[^0-9]/g, '');
+  const ten = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+  return /^\+?1?[0-9 ().-]+$/.test(s) && ten.length === 10 ? '(' + ten.slice(0, 3) + ') ' + ten.slice(3, 6) + '-' + ten.slice(6) : s;
+}
 function stateOf(v) {
   const s = String(v == null ? '' : v).trim().toUpperCase();
   if (s === 'TX' || s === 'TEXAS' || /^TX\b/.test(s)) return 'TX';
   if (s === 'CA' || s === 'CALIFORNIA' || /^CA\b/.test(s)) return 'CA';
-  return '';
+  // Clue's Pay Class carries the state at the end: "Operator TX", "Grade Checker CA"
+  const m = /\b(TX|CA)$/.exec(s);
+  return m ? m[1] : '';
 }
 
 // table = [[cell, …], …] with the header row somewhere in the first ten rows.
-// Returns { rows: [{ name, rating, phone, email, state, title }], columns: { field: heading }, skipped }
+// Returns { rows: [{ name, rating, phone, email, state, title, active? }], columns: { field: heading }, skipped }
+// (active: false only when the export has a status column and the person is not Active)
 // or { error } when no name column can be found.
 function tableToRows(table) {
   const t = (Array.isArray(table) ? table : []).filter((r) => Array.isArray(r)).slice(0, 5000);
@@ -77,11 +95,13 @@ function tableToRows(table) {
   t.slice(head + 1).forEach((r) => {
     const name = nameOf(map.name != null ? cell(r, 'name') : (cell(r, 'first') + ' ' + cell(r, 'last')));
     if (!name) { if (r.some((c) => String(c == null ? '' : c).trim())) skipped++; return; }
-    rows.push({ name, rating: gradeOf(cell(r, 'rating')), phone: cell(r, 'phone'), email: cell(r, 'email').toLowerCase(), state: stateOf(cell(r, 'state')), title: cell(r, 'title') });
+    const row = { name, rating: gradeOf(cell(r, 'rating')), phone: phoneOf(cell(r, 'phone')), email: cell(r, 'email').toLowerCase(), state: stateOf(cell(r, 'state')), title: cell(r, 'title') };
+    if (map.status != null && cell(r, 'status') && !/^active$/i.test(cell(r, 'status'))) row.active = false;
+    rows.push(row);
   });
   const columns = {};
   Object.keys(map).forEach((f) => { columns[f] = String(t[head][map[f]]); });
   return { rows, columns, skipped };
 }
 
-module.exports = { COLUMNS, gradeOf, nameOf, stateOf, tableToRows };
+module.exports = { COLUMNS, gradeOf, nameOf, stateOf, phoneOf, tableToRows };

@@ -102,6 +102,53 @@ const list = async (user) => (await h.call('operators', user, {})).body;
     assert.deepStrictEqual(names, ['Jo Placeholder', 'Robin Sample', 'Sam Example']);
   });
 
+  console.log('the Clue People directory export');
+  // the headings of Clue's people_directory export; the people are made up
+  const directory = [
+    ['Name', 'User Code', 'Role Name', 'User Status', 'Job Title', 'Pay Class', 'Associated Projects', 'crew', 'Email', 'Phone Number', 'Operational Status', 'Clock In Status'],
+    ['Sam Quincy Example', '20001', 'Operator (All Projects)', 'Active', 'Operator', 'Operator TX', 'Job One +2', '', 'sam@example.com', '+15555550100', 'Active Today', ''],
+    ['Robin Sample Jr.', '20002', 'Standard (All Projects)', 'Active', 'Operator', 'Operator CA', 'Job, With A Comma +1', '', 'Robin.S@Example.com', '+15555550111', '', ''],
+    ['Jo Placeholder', '20003', 'Standard (All Projects)', 'Inactive', 'Laborer', 'Laborer TX', '', '', '', '+15555550122', '', ''],
+    ['Lee (Bud) Foreman', '20004', 'Foreman', 'Active', 'Foreman', 'Foreman TX', 'Job One', '', 'lee@example.com', '+15555550133', 'Active Today', ''],
+  ];
+  await ok('its columns are read: title, state out of Pay Class, cell, email, who is not active — and no grade', () => {
+    const res = clue.tableToRows(directory);
+    assert.deepStrictEqual(res.columns, { name: 'Name', status: 'User Status', title: 'Job Title', state: 'Pay Class', email: 'Email', phone: 'Phone Number' });
+    assert.deepStrictEqual(res.rows[0], { name: 'Sam Quincy Example', rating: '', phone: '(555) 555-0100', email: 'sam@example.com', state: 'TX', title: 'Operator' });
+    assert.strictEqual(clue.phoneOf('555-0111'), '555-0111', 'not ten digits: left as it came'); assert.strictEqual(clue.phoneOf('714.555.0100 x12'), '714.555.0100 x12'); assert.strictEqual(clue.phoneOf('(714) 555-0100'), '(714) 555-0100');
+    assert.strictEqual(res.rows[1].state, 'CA'); assert.strictEqual(res.rows[1].email, 'robin.s@example.com');
+    assert.strictEqual(res.rows[2].active, false); assert.ok(!('active' in res.rows[0]));
+    assert.strictEqual(clue.stateOf('Grade Checker CA'), 'CA'); assert.strictEqual(clue.stateOf('Foreman TX'), 'TX'); assert.strictEqual(clue.stateOf('Operator'), '');
+  });
+  await ok('people already rated keep their name and rating and gain the details; the rest come in not rated', async () => {
+    const before = {}; (await list(admin)).operators.forEach((o) => { before[o.name] = o; });
+    assert.strictEqual(before['Sam Example'].rating, 'A'); assert.strictEqual(before['Robin Sample'].rating, 'A');
+    const r = await post('operators', admin, { mode: 'import', table: directory });
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual([r.body.import.added, r.body.import.updated, r.body.import.rated], [1, 3, 0]);
+    const by = {}; r.body.operators.forEach((o) => { by[o.name] = o; });
+    assert.ok(!by['Sam Quincy Example'], 'the middle name did not make a second Sam');
+    assert.deepStrictEqual([by['Sam Example'].id, by['Sam Example'].rating, by['Sam Example'].state, by['Sam Example'].phone, by['Sam Example'].title], [before['Sam Example'].id, 'A', 'TX', '(555) 555-0100', 'Blade operator'], 'same person, same rating; state and cell from Clue; the title he was given stays');
+    assert.strictEqual(by['Robin Sample'].rating, 'A'); assert.strictEqual(by['Robin Sample'].email, 'robin.s@example.com'); assert.strictEqual(by['Robin Sample'].phone, '(555) 555-0111');
+    assert.strictEqual(by['Jo Placeholder'].active, false, 'not Active in Clue');
+    assert.deepStrictEqual([by['Lee (Bud) Foreman'].rating, by['Lee (Bud) Foreman'].state, by['Lee (Bud) Foreman'].title], ['', 'TX', 'Foreman'], 'new: not rated');
+  });
+  await ok('a later export finds the same people by email, whatever the name says', async () => {
+    const r = await post('operators', admin, { mode: 'import', rows: [{ name: 'Leland Foreman', email: 'LEE@example.com', title: 'Superintendent', phone: '555-0199' }] });
+    assert.deepStrictEqual([r.body.import.added, r.body.import.updated], [0, 1]);
+    const lee = r.body.operators.find((o) => o.email === 'lee@example.com');
+    assert.strictEqual(lee.name, 'Lee (Bud) Foreman', 'the name on the list stays'); assert.strictEqual(lee.title, 'Foreman', 'and so does the title');
+  });
+  await ok('a loose name match needs exactly one person to fit', () => {
+    const ops = require(path.join(apiDir, 'shared/operators.js'));
+    const people = [{ name: 'Pat Sample' }, { name: 'Pat Lee Sample' }, { name: 'Chris Example' }];
+    assert.strictEqual(ops.matchOp(people, { name: 'Pat Sample' }).name, 'Pat Sample', 'the same name wins');
+    assert.strictEqual(ops.matchOp(people, { name: 'Pat Ray Sample' }).name, 'Pat Sample', 'only "Pat Sample" has all its words in it');
+    assert.strictEqual(ops.matchOp([{ name: 'Pat Ann Sample' }, { name: 'Pat Lee Sample' }], { name: 'Pat Sample' }), null, 'two fit: no match');
+    assert.strictEqual(ops.matchOp(people, { name: 'Dana Example' }), null, 'a shared last name is not a match');
+    assert.strictEqual(ops.matchOp(people, { name: 'Chris Q. Example Jr.' }).name, 'Chris Example');
+  });
+
   console.log('on the schedule');
   await ok('a person entry keeps the operator it was picked from; machines never carry one', async () => {
     const r = await post('projects', ed, { mode: 'setSchedule', code: A, schedule: [

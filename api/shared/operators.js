@@ -49,41 +49,60 @@ function publicOp(op, full) {
   return out;
 }
 
-// Merge imported rows into the list — additive, by name. Someone not on the list is
-// added; someone on it gets the import's rating and any field the import has a value
-// for (a blank in the import never wipes what is there). Nobody is removed: a person
-// missing from an export stays until an admin takes them off.
+// Who on the list a person ({ name, email }) is: by email first, then by the same
+// name, then by a looser name match — Clue carries middle names ("Casey Bates
+// McKinney") where the crews write "Casey McKinney". Loose means: same first name,
+// and every word of the shorter name is in the longer one; it only counts when
+// exactly one person on the list fits. null when nobody does.
+function matchOp(list, who) {
+  const email = String((who && who.email) || '').toLowerCase();
+  if (email) { const hit = list.find((op) => op.email && op.email === email); if (hit) return hit; }
+  const key = nameKey(who && who.name);
+  if (!key) return null;
+  const same = list.find((op) => nameKey(op.name) === key);
+  if (same) return same;
+  const words = key.split(' ');
+  if (words.length < 2) return null;
+  const fits = list.filter((op) => {
+    const w = nameKey(op.name).split(' ');
+    if (w.length < 2 || w.length === words.length || w[0] !== words[0]) return false;
+    const small = w.length < words.length ? w : words, big = w.length < words.length ? words : w;
+    return small.every((x) => big.includes(x));
+  });
+  return fits.length === 1 ? fits[0] : null;
+}
+
+// Merge imported rows into the list — additive. Someone not on the list (see matchOp)
+// is added. Someone on it keeps their name; they get the import's rating, state, cell
+// and email where the import has a value (a blank in the import never wipes what is
+// there), and its title only when they have none — a title somebody gave them is not
+// replaced by Clue's job title. An import with a status column marks people who are
+// not Active as inactive. Nobody is removed: a person missing from an export stays
+// until an admin takes them off.
 // Returns { added, updated, unchanged }.
 function mergeImport(doc, rows, now, by) {
-  const byKey = new Map(doc.data.map((op) => [nameKey(op.name), op]));
   let added = 0, updated = 0, unchanged = 0;
   rows.forEach((raw) => {
     const row = cleanOp(raw);
-    if (!row) return;
-    const key = nameKey(row.name);
-    if (!key) return;
-    const cur = byKey.get(key);
+    if (!row || !nameKey(row.name)) return;
+    const active = !(raw && raw.active === false);
+    const cur = matchOp(doc.data, row);
     if (!cur) {
       if (doc.data.length >= CAP) return;
-      const op = Object.assign({ id: newId() }, row, { active: true, src: 'import', createdAt: now, updatedAt: now, updatedBy: by });
-      doc.data.push(op); byKey.set(key, op); added++;
+      doc.data.push(Object.assign({ id: newId() }, row, { active, src: 'import', createdAt: now, updatedAt: now, updatedBy: by }));
+      added++;
       return;
     }
     let changed = false;
-    ['rating', 'state', 'title', 'phone', 'email'].forEach((f) => { if (row[f] && row[f] !== (cur[f] || '')) { cur[f] = row[f]; changed = true; } });
-    if (cur.active === false) { cur.active = true; changed = true; }
+    ['rating', 'state', 'phone', 'email'].forEach((f) => { if (row[f] && row[f] !== (cur[f] || '')) { cur[f] = row[f]; changed = true; } });
+    if (row.title && !cur.title) { cur.title = row.title; changed = true; }
+    if ((cur.active !== false) !== active) { cur.active = active; changed = true; }
     if (changed) { cur.updatedAt = now; cur.updatedBy = by; updated++; } else unchanged++;
   });
   return { added, updated, unchanged };
 }
 
-// The operator behind a person: by email first, then by name. null when not on the list.
-function findOp(doc, who) {
-  const list = (doc && doc.data) || [];
-  const email = String((who && who.email) || '').toLowerCase();
-  if (email) { const hit = list.find((op) => op.email && op.email === email); if (hit) return hit; }
-  const key = nameKey(who && who.name);
-  return (key && list.find((op) => nameKey(op.name) === key)) || null;
-}
+// The operator behind a person (a job's foreman, say): null when not on the list.
+function findOp(doc, who) { return matchOp((doc && doc.data) || [], who); }
 
-module.exports = { DOC_ID, DOC_PK, CAP, RATINGS, readOps, emptyOps, cleanOp, publicOp, mergeImport, findOp, nameKey, newId };
+module.exports = { DOC_ID, DOC_PK, CAP, RATINGS, readOps, emptyOps, cleanOp, publicOp, matchOp, mergeImport, findOp, nameKey, newId };
