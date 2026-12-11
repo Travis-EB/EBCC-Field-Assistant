@@ -66,6 +66,10 @@ $projectsTpl = @'
 "deleted":[{"code":"25-033-02","name":"DISTRICT 6 NORTH","state":"CA","deletedAt":"2026-11-20T10:00:00Z","deletedBy":"travis@earthbasics.net","fileCount":7,"totalSize":5400000}]}
 '@
 $script:projects = ([regex]::Replace($projectsTpl, '\{\{d([+-]\d+)\}\}', { param($m) (Get-Date).AddDays([int]$m.Groups[1].Value).ToString('yyyy-MM-dd') })) | ConvertFrom-Json
+# The operator list (see api/operators). Example people only; Gabriel on the sample schedule is deliberately not on it.
+$script:ops = '[{"id":"op1","name":"Maria Lopez","rating":"A","state":"TX","title":"Foreman","phone":"214-555-0101","email":"maria.lopez@earthbasics.net","src":"manual"},{"id":"op2","name":"Ben Carter","rating":"B","state":"TX","title":"Blade operator","phone":"","email":"","src":"manual"},{"id":"op3","name":"Sam Example","rating":"C","state":"CA","title":"Scraper operator","phone":"","email":"","src":"import"},{"id":"op4","name":"Robin Sample","rating":"A","state":"CA","title":"Blade operator","phone":"","email":"","src":"import"},{"id":"op5","name":"Jo Placeholder","rating":"","state":"","title":"Laborer","phone":"","email":"","src":"import"}]' | ConvertFrom-Json
+$script:opsImportedAt = ''
+function Ops-Json { return '"operators":' + (ConvertTo-Json -InputObject @($script:ops | Sort-Object name) -Depth 4 -Compress) + ',"updatedAt":"","importedAt":"' + $script:opsImportedAt + '","importedBy":"' + $(if ($script:opsImportedAt) { 'Travis Pecoy' } else { '' }) + '"' }
 # Mock per-job board (Active Jobs hub). Mutated in memory by POST /api/project-board.
 $d0 = (Get-Date).ToString('yyyy-MM-dd'); $dm3 = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd'); $dp4 = (Get-Date).AddDays(4).ToString('yyyy-MM-dd'); $dm1 = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
 $boardJson = '{"id":"board:26-292-03","type":"project_board","code":"26-292-03","tasks":[' +
@@ -274,6 +278,27 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/schedule-assist') {
         $d1 = (Get-Date).AddDays(3).ToString('yyyy-MM-dd'); $d2 = (Get-Date).AddDays(23).ToString('yyyy-MM-dd')
         $json = '{"ok":true,"project":{"code":"26-292-03","name":"PROSPER RETAIL"},"summary":"Two CAT657 scrapers, a D6 dozer and a water truck go to Prosper Retail for three weeks starting ' + $d1 + ', with Gabriel Arriaga on the D6.","questions":["Who runs the scrapers?"],"entries":[{"kind":"machine","name":"Scraper: CAT657","qty":2,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Dozer: CAT D6","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"machine","name":"Water Truck","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""},{"kind":"person","name":"Gabriel Arriaga","qty":1,"start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":"Dozer: CAT D6"},{"kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"' + $d1 + '","end":"","note":"north lot","linkName":""},{"kind":"scope","name":"Mass grading","qty":1,"amount":"","start":"' + $d1 + '","end":"' + $d2 + '","note":"","linkName":""}]}'
+      } elseif ($path -eq '/api/operators' -and $req.HttpMethod -eq 'POST') {
+        $ro = New-Object IO.StreamReader($req.InputStream); $ob = ($ro.ReadToEnd() | ConvertFrom-Json); $ro.Close()
+        $impJson = ''
+        if ($ob.mode -eq 'upsert') {
+          $o = $ob.operator; $cur = $null; if ($o.id) { $cur = $script:ops | Where-Object { $_.id -eq $o.id } }
+          if ($cur) { foreach ($k in 'name', 'rating', 'state', 'title', 'phone', 'email') { $cur.$k = [string]$o.$k }; if ($o.active -eq $false) { $cur | Add-Member -NotePropertyName active -NotePropertyValue $false -Force } else { $cur.PSObject.Properties.Remove('active') } }
+          else { $script:ops = @($script:ops) + [pscustomobject]@{ id = ('op' + (New-BoardId)); name = [string]$o.name; rating = [string]$o.rating; state = [string]$o.state; title = [string]$o.title; phone = [string]$o.phone; email = [string]$o.email; src = 'manual' } }
+        } elseif ($ob.mode -eq 'remove') { $script:ops = @($script:ops | Where-Object { $_.id -ne $ob.id }) }
+        elseif ($ob.mode -eq 'import') {
+          # the mock does not read the table: it pretends the export held two new people and one changed grade
+          $impJson = ',"import":{"found":3,"added":2,"updated":1,"unchanged":0,"rated":3,"skipped":0,"columns":{"name":"Employee Name","rating":"Operator Grade","state":"State"}}'
+          if ($ob.PSObject.Properties['dryRun'] -and $ob.dryRun) { $impJson += ',"dryRun":true' }
+          else {
+            ($script:ops | Where-Object { $_.id -eq 'op2' }).rating = 'A'
+            $script:ops = @($script:ops) + [pscustomobject]@{ id = 'op8'; name = 'Pat Import'; rating = 'B'; state = 'TX'; title = ''; phone = ''; email = ''; src = 'import' } + [pscustomobject]@{ id = 'op9'; name = 'Lee Import'; rating = 'C'; state = 'CA'; title = ''; phone = ''; email = ''; src = 'import' }
+            $script:opsImportedAt = (Get-Date).ToUniversalTime().ToString('o')
+          }
+        }
+        $json = '{"ok":true' + $impJson + ',' + (Ops-Json) + '}'
+      } elseif ($path -eq '/api/operators') {
+        $json = '{' + (Ops-Json) + '}'
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'GET') {
         if ($req.Url.Query -like '*code=26-292-03*') { $json = '{"board":' + (Board-Json) + '}' }
         elseif ($script:startBoards.ContainsKey([string]$req.QueryString['code'])) { $json = '{"board":' + (ConvertTo-Json -InputObject $script:startBoards[[string]$req.QueryString['code']] -Depth 10 -Compress) + '}' }

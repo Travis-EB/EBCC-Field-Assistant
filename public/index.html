@@ -451,6 +451,20 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-bar.is-person.rt-A, .aj-bar.is-person.rt-B, .aj-bar.is-person.rt-C { background: var(--rt); color: var(--rt-ink); }
 .aj-trow.is-person.rt-A .aj-dot, .aj-trow.is-person.rt-B .aj-dot, .aj-trow.is-person.rt-C .aj-dot { background: var(--rt); }
 .aj-rt { display: inline-block; min-width: 9px; padding: 0 4px; margin-left: 6px; border-radius: 5px; background: var(--rt); color: var(--rt-ink); font-size: 10.5px; font-weight: 800; line-height: 16px; text-align: center; vertical-align: 1px; }
+/* ABC Operator Program tab */
+.abc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 8px; }
+.abc-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; background: var(--card, #fff); min-width: 0; }
+.abc-row.can-edit { cursor: pointer; }
+.abc-row.is-off { opacity: .55; }
+.abc-row > div:first-child { min-width: 0; }
+.abc-name { font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
+.abc-badge { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 800; font-size: 15px; background: var(--rt, var(--light-gray)); color: var(--rt-ink, var(--gray)); }
+.abc-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 10px; }
+.abc-form-grid .seg { margin: 0 0 8px; }
+.abc-import-out { font-size: 13px; line-height: 1.45; margin-top: 8px; }
+.abc-import-out .is-bad { color: var(--red); font-weight: 600; }
+/* A nav tab whose icon has not been picked yet: an empty slot the size of an icon. */
+.tab-noicon { width: 17px; height: 17px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 .aj-legend i.rt-A, .aj-legend i.rt-B, .aj-legend i.rt-C, .aj-ai-ent .aj-dot.rt-A, .aj-ai-ent .aj-dot.rt-B, .aj-ai-ent .aj-dot.rt-C { background: var(--rt); }
 .aj-bar.clip-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .aj-bar.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; -webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent); }
@@ -2222,6 +2236,8 @@ body.tv-mode .aj-legend { font-size: 14px; }
   body.nav-collapsed .tab > :not(svg) { display: none; }
   body.nav-collapsed .tab { justify-content: center; padding: 11px 0; font-size: 0; }
   body.nav-collapsed .tab svg { width: 20px; height: 20px; }
+  body.nav-collapsed .tab-noicon { width: 24px; height: 20px; }
+  body.nav-collapsed .tab-noicon::before { content: attr(data-short); font-size: 9.5px; font-weight: 800; letter-spacing: .02em; }
   body.nav-collapsed .nav-group { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
   body.nav-collapsed .nav-group:last-child { border-bottom: none; }
   .tab-content.has-rail.active {
@@ -2358,6 +2374,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
   <div class="nav-group">
     <div class="nav-group-label">Project Management</div>
     <button class="tab" data-tab="activejobs" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M6 12h3l2-4 3 8 2-4h2"/></svg>Schedule</button>
+    <button class="tab" data-tab="abc" role="tab" aria-selected="false"><span class="tab-noicon" data-short="ABC" aria-hidden="true"></span>ABC Operator Program</button>
   </div>
   <div class="nav-group">
     <div class="nav-group-label">Settings</div>
@@ -2715,6 +2732,54 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <button class="btn btn-primary" id="aj-unretention" style="display:none">Put back on the schedule</button>
         <button class="btn" id="aj-deactivate" style="color:var(--red);border-color:var(--red)" title="For a job that was added by mistake">Remove from the schedule</button>
       </div>
+    </div>
+  </div>
+</section>
+
+<section class="tab-content" id="tab-abc">
+  <div class="ewt-section">
+    <h3>ABC Operator Program</h3>
+    <div class="ewt-hint">Every operator and their rating — A is the top grade. This is the same list the Schedule picks people from.</div>
+    <input type="search" id="abc-q" class="adm-search" placeholder="Search a name…" autocomplete="off" style="margin:8px 0">
+    <div class="adm-filters" id="abc-rating" style="margin:0 0 6px"></div>
+    <div class="adm-filters" id="abc-state" style="margin:0 0 10px"></div>
+    <div id="abc-list"><div class="empty">Loading…</div></div>
+    <div id="abc-meta" class="aj-tjs" style="white-space:normal;margin-top:8px"></div>
+  </div>
+  <div class="admin-only" id="abc-admin" style="display:none">
+    <div class="ewt-section aj-form">
+      <h3 id="abc-form-title">Add an operator</h3>
+      <div class="ewt-hint">Admins keep the list here; everyone else sees this tab read-only. Tap a name above to change it.</div>
+      <div class="abc-form-grid" style="margin-top:8px">
+        <input type="text" id="abc-name" placeholder="Name" maxlength="80" autocomplete="off">
+        <input type="text" id="abc-title" placeholder="Title (optional) — e.g. Blade operator" maxlength="60" autocomplete="off">
+        <div class="seg" id="abc-f-rating" role="group" aria-label="Rating"><button type="button" data-v="A">A</button><button type="button" data-v="B">B</button><button type="button" data-v="C">C</button><button type="button" data-v="" class="on">None</button></div>
+        <div class="seg" id="abc-f-state" role="group" aria-label="State"><button type="button" data-v="TX">Texas</button><button type="button" data-v="CA">California</button><button type="button" data-v="" class="on">Either</button></div>
+        <input type="tel" id="abc-phone" placeholder="Cell (optional)" maxlength="30" autocomplete="off">
+        <input type="email" id="abc-email" placeholder="Email (optional)" maxlength="120" autocomplete="off" autocapitalize="off">
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:2px 0 10px"><input type="checkbox" id="abc-active" checked> Active — shows on this list and in the Schedule's dropdown</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" id="abc-save">Add</button>
+        <button class="btn" id="abc-cancel" style="display:none">Cancel</button>
+        <button class="btn" id="abc-remove" style="display:none;margin-left:auto;color:var(--red);border-color:var(--red)">Remove from the list</button>
+      </div>
+      <div id="abc-form-msg" style="font-size:12.5px;font-weight:600;color:var(--red);min-height:16px;margin-top:6px"></div>
+    </div>
+    <div class="ewt-section aj-form">
+      <h3>Import from a Clue export</h3>
+      <div class="ewt-hint">Clue has no connection to this app, so the list comes across as a spreadsheet. Export the employee list from Clue with a name column and the A / B / C grade (cell, state and title too if it has them), then pick the .xlsx or .csv here — or paste the rows, headings included. An import adds people and updates ratings by name. It never removes anyone and never blanks a phone or title that is already here.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
+        <label class="btn" style="cursor:pointer">Pick a file<input type="file" id="abc-file" accept=".xlsx,.csv,.tsv,.txt" style="display:none"></label>
+        <span id="abc-file-name" class="aj-tjs"></span>
+      </div>
+      <textarea id="abc-paste" rows="4" placeholder="…or paste rows copied from a spreadsheet, headings included"></textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-primary" id="abc-check">Check it</button>
+        <button class="btn btn-primary" id="abc-import" style="display:none">Import</button>
+        <button class="btn" id="abc-import-clear" style="display:none">Clear</button>
+      </div>
+      <div id="abc-import-out" class="abc-import-out"></div>
     </div>
   </div>
 </section>
@@ -12685,6 +12750,198 @@ function ajSaveSchedule(next) {
     ajRefresh();
     jbLoadProjects(); // fresh board — ajRefresh runs again on load
   });
+})();
+
+// ============================================================
+// ABC Operator Program — every operator with their A / B / C rating, for everyone
+// to read. It draws the same list the Schedule's person dropdown uses (AJ_OPS, from
+// /api/operators). Admins keep the list at the bottom of the tab: by hand, or by
+// importing a spreadsheet exported from Clue (Clue has no API — see api/shared/clue.js).
+// ============================================================
+let abcRating = 'all', abcState = 'all', abcQ = '', abcEditId = null, abcTable = null;
+function abcRender() {
+  const list = document.getElementById('abc-list'); if (!list) return;
+  const admin = !!window.EBCC_IS_ADMIN;
+  if (!AJ_OPS) { list.innerHTML = '<div class="empty">Loading…</div>'; return; }
+  const q = abcQ.trim().toLowerCase();
+  const inState = o => abcState === 'all' || o.state === abcState;
+  const base = AJ_OPS.filter(o => !q || o.name.toLowerCase().includes(q) || String(o.title || '').toLowerCase().includes(q));
+  const pill = (attr, k, label, n, on) => '<button type="button" class="adm-cat' + (on ? ' on' : '') + '" ' + attr + '="' + k + '">' + label + ' <b>' + n + '</b></button>';
+  const byState = base.filter(inState);
+  document.getElementById('abc-rating').innerHTML = [['all', 'All'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['none', 'Not rated']].map(x =>
+    pill('data-abc-r', x[0], x[1], byState.filter(o => x[0] === 'all' || (x[0] === 'none' ? !o.rating : o.rating === x[0])).length, abcRating === x[0])).join('');
+  document.getElementById('abc-state').innerHTML = [['all', 'All states'], ['TX', 'Texas'], ['CA', 'California']].map(x =>
+    pill('data-abc-s', x[0], x[1], base.filter(o => x[0] === 'all' || o.state === x[0]).length, abcState === x[0])).join('');
+  const shown = byState.filter(o => abcRating === 'all' || (abcRating === 'none' ? !o.rating : o.rating === abcRating));
+  const row = o => '<div class="abc-row' + (o.rating ? ' rt-' + o.rating : '') + (admin ? ' can-edit' : '') + (o.active === false ? ' is-off' : '') + '"' + (admin ? ' data-abc-edit="' + escAttr(o.id) + '" role="button" tabindex="0" title="Tap to change"' : '') + '>' +
+    '<div><div class="abc-name">' + escHTML(o.name) + '</div>' +
+    '<div class="aj-tjs">' + escHTML([o.title, o.state === 'TX' ? 'Texas' : o.state === 'CA' ? 'California' : '', o.active === false ? 'inactive' : '', admin && o.phone ? o.phone : ''].filter(Boolean).join(' · ') || '—') + '</div></div>' +
+    '<div class="abc-badge" aria-label="' + (o.rating ? o.rating + ' operator' : 'Not rated') + '">' + (o.rating || '–') + '</div></div>';
+  list.innerHTML = !AJ_OPS.length
+    ? '<div class="empty">' + (admin ? 'Nobody on the list yet — add operators below, or import the list from a Clue export.' : 'The operator list has not been filled in yet.') + '</div>'
+    : !shown.length ? '<div class="empty">Nobody matches.</div>'
+    : [['A', 'A operators'], ['B', 'B operators'], ['C', 'C operators'], ['', 'Not rated']].map(g => {
+        const xs = shown.filter(o => (o.rating || '') === g[0]).sort((a, b) => a.name.localeCompare(b.name));
+        return xs.length ? '<div class="aj-glabel">' + g[1] + ' (' + xs.length + ')</div><div class="abc-grid">' + xs.map(row).join('') + '</div>' : '';
+      }).join('');
+  document.getElementById('abc-meta').textContent = AJ_OPS.length ? AJ_OPS.length + ' on the list' + (AJ_OPS_META.importedAt ? ' · last import ' + ajFmt(ajIso(new Date(AJ_OPS_META.importedAt))) + (AJ_OPS_META.importedBy ? ' by ' + AJ_OPS_META.importedBy : '') : '') : '';
+}
+function abcPost(body) {
+  return fetch('/api/operators', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json().then(j => ({ ok: r.ok && j && j.ok, j: j })).catch(() => ({ ok: false, j: null })))
+    .catch(() => ({ ok: false, j: null }));
+}
+function abcSeg(id, v) { document.querySelectorAll('#' + id + ' [data-v]').forEach(b => b.classList.toggle('on', b.getAttribute('data-v') === v)); }
+function abcSegVal(id) { const b = document.querySelector('#' + id + ' .on'); return b ? b.getAttribute('data-v') : ''; }
+function abcFormLoad(o) {
+  abcEditId = o ? o.id : null;
+  document.getElementById('abc-form-title').textContent = o ? 'Change — ' + o.name : 'Add an operator';
+  document.getElementById('abc-save').textContent = o ? 'Save changes' : 'Add';
+  document.getElementById('abc-cancel').style.display = o ? '' : 'none';
+  document.getElementById('abc-remove').style.display = o ? '' : 'none';
+  document.getElementById('abc-name').value = o ? o.name : '';
+  document.getElementById('abc-title').value = o ? o.title || '' : '';
+  document.getElementById('abc-phone').value = o ? o.phone || '' : '';
+  document.getElementById('abc-email').value = o ? o.email || '' : '';
+  document.getElementById('abc-active').checked = !o || o.active !== false;
+  abcSeg('abc-f-rating', o ? o.rating || '' : ''); abcSeg('abc-f-state', o ? o.state || '' : '');
+  document.getElementById('abc-form-msg').textContent = '';
+}
+// ---- reading a spreadsheet into a plain table (rows of cells) ----
+// Text: comma- or tab-separated, quotes as a spreadsheet writes them.
+function abcParseText(text) {
+  const s = String(text || '').replace(/\r\n?/g, '\n');
+  const delim = s.indexOf('\t') >= 0 ? '\t' : ',';
+  const rows = []; let row = [], cell = '', inQ = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQ) { if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
+    else if (ch === '"' && !cell) inQ = true;
+    else if (ch === delim) { row.push(cell); cell = ''; }
+    else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim()));
+}
+// .xlsx: the first worksheet, read with JSZip (the library the job map already uses).
+function abcParseXlsx(buf) {
+  const need = window.JSZip ? Promise.resolve() : new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    sc.onload = res; sc.onerror = () => rej(new Error('Could not load the spreadsheet reader — check the connection.')); document.head.appendChild(sc);
+  });
+  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
+  return need.then(() => window.JSZip.loadAsync(buf)).then(zip => {
+    const sheet = Object.keys(zip.files).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.replace(/\D/g, ''), 10) - parseInt(b.replace(/\D/g, ''), 10))[0];
+    if (!sheet) throw new Error('That file has no worksheet in it.');
+    const ss = zip.file('xl/sharedStrings.xml');
+    return Promise.all([zip.file(sheet).async('string'), ss ? ss.async('string') : '']).then(parts => {
+      const strings = parts[1] ? [...xml(parts[1]).getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+      return [...xml(parts[0]).getElementsByTagName('row')].map(r => {
+        const out = [];
+        [...r.getElementsByTagName('c')].forEach(c => {
+          const ref = c.getAttribute('r') || '';
+          let col = 0; for (const ch of ref.replace(/[^A-Z]/g, '')) col = col * 26 + ch.charCodeAt(0) - 64;
+          const v = c.getElementsByTagName('v')[0], t = c.getAttribute('t');
+          const val = t === 's' ? (strings[parseInt(v ? v.textContent : '-1', 10)] || '') : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map(x => x.textContent).join('') : (v ? v.textContent : '');
+          out[(col || out.length + 1) - 1] = val;
+        });
+        for (let i = 0; i < out.length; i++) if (out[i] == null) out[i] = '';
+        return out;
+      }).filter(r => r.some(c => String(c).trim()));
+    });
+  });
+}
+function abcImportOut(html) { document.getElementById('abc-import-out').innerHTML = html || ''; }
+function abcImportReset() {
+  abcTable = null;
+  document.getElementById('abc-file').value = ''; document.getElementById('abc-file-name').textContent = '';
+  document.getElementById('abc-paste').value = '';
+  document.getElementById('abc-import').style.display = 'none'; document.getElementById('abc-import-clear').style.display = 'none';
+  abcImportOut('');
+}
+(function () {
+  const tab = document.querySelector('.tab[data-tab="abc"]'); if (!tab) return;
+  tab.addEventListener('click', () => { abcRender(); ajLoadOperators(true); });
+  document.getElementById('abc-q').addEventListener('input', e => { abcQ = e.target.value; abcRender(); });
+  document.getElementById('abc-rating').addEventListener('click', e => { const b = e.target.closest('[data-abc-r]'); if (b) { abcRating = b.getAttribute('data-abc-r'); abcRender(); } });
+  document.getElementById('abc-state').addEventListener('click', e => { const b = e.target.closest('[data-abc-s]'); if (b) { abcState = b.getAttribute('data-abc-s'); abcRender(); } });
+  const openRow = e => {
+    const r = e.target.closest('[data-abc-edit]'); if (!r || !window.EBCC_IS_ADMIN) return;
+    const o = (AJ_OPS || []).find(x => x.id === r.getAttribute('data-abc-edit')); if (!o) return;
+    abcFormLoad(o); document.getElementById('abc-form-title').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  document.getElementById('abc-list').addEventListener('click', openRow);
+  document.getElementById('abc-list').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRow(e); } });
+  ['abc-f-rating', 'abc-f-state'].forEach(id => document.getElementById(id).addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) abcSeg(id, b.getAttribute('data-v')); }));
+  document.getElementById('abc-cancel').addEventListener('click', () => abcFormLoad(null));
+  document.getElementById('abc-save').addEventListener('click', () => {
+    const msg = document.getElementById('abc-form-msg');
+    const op = { id: abcEditId || '', name: document.getElementById('abc-name').value.replace(/\s+/g, ' ').trim(), title: document.getElementById('abc-title').value.trim(),
+      rating: abcSegVal('abc-f-rating'), state: abcSegVal('abc-f-state'), phone: document.getElementById('abc-phone').value.trim(), email: document.getElementById('abc-email').value.trim(), active: document.getElementById('abc-active').checked };
+    if (!op.name) { msg.textContent = 'Enter the operator\'s name.'; document.getElementById('abc-name').focus(); return; }
+    if (op.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(op.email)) { msg.textContent = 'Check the email.'; return; }
+    msg.textContent = '';
+    abcPost({ mode: 'upsert', operator: op }).then(out => {
+      if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save — check your connection.'; return; }
+      abcFormLoad(null); ajAdoptOperators(out.j);
+    });
+  });
+  document.getElementById('abc-remove').addEventListener('click', () => {
+    const o = (AJ_OPS || []).find(x => x.id === abcEditId); if (!o) return;
+    if (!confirm('Take ' + o.name + ' off the operator list?\n\nSchedule entries already made for them stay, without a rating. To keep the history and only hide them, untick Active instead.')) return;
+    abcPost({ mode: 'remove', id: o.id }).then(out => {
+      if (!out.ok) { document.getElementById('abc-form-msg').textContent = (out.j && out.j.error) || 'Could not remove.'; return; }
+      abcFormLoad(null); ajAdoptOperators(out.j);
+    });
+  });
+  // Import: read the file (or the pasted rows) into a table, ask the server what it
+  // would do with it, then import on a second tap.
+  document.getElementById('abc-file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    document.getElementById('abc-file-name').textContent = f ? f.name : '';
+    document.getElementById('abc-import').style.display = 'none'; abcTable = null; abcImportOut('');
+  });
+  const readTable = () => {
+    const f = document.getElementById('abc-file').files[0];
+    const pasted = document.getElementById('abc-paste').value;
+    if (f && /\.xlsx$/i.test(f.name)) return f.arrayBuffer().then(abcParseXlsx);
+    if (f && /\.xls$/i.test(f.name)) return Promise.reject(new Error('That is an old .xls file — save it as .xlsx or .csv first.'));
+    if (f) return f.text().then(abcParseText);
+    if (pasted.trim()) return Promise.resolve(abcParseText(pasted));
+    return Promise.reject(new Error('Pick a file or paste the rows first.'));
+  };
+  const said = (imp) => imp.found + ' ' + (imp.found === 1 ? 'person' : 'people') + ' found, ' + imp.rated + ' with a grade: <b>' + imp.added + ' new</b>, <b>' + imp.updated + ' updated</b>, ' + imp.unchanged + ' already the same' + (imp.skipped ? ', ' + imp.skipped + ' row' + (imp.skipped === 1 ? '' : 's') + ' with no name skipped' : '') + '.';
+  document.getElementById('abc-check').addEventListener('click', () => {
+    abcImportOut('Reading…'); document.getElementById('abc-import').style.display = 'none';
+    readTable().then(table => {
+      if (!table.length) throw new Error('Nothing to read in that.');
+      abcTable = table.slice(0, 5000);
+      return abcPost({ mode: 'import', table: abcTable, dryRun: true });
+    }).then(out => {
+      if (!out.ok) { abcTable = null; abcImportOut('<span class="is-bad">' + escHTML((out.j && out.j.error) || 'Could not check it — try again.') + '</span>'); return; }
+      const imp = out.j.import, cols = imp.columns || {};
+      const label = { name: 'Name', first: 'First name', last: 'Last name', rating: 'Grade', phone: 'Cell', email: 'Email', state: 'State', title: 'Title' };
+      abcImportOut(said(imp) + '<div class="aj-tjs" style="white-space:normal;margin-top:4px">Columns read: ' + escHTML(Object.keys(cols).map(k => label[k] + ' ← “' + cols[k] + '”').join(', ')) +
+        (cols.rating ? '' : ' — <span class="is-bad">no grade column found; ratings will not change.</span>') + '</div>');
+      const btn = document.getElementById('abc-import');
+      btn.textContent = 'Import ' + (imp.added + imp.updated) + ' change' + (imp.added + imp.updated === 1 ? '' : 's'); btn.style.display = imp.added + imp.updated ? '' : 'none';
+      document.getElementById('abc-import-clear').style.display = '';
+    }).catch(err => { abcTable = null; abcImportOut('<span class="is-bad">' + escHTML(err.message || 'Could not read that.') + '</span>'); });
+  });
+  document.getElementById('abc-import').addEventListener('click', () => {
+    if (!abcTable) return;
+    const btn = document.getElementById('abc-import'); btn.disabled = true;
+    abcPost({ mode: 'import', table: abcTable }).then(out => {
+      btn.disabled = false;
+      if (!out.ok) { abcImportOut('<span class="is-bad">' + escHTML((out.j && out.j.error) || 'Could not import — try again.') + '</span>'); return; }
+      const imp = out.j.import;
+      abcImportReset(); document.getElementById('abc-import-clear').style.display = 'none';
+      abcImportOut('Imported: ' + said(imp));
+      ajAdoptOperators(out.j);
+    });
+  });
+  document.getElementById('abc-import-clear').addEventListener('click', abcImportReset);
 })();
 
 // ============================================================
