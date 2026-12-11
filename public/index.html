@@ -406,6 +406,13 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .aj-photo-none { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 11px; color: var(--gray); }
 button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; width: 100%; }
+/* Photos tab: a journal by day — notes, then that day's photos */
+.aj-day { margin-bottom: 16px; }
+.aj-day .aj-photo-grid { margin-top: 8px; }
+.aj-jr { font-size: 13.5px; line-height: 1.45; padding: 6px 10px; border-left: 3px solid var(--border); margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aj-jr b { display: block; font-size: 11.5px; font-weight: 650; color: var(--gray); }
+.aj-jr-mine textarea { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 16px; line-height: 1.4; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark); min-height: 66px; resize: vertical; display: block; }
+.aj-jr-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; min-height: 22px; }
 .aj-photo-pin { position: absolute; left: 5px; bottom: 5px; width: 14px; height: 14px; border-radius: 50%; background: #2563eb; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 /* One photo, opened */
 .aj-phv { position: fixed; inset: 0; z-index: 4000; background: rgba(0, 0, 0, .74); display: flex; align-items: center; justify-content: center; padding: 12px; }
@@ -2765,7 +2772,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
           <h3 style="margin:0">Site photos</h3><span class="aj-tjs" id="aj-ph-sum"></span>
           <label class="btn btn-primary aj-mini" style="margin-left:auto;cursor:pointer">Add photos<input type="file" id="aj-ph-input" accept="image/*" multiple style="display:none"></label>
         </div>
-        <div class="ewt-hint">Daily job photos — they file under this job's Site Photos folder in Job Books, so they're there when someone asks. Tap one to open it, caption it, or put it on the job map; a photo with GPS in it goes on the map by itself.</div>
+        <div class="ewt-hint">The job's daily record: a note for each day — what you saw, problems and wins — and that day's photos under it. Tap the box and type, or use the microphone on your phone's keyboard. Photos file under this job's Site Photos folder in Job Books; tap one to open it, caption it, or put it on the job map.</div>
         <div id="aj-ph-status" class="aj-tjs" style="min-height:16px;margin:4px 0"></div>
         <div id="aj-ph-list"><div class="empty">Loading…</div></div>
       </div>
@@ -12062,25 +12069,69 @@ window.ajPhotoSetPin = function (code, name, lat, lng) {
 window.ajPhotoOpen = function (code, name) { if (ajCode === code) ajPhotoView(name); };
 function ajPhotosChanged(code) { if (typeof window.ajmPhotosChanged === 'function') window.ajmPhotosChanged(code); }
 
+// The Photos tab is a journal by day, newest first: each day has its notes ("What
+// did you see today?" — problems and wins) and under them that day's photos. Today
+// is always there, so the day's note can be written before any photo is taken. A
+// note is one plain text box per person per day; the phone's own dictation does
+// talk-to-text. Everyone reads everyone's notes and edits only their own.
+const ajJrOpen = {};        // "<code>|<day>" -> the "add a note" box for a past day is open
+let ajPhotosStale = false;  // a redraw was held back while a note was being typed
+function ajMeId() { return String((window.EBCC_ME && window.EBCC_ME.userId) || ''); }
 function ajRenderPhotos() {
   const p = ajProj(); if (!p) return;
   const list = document.getElementById('aj-ph-list'), sum = document.getElementById('aj-ph-sum');
   const c = AJ_PHOTOS[p.code];
   if (!c || (!c.files && !c.loading)) ajLoadPhotos(p.code);
   if (!c || !c.files) { list.innerHTML = '<div class="empty">Loading…</div>'; sum.textContent = ''; return; }
-  const photos = ajPhotoList(p.code);
+  // Never redraw under someone's typing: it waits until they leave the box.
+  const typing = document.activeElement;
+  if (typing && list.contains(typing) && typing.matches('[data-aj-jr]')) { ajPhotosStale = true; return; }
+  ajPhotosStale = false;
+  const photos = ajPhotoList(p.code), days = ajPhotoLog(p.code).days || {};
   const onMap = photos.filter(x => x.lat != null).length;
   sum.textContent = photos.length ? photos.length + ' photo' + (photos.length === 1 ? '' : 's') + (onMap ? ' · ' + onMap + ' on the map' : '') : (c.error ? 'Could not load' : 'None yet');
-  if (!photos.length) { list.innerHTML = '<div class="empty">' + (c.error ? 'Could not load the photos — try again.' : 'No photos yet. Tap Add photos to file today\'s.') + '</div>'; return; }
   const byDay = {};
   photos.forEach(x => { (byDay[x.day] = byDay[x.day] || []).push(x); });
-  list.innerHTML = Object.keys(byDay).sort().reverse().map(day =>
-    '<div class="aj-glabel">' + (day ? ajFmt(day, true) : 'Undated') + ' (' + byDay[day].length + ')</div>' +
-    '<div class="aj-photo-grid">' + byDay[day].map(x =>
-      '<button type="button" class="aj-photo" data-aj-ph-open="' + escAttr(x.name) + '" title="' + escAttr(x.when + (x.note ? ' — ' + x.note : '')) + '">' +
-        (x.url ? '<img src="' + escAttr(x.url) + '" loading="lazy" alt="' + escAttr(x.note || x.when || 'Site photo') + '">' : '<span class="aj-photo-none">no link</span>') +
-        (x.lat != null ? '<span class="aj-photo-pin" title="On the job map" aria-label="On the job map"></span>' : '') +
-      '</button>').join('') + '</div>').join('');
+  const today = ajToday(), me = ajMeId();
+  const all = Object.keys(byDay).concat(Object.keys(days)).concat([today]).filter((d, i, arr) => arr.indexOf(d) === i).sort().reverse();
+  list.innerHTML = (c.error ? '<div class="empty">Could not load the photos — try again.</div>' : '') + all.map(day => {
+    const entries = days[day] || {}, mine = me && entries[me] ? entries[me].text : '';
+    const others = Object.keys(entries).filter(k => k !== me).map(k => entries[k]).sort((x, y) => String(x.at).localeCompare(String(y.at)));
+    const isToday = day === today, n = (byDay[day] || []).length;
+    const open = isToday || mine || ajJrOpen[p.code + '|' + day];
+    return '<div class="aj-day">' +
+      '<div class="aj-glabel">' + (day ? (isToday ? 'Today · ' : '') + ajFmt(day, true) : 'Undated') + (n ? ' (' + n + ' photo' + (n === 1 ? '' : 's') + ')' : '') + '</div>' +
+      others.map(o => '<div class="aj-jr"><b>' + escHTML(o.name || '') + '</b>' + escHTML(o.text) + '</div>').join('') +
+      (!day ? '' : open
+        ? '<div class="aj-jr-mine"><textarea data-aj-jr="' + escAttr(day) + '" rows="2" maxlength="4000" placeholder="' + (isToday ? 'What did you see today? Problems and wins.' : 'What did you see that day? Problems and wins.') + '">' + escHTML(mine) + '</textarea>' +
+          '<div class="aj-jr-foot"><button type="button" class="btn aj-mini" data-aj-jr-save="' + escAttr(day) + '">Save note</button><span class="aj-tjs" data-aj-jr-msg="' + escAttr(day) + '">' + (mine && entries[me].at ? 'Your note · saved ' + ajAgo(entries[me].at) : '') + '</span></div></div>'
+        : '<button type="button" class="aj-link" data-aj-jr-add="' + escAttr(day) + '">Add a note for this day</button>') +
+      (n ? '<div class="aj-photo-grid">' + byDay[day].map(x =>
+        '<button type="button" class="aj-photo" data-aj-ph-open="' + escAttr(x.name) + '" title="' + escAttr(x.when + (x.note ? ' — ' + x.note : '')) + '">' +
+          (x.url ? '<img src="' + escAttr(x.url) + '" loading="lazy" alt="' + escAttr(x.note || x.when || 'Site photo') + '">' : '<span class="aj-photo-none">no link</span>') +
+          (x.lat != null ? '<span class="aj-photo-pin" title="On the job map" aria-label="On the job map"></span>' : '') +
+        '</button>').join('') + '</div>'
+        : (isToday ? '<div class="aj-tjs" style="margin:4px 0 0">No photos today yet — tap Add photos.</div>' : '')) +
+    '</div>';
+  }).join('');
+}
+// Save the signed-in user's note for a day (an empty box removes it).
+function ajJournalSave(day) {
+  const p = ajProj(); if (!p || !day) return;
+  const ta = document.querySelector('#aj-ph-list textarea[data-aj-jr="' + day + '"]');
+  const msg = document.querySelector('#aj-ph-list [data-aj-jr-msg="' + day + '"]');
+  if (!ta) return;
+  const text = ta.value.trim();
+  const cur = ((ajPhotoLog(p.code).days[day] || {})[ajMeId()] || {}).text || '';
+  if (text === cur) { if (ajPhotosStale && document.activeElement !== ta) ajRenderPhotos(); return; }   // nothing changed
+  if (msg) { msg.style.color = 'var(--gray)'; msg.textContent = 'Saving…'; }
+  ajPhotoPost(p.code, { mode: 'setDay', day: day, text: text }).then(out => {
+    const m2 = document.querySelector('#aj-ph-list [data-aj-jr-msg="' + day + '"]');
+    if (!out.ok) { if (m2) { m2.style.color = 'var(--red)'; m2.textContent = (out.error || 'Could not save — check your connection.') + ' Your note is still in the box.'; } return; }
+    if (m2) { m2.style.color = 'var(--green)'; m2.textContent = text ? 'Saved' : 'Note removed'; }
+    ajPhotosChanged(p.code);
+    if (ajPhotosStale && ajCode === p.code && ajTab === 'photos') ajRenderPhotos();
+  });
 }
 
 // ---- One photo, opened: the image, when it was taken, its caption, and its place on the map ----
@@ -12951,8 +13002,23 @@ function ajSaveSchedule(next) {
     if (code && files && files.length) ajPhotosUpload(code, files);
     e.target.value = '';
   });
-  document.getElementById('aj-ph-list').addEventListener('click', e => {
-    const b = e.target.closest('[data-aj-ph-open]'); if (b) ajPhotoView(b.getAttribute('data-aj-ph-open'));
+  const phList = document.getElementById('aj-ph-list');
+  phList.addEventListener('click', e => {
+    const b = e.target.closest('[data-aj-ph-open]'); if (b) { ajPhotoView(b.getAttribute('data-aj-ph-open')); return; }
+    const add = e.target.closest('[data-aj-jr-add]');
+    if (add && ajCode) {
+      const day = add.getAttribute('data-aj-jr-add');
+      ajJrOpen[ajCode + '|' + day] = true; ajRenderPhotos();
+      const ta = phList.querySelector('textarea[data-aj-jr="' + day + '"]'); if (ta) ta.focus();
+      return;
+    }
+    const save = e.target.closest('[data-aj-jr-save]'); if (save) ajJournalSave(save.getAttribute('data-aj-jr-save'));
+  });
+  // A day's note saves when the box is left (and from its Save button).
+  phList.addEventListener('change', e => { if (e.target.matches && e.target.matches('textarea[data-aj-jr]')) ajJournalSave(e.target.getAttribute('data-aj-jr')); });
+  phList.addEventListener('focusout', e => {
+    if (!(e.target.matches && e.target.matches('textarea[data-aj-jr]'))) return;
+    setTimeout(() => { if (ajPhotosStale && ajTab === 'photos' && !phList.contains(document.activeElement)) ajRenderPhotos(); }, 300);
   });
   // The opened photo
   const phv = document.getElementById('aj-phv');
