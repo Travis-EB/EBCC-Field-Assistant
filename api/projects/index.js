@@ -347,6 +347,12 @@ module.exports = async function (context, req) {
             // a person may be linked to one machine entry (operator / crew on it)
             linkId: kind === 'person' ? String(it.linkId || '').slice(0, 40) : '',
           };
+          // a machine may name one specific unit ("772-14") instead of just its class —
+          // optional, meant for blades and dozers. A named unit is one machine.
+          if (kind === 'machine') {
+            const unit = String(it.unit || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+            if (unit) { entry.unit = unit; entry.qty = 1; }
+          }
           // materials and scope items carry a free-text amount ("400 tons", "45,000 CY")
           if (kind === 'material' || kind === 'scope') {
             const amount = String(it.amount || '').replace(/\s+/g, ' ').trim().slice(0, 40);

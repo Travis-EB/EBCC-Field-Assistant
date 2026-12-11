@@ -196,6 +196,22 @@ const proj = async (code, user) => (await h.call('projects', user || hand, {})).
     assert.deepStrictEqual(list.body.users.find((u) => u.id === hand.id).sched, ['CA']);
   });
 
+  console.log('specific units');
+  await ok('a machine can name one specific unit; a named unit is one machine, and only machines carry it', async () => {
+    const r = await post('projects', ed, { mode: 'setSchedule', code: D, schedule: [
+      { id: 'b1', kind: 'machine', name: 'Blade: JD772/CAT140', qty: 3, unit: '  772-14  ', start: '2026-12-10', end: '2026-12-20', note: '' },
+      { id: 'b2', kind: 'machine', name: 'Scraper: CAT657', qty: 6, start: '2026-12-10', end: '', note: '' },
+      { id: 'b3', kind: 'person', name: 'Sam Operator', unit: '772-14', start: '2026-12-10', end: '', note: '' },
+      { id: 'b4', kind: 'material', name: 'Lime', unit: 'x', start: '2026-12-10', end: '', note: '' },
+    ] });
+    assert.strictEqual(r.status, 200);
+    const by = {}; r.body.schedule.forEach((e) => { by[e.id] = e; });
+    assert.strictEqual(by.b1.unit, '772-14'); assert.strictEqual(by.b1.qty, 1);
+    assert.ok(!('unit' in by.b2)); assert.strictEqual(by.b2.qty, 6, 'no unit: still a class and a count');
+    assert.ok(!('unit' in by.b3)); assert.ok(!('unit' in by.b4));
+    assert.strictEqual((await proj(D)).schedule.find((e) => e.id === 'b1').unit, '772-14');
+  });
+
   console.log('action items');
   await ok('anyone can add an action item; changing or deleting it is for whoever added it and for admins', async () => {
     let r = await post('project-board', hand, { mode: 'upsertTask', code: E, task: { text: 'Call the surveyor', phase: 'General' } });

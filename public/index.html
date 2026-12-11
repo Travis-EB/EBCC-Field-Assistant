@@ -300,6 +300,9 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 /* Equipment mix inside a job bar: one thin lane per equipment type, a segment per
    machine over its dates. The switches above the board pick which types show. */
 .aj-ln { position: absolute; border-radius: 3px; min-width: 3px; }
+/* A specific unit that is on two jobs for some of the same days. */
+.aj-trow.has-clash .aj-bar { box-shadow: inset 0 0 0 2px #dc2626; }
+.aj-trow.has-clash .aj-tjs { color: #dc2626; font-weight: 600; }
 .aj-types { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; font-size: 12px; color: var(--gray); }
 .aj-type { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--card, #fff); color: var(--gray); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .aj-type i { width: 16px; height: 7px; border-radius: 3px; opacity: .3; }
@@ -2567,6 +2570,8 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <label id="aj-qty-wrap">Qty<input type="number" id="aj-qty" min="1" max="99" step="1" value="1" inputmode="numeric"></label>
       </div>
       <datalist id="aj-names"></datalist>
+      <input type="text" id="aj-unit" list="aj-units" maxlength="24" placeholder="Unit # (optional) — a specific blade or dozer, e.g. 772-14" autocomplete="off">
+      <datalist id="aj-units"></datalist>
       <input type="text" id="aj-amount" maxlength="40" placeholder="Amount (optional) — e.g. 400 tons" autocomplete="off" style="display:none">
       <label id="aj-link-wrap" style="display:none">
         <span class="aj-glabel" style="margin:0 0 4px;display:block">Linked to equipment</span>
@@ -10967,7 +10972,31 @@ function ajIsPerson(e) { return e.kind === 'person'; }
 function ajIsMachine(e) { return ajKindOf(e) === 'machine'; }
 function ajQty(e) { const q = parseInt(e.qty, 10); return ajIsMachine(e) && isFinite(q) && q > 0 ? q : 1; }
 function ajAmount(e) { return AJ_KIND[ajKindOf(e)].amount ? String(e.amount || '').trim() : ''; }
-function ajLabel(e) { return e.name + (ajQty(e) > 1 ? ' ×' + ajQty(e) : ''); }
+// A machine entry may name one specific unit ("772-14") instead of only its class.
+function ajUnit(e) { return ajIsMachine(e) ? String(e.unit || '').trim() : ''; }
+function ajUnitKey(u) { return String(u || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+// The other places a unit is scheduled for some of the same days: [{ p, e }]. Looks
+// at every job that is not deactivated or billed out. entry = { id, unit, start, end }.
+function ajUnitClashes(entry, code) {
+  const key = ajUnitKey(entry.unit);
+  if (!key) return [];
+  const far = '9999-12-31', out = [];
+  (window.EBCC_PROJECTS || []).forEach(p => {
+    if (p.archived || p.retentionBilled) return;
+    ajSchedule(p).forEach(e => {
+      if (!ajIsMachine(e) || ajUnitKey(e.unit) !== key) return;
+      if (p.code === code && e.id === entry.id) return;
+      if (entry.start <= (e.end || far) && e.start <= (entry.end || far)) out.push({ p: p, e: e });
+    });
+  });
+  return out;
+}
+// " · ⚠ #772-14 also on JOB NAME" for a row whose unit is double-booked, else ''.
+function ajClashNote(e, code) {
+  const c = ajUnit(e) ? ajUnitClashes(e, code) : [];
+  return c.length ? ' · ⚠ #' + ajUnit(e) + ' also on ' + c.map(x => x.p.code === code ? 'this job' : x.p.name).filter((n, i, a) => a.indexOf(n) === i).join(', ') : '';
+}
+function ajLabel(e) { return e.name + (ajUnit(e) ? ' #' + ajUnit(e) : '') + (ajQty(e) > 1 ? ' ×' + ajQty(e) : ''); }
 // Units on the job: machines count by quantity, everything else one each.
 function ajCount(list, kind) { return list.filter(e => ajKindOf(e) === kind).reduce((n, e) => n + ajQty(e), 0); }
 // "3 machines · 4 people · 2 scope items · 1 material" — only what is there.
@@ -10975,7 +11004,7 @@ function ajMix(sched) {
   return ['machine', 'person', 'scope', 'material'].map(k => { const n = ajCount(sched, k); return n ? n + ' ' + (n === 1 ? AJ_KIND[k].one : AJ_KIND[k].many) : ''; }).filter(Boolean).join(' · ');
 }
 // Text on an entry's bar, and the line under its name.
-function ajBarLabel(e) { return (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (e.note || (ajAmount(e) ? e.name + ' · ' + ajAmount(e) : e.name)); }
+function ajBarLabel(e) { return (ajQty(e) > 1 ? '×' + ajQty(e) + ' ' : '') + (ajUnit(e) ? '#' + ajUnit(e) + ' · ' : '') + (e.note || (ajAmount(e) ? e.name + ' · ' + ajAmount(e) : e.name)); }
 function ajSub(e) { return (ajAmount(e) ? ajAmount(e) + ' · ' : '') + ajWhen(e); }
 // Who may change a schedule: the schedule editors for the job's state — their own
 // permission, not part of admin (/api/me sends the states as `sched`; the server
@@ -11263,6 +11292,7 @@ function ajRenderHome() {
       rows.push({
         cls: 'aj-tjob', big: true, st: st.color, tog: { key: p.code, open: open, enabled: sched.length > 0 },
         name: p.name, sub: p.code + (p.foreman && p.foreman.name ? ' · ' + p.foreman.name : '') + ' · ' + st.text + mvNote +
+          (sched.some(e => ajClashNote(e, p.code)) ? ' · ⚠ unit on two jobs' : '') +
           (p.board && p.board.open ? ' · ' + p.board.open + ' open item' + (p.board.open === 1 ? '' : 's') : '') +
           (function () { const ts = [p.board && p.board.updatedAt, p.scheduleSetAt, p.datesSetAt].filter(Boolean).sort().pop(); return ts ? ' · updated ' + ajAgo(ts) : ''; })(), attrs: openAttr,
         job: win ? { start: win.start, end: win.end, st: st.color, attrs: openAttr,
@@ -11274,8 +11304,9 @@ function ajRenderHome() {
       if (open) sched.slice().sort((a, b) => (rank(a) - rank(b)) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name)).forEach(e => {
         const attrs = openAttr + ' data-aj-id="' + escAttr(e.id) + '"';
         const link = ajLinkedTo(e, sched);
+        const clash = ajClashNote(e, p.code);
         rows.push({
-          cls: 'aj-tkid', dot: ajKindOf(e), name: ajLabel(e), sub: ajSub(e) + (link ? ' · on ' + link.name : ''), attrs: attrs,
+          cls: 'aj-tkid' + (clash ? ' has-clash' : ''), dot: ajKindOf(e), name: ajLabel(e), sub: ajSub(e) + (link ? ' · on ' + link.name : '') + clash, attrs: attrs,
           bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e), attrs: attrs, label: ajBarLabel(e) },
         });
       });
@@ -11949,8 +11980,9 @@ function ajRenderDetail() {
   const rows = [];
   const rowFor = (e, extraCls, sub) => {
     const attrs = 'data-aj-id="' + escAttr(e.id) + '"';
+    const clash = ajClashNote(e, p.code);
     return {
-      cls: 'aj-tkid' + (extraCls || ''), dot: ajKindOf(e), name: ajLabel(e), sub: sub, attrs: attrs,
+      cls: 'aj-tkid' + (extraCls || '') + (clash ? ' has-clash' : ''), dot: ajKindOf(e), name: ajLabel(e), sub: sub + clash, attrs: attrs,
       bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e), attrs: attrs, label: ajBarLabel(e) },
     };
   };
@@ -11998,6 +12030,10 @@ function ajFillNames(p) {
   document.getElementById('aj-name').placeholder = k.name;
   document.getElementById('aj-note').placeholder = k.note;
   document.getElementById('aj-qty-wrap').style.display = ajKind === 'machine' ? '' : 'none';
+  document.getElementById('aj-unit').style.display = ajKind === 'machine' ? '' : 'none';
+  const units = new Set();
+  (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajUnit(e)) units.add(ajUnit(e)); }));
+  document.getElementById('aj-units').innerHTML = Array.from(units).sort().map(u => '<option value="' + escAttr(u) + '">').join('');
   document.getElementById('aj-link-wrap').style.display = ajKind === 'person' ? '' : 'none';
   const amt = document.getElementById('aj-amount');
   amt.style.display = k.amount ? '' : 'none';
@@ -12025,6 +12061,7 @@ function ajFormReset() {
   document.getElementById('aj-remove-entry').style.display = 'none';
   document.getElementById('aj-name').value = '';
   document.getElementById('aj-qty').value = '1';
+  document.getElementById('aj-unit').value = '';
   document.getElementById('aj-amount').value = '';
   document.getElementById('aj-link').value = '';
   document.getElementById('aj-start').value = ajDay || ajToday();
@@ -12041,6 +12078,7 @@ function ajFormLoad(e) {
   document.getElementById('aj-remove-entry').style.display = '';
   document.getElementById('aj-name').value = e.name;
   document.getElementById('aj-qty').value = String(ajQty(e));
+  document.getElementById('aj-unit').value = ajUnit(e);
   document.getElementById('aj-amount').value = ajAmount(e);
   const p = ajProj(); if (p) ajFillLinks(p, e.linkId || '');
   document.getElementById('aj-start').value = e.start;
@@ -12496,10 +12534,19 @@ function ajSaveSchedule(next) {
     if (!start) { msg.textContent = 'Pick a start date.'; return; }
     if (end && end < start) { msg.textContent = 'End date is before the start date.'; return; }
     const qty = ajKind === 'machine' ? Math.min(99, Math.max(1, parseInt(document.getElementById('aj-qty').value, 10) || 1)) : 1;
+    // A unit number names one machine. If it is already on a job for some of the same
+    // days, say so before saving — it can still be saved (the row is then flagged).
+    const unit = ajKind === 'machine' ? document.getElementById('aj-unit').value.replace(/\s+/g, ' ').trim().slice(0, 24) : '';
+    if (unit && qty > 1) { msg.textContent = 'A unit number is one machine — set the quantity to 1, or clear the unit number.'; return; }
+    if (unit) {
+      const clash = ajUnitClashes({ id: ajEditId || '', unit: unit, start: start, end: end }, p.code);
+      if (clash.length && !confirm('Unit ' + unit + ' is already scheduled for some of these days:\n\n' + clash.map(c => '• ' + c.p.name + ' — ' + ajWhen(c.e)).join('\n') + '\n\nPut it on this job anyway?')) return;
+    }
     const linkId = ajKind === 'person' ? document.getElementById('aj-link').value : '';
     const entry = { id: ajEditId || Math.random().toString(36).slice(2, 10), kind: ajKind, name: name, qty: qty, linkId: linkId, start: start, end: end, note: note };
     const amount = AJ_KIND[ajKind].amount ? document.getElementById('aj-amount').value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     if (amount) entry.amount = amount;
+    if (unit) entry.unit = unit;
     const next = ajSchedule(p).filter(e => e.id !== entry.id).concat([entry]);
     ajFormReset();
     ajSaveSchedule(next);
