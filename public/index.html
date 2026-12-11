@@ -297,6 +297,17 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 .aj-bar.is-job.is-frame { background: var(--st-bg); box-shadow: inset 0 0 0 1.5px var(--st); padding: 0; display: block; }
 .aj-mvb { position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; padding: 0 6px; background: var(--st); color: var(--st-ink); font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; }
 .aj-st { width: 10px; height: 10px; border-radius: 50%; background: var(--st); flex-shrink: 0; }
+/* Equipment mix inside a job bar: one thin lane per equipment type, a segment per
+   machine over its dates. The switches above the board pick which types show. */
+.aj-ln { position: absolute; border-radius: 3px; min-width: 3px; }
+.aj-types { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; font-size: 12px; color: var(--gray); }
+.aj-type { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--card, #fff); color: var(--gray); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.aj-type i { width: 16px; height: 7px; border-radius: 3px; opacity: .3; }
+.aj-type.on { color: var(--dark); border-color: var(--dark); }
+.aj-type.on i { opacity: 1; }
+body.tv-mode .aj-types { font-size: 14px; }
+body.tv-mode .aj-type { font-size: 14px; pointer-events: none; }
+body.tv-mode .aj-type:not(.on) { display: none; }
 .aj-stline { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 650; color: var(--dark); }
 .aj-g { background: #16a34a; }
 .aj-ret-note { font-size: 12.5px; color: var(--gray); margin-bottom: 8px; }
@@ -2485,6 +2496,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
           <button type="button" class="btn aj-mini btn-primary" id="aj-ai-open" style="display:none" title="Say who and what is going to a job">Assistant</button>
         </div>
       </div>
+      <div class="aj-types" id="aj-types" role="group" aria-label="Equipment shown in the job bars" style="display:none"></div>
       <div id="aj-list"><div class="empty">Loading…</div></div>
       <button type="button" class="btn btn-primary" id="aj-tv-exit" style="display:none">Exit wall display</button>
       <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
@@ -11012,6 +11024,82 @@ function ajWhen(e) {
   return ajFmt(e.start) + (e.end ? ' – ' + ajFmt(e.end) + ' · ' + len + 'd' : ' → ongoing');
 }
 
+// ---- Equipment mix inside the job bars ----
+// A machine's type is the part of its name before the colon ("Blade: JD772/CAT140"
+// is a Blade). A machine typed without one ("772", "D8") is looked up in the rate
+// libraries, then by keyword; what is left is "Other".
+const AJ_TYPE_FIRST = ['Blade', 'Mixer'];   // on until someone changes the switches, and first in the row
+const AJ_TYPE_COLORS = {
+  Scraper: '#2563eb', Blade: '#7c3aed', Mixer: '#db2777', Bulldozer: '#92400e', Compactor: '#0d9488', Excavator: '#4338ca',
+  Loader: '#0369a1', 'Track Loader': '#a16207', 'Water Pull': '#0891b2', 'Water Truck': '#06b6d4', 'Water Tower': '#22d3ee',
+  'Rock Truck': '#64748b', Backhoe: '#9333ea', 'Skid Steer': '#c2410c', Other: '#78716c',
+};
+const AJ_TYPE_SPARE = ['#be185d', '#6d28d9', '#1d4ed8', '#0f766e', '#a21caf', '#475569', '#9a3412', '#3f6212'];
+const AJ_TYPE_WORDS = [
+  [/blade|grader/i, 'Blade'], [/dozer|\bd ?(4|5|6|7|8|9|10|11)[a-z]?\b/i, 'Bulldozer'], [/scraper/i, 'Scraper'], [/mixer|reclaimer|stabilizer/i, 'Mixer'],
+  [/water ?pull/i, 'Water Pull'], [/water ?truck/i, 'Water Truck'], [/compactor|roller/i, 'Compactor'], [/excavator|\bhoe\b/i, 'Excavator'], [/loader/i, 'Loader'],
+];
+const ajTypeCache = {};
+function ajTypeOf(name) {
+  const n = String(name || '').trim();
+  if (!n) return 'Other';
+  if (ajTypeCache[n]) return ajTypeCache[n];
+  let t = '';
+  const c = n.indexOf(':');
+  if (c > 0) t = n.slice(0, c).trim();
+  else {
+    const key = n.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (key.length >= 3) {
+      [EQUIPMENT_LIBRARY_TX, EQUIPMENT_LIBRARY_CA].some(lib => (lib || []).some(e => {
+        const i = e.name.indexOf(':');
+        if (i < 1 || /^(Labor|Mobilization|Trucking|Site Rentals|GPS)$/i.test(e.name.slice(0, i))) return false;
+        if (e.name.slice(i + 1).toLowerCase().replace(/[^a-z0-9]/g, '').indexOf(key) < 0) return false;
+        t = e.name.slice(0, i).trim(); return true;
+      }));
+    }
+    if (!t) { const w = AJ_TYPE_WORDS.find(x => x[0].test(n)); if (w) t = w[1]; }
+  }
+  return (ajTypeCache[n] = t || 'Other');
+}
+function ajTypeColor(t) {
+  if (AJ_TYPE_COLORS[t]) return AJ_TYPE_COLORS[t];
+  let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
+  return AJ_TYPE_SPARE[h % AJ_TYPE_SPARE.length];
+}
+// Which types show in the job bars — remembered on the device; Blades and Mixers until changed.
+let ajTypesOn = (function () { try { const v = JSON.parse(localStorage.getItem('ebcc_aj_types') || 'null'); return Array.isArray(v) ? v.map(String) : null; } catch (_) { return null; } })();
+function ajTypeOn(t) { return (ajTypesOn || AJ_TYPE_FIRST).indexOf(t) >= 0; }
+function ajTypeToggle(t) {
+  const cur = (ajTypesOn || AJ_TYPE_FIRST).slice();
+  const i = cur.indexOf(t);
+  if (i >= 0) cur.splice(i, 1); else cur.push(t);
+  ajTypesOn = cur;
+  try { localStorage.setItem('ebcc_aj_types', JSON.stringify(cur)); } catch (_) {}
+}
+// The types on these jobs, Blades and Mixers first, then by name.
+function ajTypesOf(projs) {
+  const seen = new Set();
+  projs.forEach(p => ajSchedule(p).forEach(e => { if (ajIsMachine(e)) seen.add(ajTypeOf(e.name)); }));
+  return Array.from(seen).sort((a, b) => {
+    const ia = AJ_TYPE_FIRST.indexOf(a), ib = AJ_TYPE_FIRST.indexOf(b);
+    return ((ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib)) || a.localeCompare(b);
+  });
+}
+// The lanes for one job: a lane per switched-on type it has, a segment per machine entry.
+function ajLanes(p, types) {
+  const machines = ajSchedule(p).filter(e => ajIsMachine(e));
+  return types.filter(ajTypeOn).map(t => ({
+    type: t, color: ajTypeColor(t),
+    segs: machines.filter(e => ajTypeOf(e.name) === t).map(e => ({ start: e.start, end: e.end, title: ajLabel(e) + ' · ' + ajWhen(e) })),
+  })).filter(l => l.segs.length);
+}
+function ajRenderTypes(types) {
+  const box = document.getElementById('aj-types'); if (!box) return;
+  box.style.display = types.length ? '' : 'none';
+  box.innerHTML = types.length ? '<span>In the job bars:</span>' + types.map(t =>
+    '<button type="button" class="aj-type' + (ajTypeOn(t) ? ' on' : '') + '" data-aj-type="' + escAttr(t) + '" aria-pressed="' + (ajTypeOn(t) ? 'true' : 'false') + '"><i style="background:' + ajTypeColor(t) + '"></i>' + escHTML(t) + '</button>').join('') : '';
+}
+
 // The order of the schedule: green first, then yellow, then red; within a colour
 // the job with the soonest date coming up first (those with none last), then by name.
 // Takes { p, st } pairs (st from ajStatus).
@@ -11026,7 +11114,7 @@ function ajOnSiteToday(p) {
 // ---- Timeline board (shared by the Active Jobs list and the job page) ----
 // rows: { group } | { cls, big, dot:'machine'|'person'|'material'|'scope'|'', tog:{key,open,enabled}, name, sub, attrs, bar:{start,end,label,cls,attrs} }
 // A job row carries st ('green'|'yellow'|'red') and, instead of bar,
-// job:{start,end,st,label,attrs,moves:[{start,end,label}]}.
+// job:{start,end,st,label,attrs,moves:[{start,end,label}],lanes:[{type,color,segs:[{start,end,title}]}]}.
 function ajBoardHtml(rows, nameHead) {
   if (!ajWinStart) ajWinStart = ajDefaultWindow();
   const today = ajToday();
@@ -11083,28 +11171,47 @@ function ajBoardHtml(rows, nameHead) {
   // A job's bar, in its status colour. With move dates it is a light frame from the
   // job's first date to its last with each move solid inside it, so the gaps between
   // moves read as gaps; without, one solid bar over what is scheduled.
+  // Under the moves, inside the same frame, the equipment mix: one thin lane per
+  // equipment type that is switched on, a segment per machine over its dates — so
+  // scrapers finishing while blades pick up reads without opening the job.
+  // Returns { html, h } (h = the bar's height when it is taller than a plain bar).
+  const tv = document.body.classList.contains('tv-mode');
+  const headH = tv ? 34 : 26, laneH = tv ? 9 : 7, laneGap = tv ? 4 : 3;
   const jobBar = (j) => {
     const geo = ajBar(j.start, j.end);
-    if (!geo) return '';
+    if (!geo) return { html: '', h: 0 };
+    const lanes = j.lanes || [];
+    const h = headH + (lanes.length ? lanes.length * (laneH + laneGap) + laneGap : 0);
     const open = '<button type="button" class="aj-bar is-job st-' + j.st + (geo.clipL ? ' clip-l' : '') + (geo.clipR ? ' clip-r' : '');
-    const at = '" style="left:' + geo.left + 'px;width:' + geo.width + 'px" ' + (j.attrs || '') + ' title="' + escAttr(j.label) + '">';
-    if (!j.moves.length) return open + at + '<span>' + escHTML(j.label) + '</span></button>';
-    return open + ' is-frame' + at + j.moves.map(m => {
+    const at = '" style="left:' + geo.left + 'px;width:' + geo.width + 'px' + (lanes.length ? ';height:' + h + 'px' : '') + '" ' + (j.attrs || '') + ' title="' + escAttr(j.label) + '">';
+    if (!j.moves.length && !lanes.length) return { html: open + at + '<span>' + escHTML(j.label) + '</span></button>', h: 0 };
+    const headCss = lanes.length ? ';bottom:auto;height:' + headH + 'px' : '';
+    // no move dates: one solid block over the whole job carries the label
+    const blocks = j.moves.length ? j.moves.map(m => {
       const g = ajBar(m.start, m.end);
       if (!g) return '';
-      return '<b class="aj-mvb" style="left:' + (g.left - geo.left) + 'px;width:' + g.width + 'px" title="' + escAttr(m.label + ' · ' + ajFmt(m.start) + (m.end ? ' – ' + ajFmt(m.end) : ' → open')) + '">' + escHTML(g.width < 62 ? m.label.split(' ')[0] : m.label) + '</b>';
-    }).join('') + '</button>';
+      return '<b class="aj-mvb" style="left:' + (g.left - geo.left) + 'px;width:' + g.width + 'px' + headCss + '" title="' + escAttr(m.label + ' · ' + ajFmt(m.start) + (m.end ? ' – ' + ajFmt(m.end) : ' → open')) + '">' + escHTML(g.width < 62 ? m.label.split(' ')[0] : m.label) + '</b>';
+    }).join('') : '<b class="aj-mvb" style="left:0;width:' + geo.width + 'px' + headCss + '">' + escHTML(j.label) + '</b>';
+    const strips = lanes.map((l, i) => l.segs.map(s => {
+      const g = ajBar(s.start, s.end);
+      if (!g) return '';
+      return '<i class="aj-ln" style="left:' + (g.left - geo.left) + 'px;width:' + g.width + 'px;top:' + (headH + laneGap + i * (laneH + laneGap)) + 'px;height:' + laneH + 'px;background:' + l.color + '" title="' + escAttr(s.title) + '"></i>';
+    }).join('')).join('');
+    return { html: open + ' is-frame' + at + blocks + strips + '</button>', h: lanes.length ? h : 0 };
   };
   const body = rows.map(r => {
     if (r.group) return '<div class="aj-trow aj-tgroup"><div class="aj-tname">' + escHTML(r.group) + '</div><div class="aj-track" style="width:' + trackW + 'px"></div></div>';
     const tog = r.tog ? '<button type="button" class="aj-tog' + (r.tog.open ? ' open' : '') + '" data-aj-tog="' + escAttr(r.tog.key) + '" aria-label="' + (r.tog.open ? 'Collapse' : 'Expand') + '"' + (r.tog.enabled ? '' : ' disabled') + '>' + (r.tog.enabled ? '&#9656;' : '&middot;') + '</button>' : '';
     const dot = r.st ? '<span class="aj-st st-' + r.st + '"></span>' : r.dot ? '<span class="aj-dot"></span>' : '';
+    const jb = r.job ? jobBar(r.job) : null;
+    // a bar with lanes is taller than the row's usual track: keep the same margin above and below it
+    const trackH = jb && jb.h ? ';height:' + (jb.h + (tv ? 40 : 30)) + 'px' : '';
     return '<div class="aj-trow ' + r.cls + (r.dot ? ' is-' + r.dot : '') + '">' +
       '<div class="aj-tname">' + tog + dot +
         '<div class="aj-tjt" ' + (r.attrs || '') + ' role="button" tabindex="0"><div class="' + (r.big ? 'aj-tjn' : 'aj-tkn') + '">' + escHTML(r.name) + '</div>' +
         (r.sub ? '<div class="aj-tjs">' + escHTML(r.sub) + '</div>' : '') + '</div>' +
       '</div>' +
-      '<div class="aj-track" style="width:' + trackW + 'px">' + dayCells(true) + (r.job ? jobBar(r.job) : r.bar ? bar(r.bar) : '') + '</div>' +
+      '<div class="aj-track" style="width:' + trackW + 'px' + trackH + '">' + dayCells(true) + (jb ? jb.html : r.bar ? bar(r.bar) : '') + '</div>' +
     '</div>';
   }).join('');
   return '<div class="aj-board">' + head + body + '</div>';
@@ -11124,6 +11231,7 @@ function ajRenderHome() {
   const aiBtn = document.getElementById('aj-ai-open'); if (aiBtn) aiBtn.style.display = ajSchedStates().length ? '' : 'none';
   const list = document.getElementById('aj-list');
   if (!list) return;
+  ajRenderTypes([]);   // drawn again below once there are jobs to show
   const all = ajActiveJobs();
   statePillsRender('aj-state-row', ajStateFilter, all);
   document.getElementById('aj-state-row').style.display = all.length ? '' : 'none';
@@ -11135,6 +11243,8 @@ function ajRenderHome() {
   const projs = all.filter(p => stateMatch(p, ajStateFilter));
   if (!projs.length) { list.innerHTML = '<div class="empty">No jobs on the schedule with that state.</div>'; return; }
   const today = ajToday();
+  const types = ajTypesOf(projs);
+  ajRenderTypes(types);
   const legSoon = document.getElementById('aj-leg-soon'); if (legSoon) legSoon.textContent = 'next start within ' + AJ_YELLOW_DAYS + ' days';
   const rows = [];
   [['CA', 'California'], ['TX', 'Texas'], ['', 'No state set']].forEach(g => {
@@ -11157,7 +11267,8 @@ function ajRenderHome() {
           (function () { const ts = [p.board && p.board.updatedAt, p.scheduleSetAt, p.datesSetAt].filter(Boolean).sort().pop(); return ts ? ' · updated ' + ajAgo(ts) : ''; })(), attrs: openAttr,
         job: win ? { start: win.start, end: win.end, st: st.color, attrs: openAttr,
           label: sched.length ? ajMix(sched) : 'nothing scheduled',
-          moves: ajMoves(p).map((m, i) => ({ start: m.start, end: m.finish, label: BOARD_MOVE_KEYS[i] })).filter(m => m.start) } : null,
+          moves: ajMoves(p).map((m, i) => ({ start: m.start, end: m.finish, label: BOARD_MOVE_KEYS[i] })).filter(m => m.start),
+          lanes: ajLanes(p, types) } : null,
       });
       const rank = e => AJ_KIND_ORDER.indexOf(ajKindOf(e));
       if (open) sched.slice().sort((a, b) => (rank(a) - rank(b)) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name)).forEach(e => {
@@ -12148,6 +12259,11 @@ function ajSaveSchedule(next) {
     ajSetTv(true);
   }
   document.getElementById('aj-collapse-all').addEventListener('click', () => { ajOpenRows = {}; ajRenderHome(); });
+  document.getElementById('aj-types').addEventListener('click', e => {
+    const b = e.target.closest('[data-aj-type]'); if (!b) return;
+    ajTypeToggle(b.getAttribute('data-aj-type'));
+    ajRenderHome();
+  });
   document.getElementById('aj-state-row').addEventListener('click', e => {
     const b = e.target.closest('[data-state-filter]'); if (!b) return;
     ajStateFilter = b.getAttribute('data-state-filter');

@@ -27,6 +27,45 @@ $ticketCounter = 21099
 # Sign-in failure modes for testing the auth gate. Switch with GET /_authmode?m=<mode>:
 #   ok (default) | signedout | reject401 | html | err500 | flaky (reject401 until the next sign-in)
 $script:authMode = 'ok'
+# Which states' schedules the mock user may change. Switch with GET /_sched?s=TX,CA | TX | CA | none
+$script:sched = @('TX', 'CA')
+# The project list, kept in memory so move dates, retention and schedule edits stick.
+# {{d+N}} / {{d-N}} = a date N days from today, so the board always has a job on
+# site (green), one starting soon (yellow) and one far out (red).
+$projectsTpl = @'
+{"projects":[
+{"code":"26-292-03","name":"PROSPER RETAIL","start":"{{d-40}}","finish":"{{d+55}}","board":null,"createdAt":"2026-06-01T10:00:00Z","lastFileAt":"2026-08-04T10:00:00Z","fuelRate":4.74,"state":"TX","active":true,
+ "moves":[{"start":"{{d-40}}","finish":"{{d-12}}"},{"start":"{{d-3}}","finish":"{{d+12}}"},{"start":"{{d+40}}","finish":"{{d+55}}"}],"movesSet":true,
+ "foreman":{"email":"maria.lopez@earthbasics.net","name":"Maria Lopez"},
+ "schedule":[{"id":"a1","kind":"machine","name":"Scraper: CAT651","qty":4,"start":"{{d-38}}","end":"{{d+2}}","note":""},
+  {"id":"a2","kind":"machine","name":"Bulldozer: CAT D8T","qty":1,"start":"{{d-38}}","end":"{{d+5}}","note":""},
+  {"id":"a10","kind":"machine","name":"Blade: JD772/CAT140","qty":2,"start":"{{d-1}}","end":"{{d+12}}","note":""},
+  {"id":"a11","kind":"machine","name":"Mixer: Cat RM500","qty":1,"start":"{{d+3}}","end":"{{d+9}}","note":""},
+  {"id":"a12","kind":"machine","name":"Blade: JD772/CAT140","qty":1,"start":"{{d+40}}","end":"{{d+55}}","note":""},
+  {"id":"a3","kind":"person","name":"Maria Lopez","start":"{{d-38}}","end":"{{d+12}}","note":"Foreman","linkId":"a1"},
+  {"id":"a4","kind":"person","name":"Ben Carter","start":"{{d-1}}","end":"{{d+12}}","note":"","linkId":"a10"},
+  {"id":"a5","kind":"scope","name":"Mass grading","qty":1,"amount":"45,000 CY","start":"{{d-10}}","end":"{{d+12}}","note":""},
+  {"id":"a7","kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"{{d+4}}","end":"{{d+6}}","note":""},
+  {"id":"a8","kind":"machine","name":"Water Truck","qty":2,"start":"{{d-10}}","end":"","note":""},
+  {"id":"a9","kind":"person","name":"Gabriel Arriaga","start":"{{d-3}}","end":"{{d+12}}","note":"","linkId":"a8"}],
+ "fileCount":2,"totalSize":3300000,"links":[{"name":"Procore","url":"https://app.procore.com/2024/project/home"},{"name":"Autodesk Docs","url":"https://acc.autodesk.com/docs/files/projects/abc123"}]},
+{"code":"26-100-03","name":"NL35 III PH 1 - SITE & BUILDING 7","start":"{{d-60}}","finish":"{{d+30}}","createdAt":"2026-05-01T10:00:00Z","lastFileAt":"2026-09-20T10:00:00Z","state":"CA","active":true,
+ "moves":[{"start":"{{d-60}}","finish":"{{d-20}}"},{"start":"{{d+9}}","finish":"{{d+30}}"},{"start":"","finish":""}],"movesSet":true,
+ "schedule":[{"id":"n1","kind":"machine","name":"Blade: JD 772D/Cat 140","qty":1,"start":"{{d+9}}","end":"{{d+30}}","note":""},{"id":"n2","kind":"machine","name":"Scraper: CAT657","qty":6,"start":"{{d-60}}","end":"{{d-20}}","note":""}],
+ "fileCount":5,"totalSize":12000000},
+{"code":"26-086-03","name":"ACN 6 - SHELL","start":"{{d-90}}","finish":"{{d+50}}","createdAt":"2026-04-01T10:00:00Z","state":"TX","active":true,
+ "moves":[{"start":"{{d-90}}","finish":"{{d-50}}"},{"start":"{{d+30}}","finish":"{{d+50}}"},{"start":"","finish":""}],"movesSet":true,"schedule":[],"fileCount":3,"totalSize":2100000},
+{"code":"26-013-03","name":"CORE 5 PLEASANT RUN","start":"{{d-20}}","finish":"{{d+20}}","createdAt":"2026-03-01T10:00:00Z","state":"TX","active":true,
+ "moves":[{"start":"{{d-20}}","finish":"{{d+20}}"},{"start":"","finish":""},{"start":"","finish":""}],"movesSet":false,
+ "schedule":[{"id":"c1","kind":"machine","name":"772","qty":1,"start":"{{d-5}}","end":"{{d+6}}","note":""},{"id":"c2","kind":"machine","name":"Compactor: CAT824","qty":1,"start":"{{d-5}}","end":"{{d+6}}","note":""}],"fileCount":1,"totalSize":400000},
+{"code":"25-316-03","name":"DFW NORTHWEST DISTRIBUTION aka CORINTH SPEC","createdAt":"2025-11-01T10:00:00Z","state":"TX","active":true,"retentionBilled":{"at":"2026-11-30T16:00:00Z","by":"travis@earthbasics.net"},
+ "moves":[{"start":"2026-02-02","finish":"2026-04-10"},{"start":"2026-06-01","finish":"2026-06-20"},{"start":"","finish":""}],"movesSet":true,"schedule":[],"fileCount":22,"totalSize":51000000},
+{"code":"25-079-02","name":"FOX FIELD WEST BUILDING 1","createdAt":"2026-09-28T10:00:00Z","moves":[{"start":"","finish":""},{"start":"","finish":""},{"start":"","finish":""}],"movesSet":false,"fileCount":0,"totalSize":0},
+{"code":"24-279-02","name":"AMAZON HESPERIA CAZ5","createdAt":"2025-02-01T10:00:00Z","state":"CA","active":true,"archived":true,"archivedAt":"2026-11-02T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":41,"totalSize":88000000},
+{"code":"24-926-00","name":"WEST CREEK","createdAt":"2025-01-10T10:00:00Z","archived":true,"archivedAt":"2026-08-15T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":12,"totalSize":9000000}],
+"deleted":[{"code":"25-033-02","name":"DISTRICT 6 NORTH","state":"CA","deletedAt":"2026-11-20T10:00:00Z","deletedBy":"travis@earthbasics.net","fileCount":7,"totalSize":5400000}]}
+'@
+$script:projects = ([regex]::Replace($projectsTpl, '\{\{d([+-]\d+)\}\}', { param($m) (Get-Date).AddDays([int]$m.Groups[1].Value).ToString('yyyy-MM-dd') })) | ConvertFrom-Json
 # Mock per-job board (Active Jobs hub). Mutated in memory by POST /api/project-board.
 $d0 = (Get-Date).ToString('yyyy-MM-dd'); $dm3 = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd'); $dp4 = (Get-Date).AddDays(4).ToString('yyyy-MM-dd'); $dm1 = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
 $boardJson = '{"id":"board:26-292-03","type":"project_board","code":"26-292-03","tasks":[' +
@@ -155,6 +194,12 @@ while ($listener.IsListening) {
       $mf = [string]$req.QueryString['f']; $mn = [string]$req.QueryString['n']
       if ($mf) { foreach ($k in @($script:mapFolder.Keys)) { if (-not $mn -or $mn -eq $k) { $script:mapFolder[$k] = $mf } } }
       $ab = [Text.Encoding]::UTF8.GetBytes(($script:mapFolder | ConvertTo-Json -Compress)); $res.StatusCode = 200; $res.ContentType = 'application/json'
+      $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
+    }
+    if ($path -eq '/_sched') {
+      $sv = [string]$req.QueryString['s']
+      if ($sv) { $script:sched = @(); if ($sv -ne 'none') { $script:sched = @($sv -split ',') } }
+      $ab = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject @($script:sched) -Compress)); $res.StatusCode = 200; $res.ContentType = 'application/json'
       $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
     if ($path -eq '/_authmode') {
@@ -320,13 +365,37 @@ while ($listener.IsListening) {
         $json = '{"ok":true}'
       } elseif ($path -eq '/api/projects' -and $req.HttpMethod -eq 'POST') {
         $reader2 = New-Object IO.StreamReader($req.InputStream); $pbody = $reader2.ReadToEnd(); $reader2.Close()
-        if ($pbody -like '*setFuel*') { $json = '{"ok":true,"fuelRate":4.44}' }
-        elseif ($pbody -like '*setState*') { $json = '{"ok":true,"state":"TX"}' }
-        elseif ($pbody -like '*setDates*') { $json = '{"ok":true,"start":"2026-10-01","finish":"2026-10-30"}' }
-        elseif ($pbody -like '*setForeman*') { $json = '{"ok":true,"foreman":{"email":"maria.lopez@earthbasics.net","name":"Maria Lopez"}}' }
-        elseif ($pbody -like '*setActive*') {
+        $pb = $null; try { $pb = $pbody | ConvertFrom-Json } catch {}
+        $pj = $null; if ($pb -and $pb.PSObject.Properties['code']) { $pj = $script:projects.projects | Where-Object { $_.code -eq [string]$pb.code } | Select-Object -First 1 }
+        $pmode = ''; if ($pb -and $pb.PSObject.Properties['mode']) { $pmode = [string]$pb.mode }
+        # Like the real server: only the schedule editors for the job's state change a schedule.
+        $pstate = ''; if ($pj -and $pj.PSObject.Properties['state']) { $pstate = [string]$pj.state }
+        if (@('setSchedule', 'setMoves', 'setDates') -contains $pmode -and ((@($script:sched).Count -eq 0) -or ($pstate -and (@($script:sched) -notcontains $pstate)))) {
+          $eb = [Text.Encoding]::UTF8.GetBytes('{"error":"Only the schedule editors for this job''s state can change its schedule."}')
+          $res.StatusCode = 403; $res.ContentType = 'application/json'; $res.OutputStream.Write($eb, 0, $eb.Length); $res.Close(); continue
+        }
+        if ($pmode -eq 'setFuel') { $json = '{"ok":true,"fuelRate":4.44}' }
+        elseif ($pmode -eq 'setState') { if ($pj) { $pj | Add-Member -NotePropertyName state -NotePropertyValue ([string]$pb.state) -Force }; $json = '{"ok":true,"state":"' + [string]$pb.state + '"}' }
+        elseif ($pmode -eq 'setDates') { $json = '{"ok":true,"start":"2026-10-01","finish":"2026-10-30"}' }
+        elseif ($pmode -eq 'setMoves') {
+          # saved as sent; one start / finish for the whole job is worked out like the server does
+          $mvs = @($pb.moves | ForEach-Object { [pscustomobject]@{ start = [string]$_.start; finish = [string]$_.finish } })
+          $starts = @($mvs | Where-Object { $_.start } | ForEach-Object { $_.start } | Sort-Object)
+          $openEnded = @($mvs | Where-Object { $_.start -and -not $_.finish }).Count -gt 0
+          $fins = @($mvs | Where-Object { $_.finish } | ForEach-Object { $_.finish } | Sort-Object)
+          $st0 = ''; if ($starts.Count) { $st0 = $starts[0] }; $fn0 = ''; if ($fins.Count -and -not $openEnded) { $fn0 = $fins[$fins.Count - 1] }
+          if ($pj) { $pj | Add-Member -NotePropertyName moves -NotePropertyValue $mvs -Force; $pj | Add-Member -NotePropertyName movesSet -NotePropertyValue $true -Force; $pj | Add-Member -NotePropertyName start -NotePropertyValue $st0 -Force; $pj | Add-Member -NotePropertyName finish -NotePropertyValue $fn0 -Force }
+          $json = '{"ok":true,"movesSet":true,"moves":' + (ConvertTo-Json -InputObject $mvs -Compress) + ',"start":"' + $st0 + '","finish":"' + $fn0 + '"}'
+        }
+        elseif ($pmode -eq 'setRetention') {
+          if ($pj) { if ($pb.billed) { $pj | Add-Member -NotePropertyName retentionBilled -NotePropertyValue ([pscustomobject]@{ at = (Get-Date).ToUniversalTime().ToString('o'); by = 'travis@earthbasics.net' }) -Force } else { $pj.PSObject.Properties.Remove('retentionBilled') } }
+          $json = if ($pb.billed) { '{"ok":true,"retentionBilled":{"at":"' + (Get-Date).ToUniversalTime().ToString('o') + '","by":"travis@earthbasics.net"}}' } else { '{"ok":true,"retentionBilled":null}' }
+        }
+        elseif ($pmode -eq 'setForeman') { $json = '{"ok":true,"foreman":{"email":"maria.lopez@earthbasics.net","name":"Maria Lopez"}}' }
+        elseif ($pmode -eq 'setActive') {
           # Like the real server: the first time a job goes active its board gets the start-up checklist.
-          $pb = $pbody | ConvertFrom-Json; $pc = [string]$pb.code
+          $pc = [string]$pb.code
+          if ($pj) { if ($pb.active) { $pj | Add-Member -NotePropertyName active -NotePropertyValue $true -Force } else { $pj.PSObject.Properties.Remove('active') } }
           if (-not $pb.active) { $json = '{"ok":true,"active":false}' }
           elseif ($script:startBoards.ContainsKey($pc)) { $json = '{"ok":true,"active":true,"checklistAdded":0}' }
           else {
@@ -334,12 +403,15 @@ while ($listener.IsListening) {
             $json = '{"ok":true,"active":true,"checklistAdded":' + @($script:startBoards[$pc].tasks).Count + ',"board":' + (ConvertTo-Json -InputObject $script:startBoards[$pc].summary -Compress) + '}'
           }
         }
-        elseif ($pbody -like '*setSchedule*') { $json = '{"ok":true}' }
+        elseif ($pmode -eq 'setSchedule') {
+          # kept, so a reload shows what was saved
+          if ($pj) { $pj | Add-Member -NotePropertyName schedule -NotePropertyValue @($pb.schedule) -Force; $pj | Add-Member -NotePropertyName scheduleSetAt -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('o')) -Force }
+          $json = '{"ok":true}'
+        }
         else { $json = '{"ok":true,"project":{"code":"NEW","name":"NEW"}}' }
       } elseif ($path -eq '/api/projects') {
-        $soon = (Get-Date).AddDays(5).ToString('yyyy-MM-dd'); $late = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd')
-        $dm10 = (Get-Date).AddDays(-10).ToString('yyyy-MM-dd'); $dp6 = (Get-Date).AddDays(6).ToString('yyyy-MM-dd'); $dp12 = (Get-Date).AddDays(12).ToString('yyyy-MM-dd')
-        $json = '{"projects":[{"code":"26-292-03","name":"PROSPER RETAIL","start":"2026-10-01","finish":"' + $soon + '","board":' + (ConvertTo-Json -InputObject $script:board.summary -Compress) + ',"createdAt":"2026-06-01T10:00:00Z","lastFileAt":"2026-08-04T10:00:00Z","fuelRate":4.74,"state":"TX","active":true,"foreman":{"email":"maria.lopez@earthbasics.net","name":"Maria Lopez"},"schedule":[{"id":"a1","kind":"machine","name":"Scraper: CAT651","qty":4,"start":"2026-10-10","end":"2026-10-25","note":""},{"id":"a2","kind":"machine","name":"Dozer: CAT D6","start":"2026-10-14","end":"","note":"unit 212"},{"id":"a3","kind":"person","name":"Maria Lopez","start":"2026-10-10","end":"2026-10-25","note":"Foreman","linkId":"a1"},{"id":"a4","kind":"person","name":"Ben Carter","start":"2026-10-20","end":"2026-10-22","note":""},{"id":"a5","kind":"scope","name":"Mass grading","qty":1,"amount":"45,000 CY","start":"' + $dm10 + '","end":"' + $dp12 + '","note":""},{"id":"a6","kind":"scope","name":"Lime treatment","qty":1,"start":"' + $dp4 + '","end":"' + $dp12 + '","note":"north lot first"},{"id":"a7","kind":"material","name":"Lime","qty":1,"amount":"400 tons","start":"' + $dp4 + '","end":"' + $dp6 + '","note":""},{"id":"a8","kind":"machine","name":"Water Truck","qty":2,"start":"' + $dm10 + '","end":"","note":""},{"id":"a9","kind":"person","name":"Gabriel Arriaga","start":"' + $dm3 + '","end":"' + $dp12 + '","note":"","linkId":"a8"}],"fileCount":2,"totalSize":3300000,"links":[{"name":"Procore","url":"https://app.procore.com/2024/project/home"},{"name":"Autodesk Docs","url":"https://acc.autodesk.com/docs/files/projects/abc123"}]},{"code":"26-100-03","name":"NL35 III PH 1 - SITE & BUILDING 7","start":"2026-09-01","finish":"' + $late + '","createdAt":"2026-05-01T10:00:00Z","lastFileAt":"2026-09-20T10:00:00Z","state":"CA","active":true,"fileCount":5,"totalSize":12000000},{"code":"25-079-02","name":"FOX FIELD WEST BUILDING 1","createdAt":"2026-09-28T10:00:00Z","fileCount":0,"totalSize":0},{"code":"24-279-02","name":"AMAZON HESPERIA CAZ5","createdAt":"2025-02-01T10:00:00Z","state":"CA","active":true,"archived":true,"archivedAt":"2026-11-02T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":41,"totalSize":88000000},{"code":"24-926-00","name":"WEST CREEK","createdAt":"2025-01-10T10:00:00Z","archived":true,"archivedAt":"2026-08-15T10:00:00Z","archivedBy":"travis@earthbasics.net","fileCount":12,"totalSize":9000000}],"deleted":[{"code":"25-033-02","name":"DISTRICT 6 NORTH","state":"CA","deletedAt":"2026-11-20T10:00:00Z","deletedBy":"travis@earthbasics.net","fileCount":7,"totalSize":5400000}]}'
+        $script:projects.projects[0].board = $script:board.summary
+        $json = ConvertTo-Json -InputObject $script:projects -Depth 8 -Compress
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'DELETE') {
         $json = '{"ok":true}'
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'POST') {
@@ -397,7 +469,8 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/project-files') {
         $json = '{"files":[{"name":"Harmonson_Logistics_Center_Building_5_Fine_Grade_Takeoff_Rev4_FINAL_2026-08-04.pdf","folder":"Plans","size":2400000,"lastModified":"2026-08-01T10:00:00Z","contentType":"application/pdf"},{"name":"Soils Report.pdf","folder":"Geotech","size":900000,"lastModified":"2026-07-20T10:00:00Z","contentType":"application/pdf"},{"name":"Project Information Sheet.pdf","folder":"Project Information","size":182000,"lastModified":"2026-12-01T10:00:00Z","contentType":"application/pdf"},{"name":"Site Takeoff.kmz","folder":"' + $script:mapFolder['Site Takeoff.kmz'] + '","size":1137166,"lastModified":"2026-11-10T10:00:00Z","contentType":"application/vnd.google-earth.kmz"},{"name":"Erosion Control.kml","folder":"' + $script:mapFolder['Erosion Control.kml'] + '","size":4200,"lastModified":"2026-11-18T10:00:00Z","contentType":"application/vnd.google-earth.kml+xml"},{"name":"Dropped New.pdf","folder":"","size":120000,"lastModified":"2026-08-04T10:00:00Z","contentType":"application/pdf"},{"name":"GC meeting 10-19.pdf","folder":"Meeting Minutes","size":80000,"lastModified":"2026-10-19T10:00:00Z","contentType":"application/pdf"},{"name":"JHA 2026-11-18 - Tony Blood.pdf","folder":"Safety","size":64000,"lastModified":"2026-11-18T13:00:00Z","contentType":"application/pdf"},{"name":"Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf","folder":"Safety","size":52000,"lastModified":"2026-11-18T12:40:00Z","contentType":"application/pdf"},{"name":"Incident 2026-11-18 - Injury - a1b2.pdf","folder":"Safety","size":91000,"lastModified":"2026-11-18T22:40:00Z","contentType":"application/pdf"},{"name":"SSSP - Prosper Retail rev2.pdf","folder":"Safety","size":410000,"lastModified":"2026-10-02T15:00:00Z","contentType":"application/pdf"},{"name":"2026-10-20-1-1.jpg","folder":"Site Photos","size":180000,"lastModified":"2026-10-20T10:00:00Z","contentType":"image/jpeg"}]}'
       } elseif ($path -eq '/api/me') {
-        $json = '{"authenticated":true,"userId":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","isAdmin":true}'
+        $schedJson = '[' + ((@($script:sched) | ForEach-Object { '"' + $_ + '"' }) -join ',') + ']'
+        $json = '{"authenticated":true,"userId":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","isAdmin":true,"sched":' + $schedJson + '}'
       } elseif ($path -like '/api/records*' -and $req.Url.Query -like '*userId=*') {
         $json = '{"ownerId":"u2","records":{"toolbox_records":{"updatedAt":"2026-09-15T07:30:00Z","data":[{"id":"tbU2A","projectCode":"26-292-03","projectName":"PROSPER RETAIL","date":"2026-09-15","leader":"Gabriel Arriaga","medical":"Baylor Scott & White - Frisco, 5601 Warren Pkwy","topics":{"Be aware of surroundings.":true,"Lift with legs, not your back.":true},"other":"","comments":"Crew asked for more water on the pad.","signoffs":[{"name":"J. Ruiz","sig":"","ts":"2026-09-15T07:10:00Z"},{"name":"M. Lopez","sig":"","ts":"2026-09-15T07:11:00Z"}],"emailedTo":["amber@earthbasics.net"],"sent":true,"sentTs":"2026-09-15T07:30:00Z","pdfBlob":"u2/toolbox-26-292-03-2026-09-15-1.pdf","submittedAt":"2026-09-15T07:29:00Z","createdAt":"2026-09-15T07:00:00Z","updatedAt":"2026-09-15T07:30:00Z"}]},"trucking_sends":{"updatedAt":"2026-09-14T16:10:00Z","data":[{"ts":"2026-09-14T16:10:00Z","date":"2026-09-14","subject":"EBCC Trucking Tickets 2026-09-14","ticketCount":2,"tons":41.5,"tickets":[{"id":"t1","pitTicketNo":"88213","truckNum":"14","commodity":"Flex Base","commodityType":"flex_base","tons":"21.5","yards":"","truckingCo":"Alliance Trucking","jobNum":"26-292-03","date":"2026-09-14","hasPhoto":true},{"id":"t2","pitTicketNo":"88219","truckNum":"22","commodity":"Dirt","commodityType":"dirt","tons":"20","yards":"14","truckingCo":"Alliance Trucking","jobNum":"26-292-03","date":"2026-09-14","hasPhoto":false}],"emailedTo":["office@earthbasics.net"],"sent":true,"pdfBlob":"u2/trucking-2026-09-14-1.pdf","photoBlobs":[{"ticketId":"t1","pitTicketNo":"88213","path":"u2/trucking-2026-09-14-1-1.jpg"}],"photosAttached":1}]},"incident_reports":{"updatedAt":"2026-09-12T10:00:00Z","data":[{"id":"irU2A","projectCode":"26-292-03","projectName":"PROSPER RETAIL","date":"2026-09-12","time":"09:15","reporter":"Gabriel Arriaga","type":"Injury","involved":"R. Benitez","location":"north pad","desc":"Slipped on wet subgrade stepping off the roller.","injury":"Twisted ankle, first aid on site","action":"Iced, sent for eval","witnesses":"","createdAt":"2026-09-12T09:30:00Z","submittedAt":"2026-09-12T10:00:00Z","updatedAt":"2026-09-13T16:00:00Z","updates":[{"id":"u_a1","ts":"2026-09-13T16:00:00.000Z","by":"Gabriel Arriaga","byEmail":"gabriel@earthbasics.net","text":"Clinic visit: sprain, no fracture. Light duty for one week."}]}]},"jha_records":{"updatedAt":"2026-08-25T16:00:00Z","data":[{"id":"jhaU2A","projectCode":"26-292-03","projectName":"PROSPER RETAIL","date":"2026-08-25","contractor":"Earth Basics","preparedBy":"Gabriel Arriaga","description":"Cut/fill north pad","hazards":{"Public Exposure":true,"Underground Utilities":true},"steps":[{"step":"Strip topsoil","hazard":"Dust, equipment traffic","control":"Water truck, spotter"}],"signoffs":[{"name":"J. Ruiz","injured":"no","sig":""},{"name":"M. Lopez","injured":"yes","sig":""}],"emailedTo":["office@earthbasics.net"],"sent":true,"sentTs":"2026-08-25T16:05:00Z","pdfBlob":"u2/jha-26-292-03-2026-08-25-1.pdf","createdAt":"2026-08-25T13:00:00Z","updatedAt":"2026-08-25T16:00:00Z"}]},"lime_posts":{"updatedAt":"2026-08-21T09:00:00Z","data":[{"ts":"2026-08-21T09:00:00Z","state":"TX","rate":33,"areaSqft":50000,"sqyd":5556,"totalLbs":183333,"totalTons":91.7,"exactTrucks":9.17,"trucksToOrder":9,"effectiveRate":32.4,"pctOfSpec":98,"projectCode":"26-292-03","projectName":"PROSPER RETAIL"}]},"flexbase_posts":{"updatedAt":"2026-08-21T09:30:00Z","data":[{"ts":"2026-08-21T09:30:00Z","state":"CA","areaSqft":50000,"depthIn":6,"truckTons":22,"cubicYards":925.9,"totalTons":1666.7,"exactTrucks":75.76,"trucksNeeded":76,"lastTruckTons":16.7,"projectCode":"26-100-03","projectName":"NL35 III PH 1 - SITE & BUILDING 7"}]},"load_count":{"updatedAt":"2026-08-20T09:00:00Z","data":{"meta":{"source":"Riverside Pit","deliveredTo":"Prosper Retail","date":"2026-08-20","checker":"J. Ruiz","contractor":"EBCC","jobNum":"26-292-03"},"trucks":[{"id":"t1","truckTypeId":"super_10","truckNo":"14","name":"Alliance Trucking","loads":[{"in":"06:10","out":"07:02"},{"in":"07:40","out":"08:31"}]},{"id":"t2","truckTypeId":"end_dump","truckNo":"22","name":"Alliance Trucking","loads":[{"in":"06:20","out":"07:15"},{"in":"08:05","out":""}]}]}},"load_count_sends":{"updatedAt":"2026-08-20T15:02:00Z","data":[{"ts":"2026-08-19T15:02:00Z","date":"2026-08-19","source":"Riverside Pit","jobNum":"26-292-03","deliveredTo":"Prosper Retail","trucks":3,"loads":9,"cy":102,"byType":[{"label":"Super 10","trucks":2,"loads":6,"cy":60},{"label":"Semi End Dump","trucks":1,"loads":3,"cy":42}],"emailedTo":["office@earthbasics.net"],"sent":true,"pdfBlob":"u2/loadcount-2026-08-19-111.pdf"},{"ts":"2026-08-20T15:02:00Z","date":"2026-08-20","source":"Riverside Pit","jobNum":"26-292-03","trucks":2,"loads":3,"cy":34,"byType":[{"label":"Super 10","trucks":1,"loads":2,"cy":20},{"label":"Semi End Dump","trucks":1,"loads":1,"cy":14}],"emailedTo":[],"sent":false,"pdfBlob":"u2/loadcount-2026-08-20-123.pdf"}]},"flat_posts":{"updatedAt":"2026-08-03T11:00:00Z","data":[{"ts":"2026-08-03T11:00:00Z","state":"CA","hoursPerDay":8,"sqftPerDay":25000,"jobSqft":100000,"equipQty":2,"items":[{"name":"Compactor: CAT824","qty":1,"costPerDay":2016},{"name":"Labor: Laborer","qty":1,"costPerDay":416}],"totalCost":2432,"costPerSqFt":0.097,"daysToComplete":4}]},"cpy_posts":{"updatedAt":"2026-08-03T09:30:00Z","data":[{"ts":"2026-08-03T09:30:00Z","state":"CA","hoursPerDay":8,"ydPerLoad":26,"yardsToMove":40000,"producerQty":3,"producers":[{"name":"Scraper: CAT657","qty":2,"roundTime":3,"yardsPerDay":3744,"type":"scraper"},{"name":"Rock Truck: CAT 730 (22.9 cy)","qty":1,"roundTime":4,"yardsPerDay":2748,"type":"rock"}],"totalCost":18000,"totalYards":6492,"dirtYards":3744,"rockYards":2748,"costPerYard":2.77,"daysToComplete":6.2}]},"cpy_state":{"updatedAt":"2026-07-14T09:30:00Z","data":{"hoursPerDay":8,"ydPerLoad":28,"yardsToMove":40000,"procShifts":2,"procShiftHours":10,"job":[{"name":"Scraper: CAT657","quantity":2,"rate":466,"producer":true,"roundTime":3},{"name":"Material Processor: Wirtgen SM220","quantity":1,"rate":880,"processor":true,"ydPerHr":250},{"name":"Labor: Foreman","quantity":1,"rate":105}]}},"flat_state":{"updatedAt":"2026-07-14T10:00:00Z","data":{"flatHoursPerDay":8,"flatSqftPerDay":25000,"flatJobSqft":100000,"flatJob":[{"name":"Compactor: CAT824","quantity":1,"rate":210}]}},"ewt_records":{"updatedAt":"2026-07-20T10:00:00Z","data":[{"ts":"2026-07-20T09:00:00Z","ticketNo":"21100","date":"2026-07-19","customer":"Test Co","description":"Broke rock at north pad","signed":true,"pdf":"data:application/pdf;base64,JVBERi0xLjQKJdP0zOEKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0Y="},{"ts":"2026-08-03T12:00:00Z","ticketNo":"21120","date":"2026-08-03","customer":"Blob Co","printName":"Gabriel Arriaga","description":"Blob-backed ticket","signed":true,"pdf":"","pdfBlob":"u2/21120-2026-08-03-123.pdf"},{"ts":"2026-07-25T09:00:00Z","ticketNo":"21110","date":"2026-07-24","customer":"Lost PDF Co","jobNum":"26-100-03","printName":"Gabriel Arriaga","description":"PDF was lost before reaching storage","signed":true,"pdf":"","labor":[{"desc":"Operator","trade":"OP","reg":"8","ot":"2","sb":""}],"equipment":[{"name":"Scraper: CAT657","hours":"8","sb":""}],"materials":[{"desc":"Base rock","qty":"20","unit":"tons"}]}]},"lime_state":{"updatedAt":"2026-07-14T10:05:00Z","data":{"lime-rate":"33","lime-area":"50000"}},"flexbase_state":{"updatedAt":"2026-07-14T10:06:00Z","data":{"fb-area":"50000","fb-depth":"6","fb-truck-tons":"22"}}}}'
       } elseif ($path -like '/api/records*' -and $req.HttpMethod -eq 'POST') {
@@ -416,7 +489,7 @@ while ($listener.IsListening) {
       } elseif ($path -like '/api/users*' -and $req.Url.Query -like '*scope=directory*') {
         $json = '{"users":[{"id":"u3","email":"ben.carter@earthbasics.net","name":"Ben Carter"},{"id":"u2","email":"maria.lopez@earthbasics.net","name":"Maria Lopez"},{"id":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy"}]}'
       } elseif ($path -like '/api/users*') {
-        $json = '{"users":[{"id":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","lastActiveAt":"2026-07-01T15:00:00Z","counts":{"trucking_tickets":12,"load_count":1,"ewt_records":3,"jha_records":2,"incident_reports":1}},{"id":"u2","email":"maria.lopez@earthbasics.net","name":"Maria Lopez","role":"user","lastActiveAt":"2026-09-21T18:19:23.557Z","counts":{"jha_records":4,"toolbox_records":2,"trucking_sends":1,"incident_reports":1}},{"id":"u3","email":"ben.carter@earthbasics.net","name":"Ben Carter","role":"user","lastActiveAt":"2026-08-12T15:00:00Z","counts":{}},{"id":"u4","email":"old.hand@earthbasics.net","name":"Old Hand","role":"disabled","counts":{"cpy_posts":3}}]}'
+        $json = '{"users":[{"id":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","sched":["TX","CA"],"lastActiveAt":"2026-07-01T15:00:00Z","counts":{"trucking_tickets":12,"load_count":1,"ewt_records":3,"jha_records":2,"incident_reports":1}},{"id":"u2","email":"maria.lopez@earthbasics.net","name":"Maria Lopez","role":"user","sched":["CA"],"lastActiveAt":"2026-09-21T18:19:23.557Z","counts":{"jha_records":4,"toolbox_records":2,"trucking_sends":1,"incident_reports":1}},{"id":"u3","email":"ben.carter@earthbasics.net","name":"Ben Carter","role":"user","lastActiveAt":"2026-08-12T15:00:00Z","counts":{}},{"id":"u4","email":"old.hand@earthbasics.net","name":"Old Hand","role":"disabled","counts":{"cpy_posts":3}}]}'
       }
       # Safety additions (see api/shared/safety.js): incident numbers, safety PDFs with no record, SSSPs.
       if ($path -eq '/api/project-records' -and $req.HttpMethod -ne 'POST' -and $json.StartsWith('{"jha"')) {
