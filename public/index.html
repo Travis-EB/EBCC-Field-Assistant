@@ -2684,7 +2684,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
     <div id="aj-pane-contacts" style="display:none">
       <div class="ewt-section">
         <div class="aj-tasks-sum"><h3 style="margin:0">Job contacts</h3><span class="aj-tjs" id="aj-con-count"></span></div>
-        <div class="ewt-hint">Tap a number to call, an email to write. Contacts on the project information sheet — a PDF in the job book's Project Information folder — are copied here automatically.</div>
+        <div class="ewt-hint">Tap a number to call, an email to write. The job's foreman is always first. Contacts on the project information sheet — a PDF in the job book's Project Information folder — are copied here automatically.</div>
         <div id="aj-con-scan"></div>
         <div id="aj-con-list"></div>
         <div style="margin-top:10px"><button type="button" class="btn" id="aj-con-edit" style="display:none">Edit contacts</button></div>
@@ -10911,10 +10911,13 @@ function ajAdoptBoard(code, board) {
   const p = (window.EBCC_PROJECTS || []).find(x => x.code === code);
   if (p && board && board.summary) p.board = board.summary;
 }
+// The job's foreman as a contact card, as the server sends it with the board:
+// { name, email, phone, title } (the cell comes from the operator list) or null.
+const AJ_FOREMAN = {};
 function ajLoadBoard(code, force) {
   if (!force && AJ_BOARDS[code] && Date.now() - (AJ_BOARD_AT[code] || 0) < 60000) return Promise.resolve(AJ_BOARDS[code]);
   return fetch('/api/project-board?code=' + encodeURIComponent(code)).then(r => r.ok ? r.json() : null).then(j => {
-    if (j && j.board) { ajAdoptBoard(code, j.board); if (ajCode === code) ajRenderPane(); }
+    if (j && j.board) { AJ_FOREMAN[code] = j.foreman || null; ajAdoptBoard(code, j.board); if (ajCode === code) ajRenderPane(); }
     return AJ_BOARDS[code] || null;
   }).catch(() => null);
 }
@@ -11990,9 +11993,19 @@ function ajRenderContacts() {
   const b = AJ_BOARDS[p.code];
   document.getElementById('aj-con-edit').style.display = admin ? '' : 'none';
   if (!b) { list.innerHTML = '<div class="empty">Loading…</div>'; return; }
-  const cs = b.contacts || [];
-  document.getElementById('aj-con-count').textContent = cs.length ? cs.length + ' contact' + (cs.length === 1 ? '' : 's') : 'None yet';
-  list.innerHTML = cs.length ? cs.map(c =>
+  const all = b.contacts || [];
+  // The job's foreman is always the first contact, by itself: whoever is picked as
+  // foreman on this job, with their email and (from the operator list) their cell.
+  // If the same person is also typed into the contacts, they show once, as the foreman.
+  const pf = p.foreman && p.foreman.email ? p.foreman : null;
+  let fm = pf ? (AJ_FOREMAN[p.code] && AJ_FOREMAN[p.code].email === pf.email ? AJ_FOREMAN[p.code] : { name: pf.name || pf.email, email: pf.email, phone: '', title: '' }) : null;
+  const isFm = c => !!fm && ((c.email && String(c.email).toLowerCase() === fm.email) || (c.name && ajOpKey(c.name) === ajOpKey(fm.name)));
+  const twin = all.find(isFm);
+  if (fm && !fm.phone && twin && twin.phone) fm = Object.assign({}, fm, { phone: twin.phone });
+  const cs = all.filter(c => !isFm(c));
+  const n = cs.length + (fm ? 1 : 0);
+  document.getElementById('aj-con-count').textContent = n ? n + ' contact' + (n === 1 ? '' : 's') : 'None yet';
+  const card = c =>
     '<div class="aj-contact">' +
       '<div class="aj-contact-main">' +
         (c.role ? '<div class="aj-glabel" style="margin:0 0 2px">' + escHTML(c.role) + '</div>' : '') +
@@ -12004,7 +12017,10 @@ function ajRenderContacts() {
         (c.phone ? '<a class="btn aj-mini" href="' + escAttr(ajTelHref(c.phone)) + '">&#9742; ' + escHTML(c.phone) + '</a>' : '') +
         (c.email ? '<a class="btn aj-mini" href="mailto:' + escAttr(c.email) + '">&#9993; ' + escHTML(c.email) + '</a>' : '') +
       '</div>' +
-    '</div>').join('')
+    '</div>';
+  const fmCard = fm ? card({ role: 'Foreman', name: fm.name, company: 'Earth Basics' + (fm.title && !/foreman/i.test(fm.title) ? ' · ' + fm.title : ''), phone: fm.phone, email: fm.email,
+    note: fm.phone ? '' : (admin ? 'No cell on file — put ' + fm.name + ' on the operator list (ABC Operator Program tab) with a cell number.' : '') }) : '';
+  list.innerHTML = n ? fmCard + cs.map(card).join('')
     : '<div class="empty">' + (admin ? 'No contacts yet — tap Edit contacts, or put the project information sheet (PDF) in the job book’s Project Information folder.' : 'No contacts posted yet.') + '</div>';
   // What the sheet reader is doing, and which files it has read.
   const s = AJ_SCAN[p.code] || {};
@@ -12741,6 +12757,9 @@ function ajSaveSchedule(next) {
       if (!out.ok) { p.foreman = prev; ajRenderForeman(p); st.textContent = (out.j && out.j.error) || 'Could not save.'; return; }
       p.foreman = email ? { email: email, name: u ? u.name : email } : undefined;
       if (!email) delete p.foreman;
+      // the Contacts tab shows the foreman's card: fetch the new one (with their cell)
+      delete AJ_FOREMAN[p.code];
+      if (ajCode === p.code) ajLoadBoard(p.code, true);
       st.textContent = 'Saved';
       setTimeout(() => { if (st.textContent === 'Saved') st.textContent = ''; }, 1500);
     });

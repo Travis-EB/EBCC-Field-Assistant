@@ -4,7 +4,10 @@
 // the projects doc so long minutes bodies and frequent checkbox taps never
 // contend with schedule edits.
 //
-// GET  ?code=            -> { board } (empty default when nothing saved yet)
+// GET  ?code=            -> { board, foreman } (empty default board when nothing saved yet).
+//      foreman = the job's foreman as a contact card { name, email, phone, title } or
+//      null — worked out fresh each time from the job and the operator list (where the
+//      cell number lives), so the Contacts tab always shows whoever is foreman now.
 // POST { code, mode, … } -> { ok, board, added? }   every mode is a server-side
 //      delta applied under an etag-checked replace, so two people editing at
 //      once can't clobber each other.
@@ -27,6 +30,7 @@ const { readDoc, findProject } = require('../shared/projects');
 const { BOARD_PHASES } = require('../shared/boardTemplates');
 const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, followMoveDates, upgradeChecklists, addTemplate } = require('../shared/board');
 const { moveByDates } = require('../shared/schedule');
+const { readOps, findOp } = require('../shared/operators');
 const { LEN: CONTACT_LEN, CONTACT_CAP } = require('../shared/sheetContacts');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -194,7 +198,14 @@ module.exports = async function (context, req) {
         }
       }
       if (!doc) { try { doc = (await records.item(boardId(p.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; } }
-      return json(context, 200, { board: publicBoard(doc || emptyBoard(p.code)) });
+      // The foreman as a contact: name and email from the job, cell from the operator list.
+      let foreman = null;
+      if (p.foreman && p.foreman.email) {
+        let op = null;
+        try { op = findOp(await readOps(records), p.foreman); } catch (e) { context.log.warn('project-board foreman: ' + (e.message || e)); }
+        foreman = { name: p.foreman.name || p.foreman.email, email: p.foreman.email, phone: (op && op.phone) || '', title: (op && op.title) || '' };
+      }
+      return json(context, 200, { board: publicBoard(doc || emptyBoard(p.code)), foreman });
     }
 
     if (method === 'POST') {
