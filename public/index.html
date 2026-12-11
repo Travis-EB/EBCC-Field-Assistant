@@ -2567,9 +2567,11 @@ body.tv-mode .aj-legend { font-size: 14px; }
       </div>
       <div class="aj-namerow">
         <input type="text" id="aj-name" list="aj-names" placeholder="Machine — e.g. Scraper: CAT651" autocomplete="off">
+        <select id="aj-person" aria-label="Person" style="display:none;margin-bottom:0"></select>
         <label id="aj-qty-wrap">Qty<input type="number" id="aj-qty" min="1" max="99" step="1" value="1" inputmode="numeric"></label>
       </div>
       <datalist id="aj-names"></datalist>
+      <div id="aj-person-hint" class="aj-tjs" style="display:none;white-space:normal;margin:-2px 0 8px"></div>
       <input type="text" id="aj-unit" list="aj-units" maxlength="24" placeholder="Unit # (optional) — a specific blade or dozer, e.g. 772-14" autocomplete="off">
       <datalist id="aj-units"></datalist>
       <input type="text" id="aj-amount" maxlength="40" placeholder="Amount (optional) — e.g. 400 tons" autocomplete="off" style="display:none">
@@ -10954,6 +10956,46 @@ function ajOnDay(e, day) { return e.start <= day && (!e.end || day <= e.end); }
 function ajLength(e) { return e.end ? Math.round((ajParse(e.end) - ajParse(e.start)) / 86400000) + 1 : null; }
 function ajProj() { return (window.EBCC_PROJECTS || []).find(p => p.code === ajCode) || null; }
 function ajSchedule(p) { return Array.isArray(p && p.schedule) ? p.schedule : []; }
+// ---- Operators ----
+// One list (/api/operators) feeds the person dropdown on the schedule, the rating
+// colours and the ABC Operator Program tab: [{ id, name, rating:'A'|'B'|'C'|'', state, title }].
+// Admins also get phone / email / inactive people. null until it has loaded.
+let AJ_OPS = null, AJ_OPS_AT = 0, AJ_OPS_META = {};
+function ajAdoptOperators(j) {
+  AJ_OPS = Array.isArray(j.operators) ? j.operators : [];
+  AJ_OPS_AT = Date.now();
+  AJ_OPS_META = { importedAt: j.importedAt || '', importedBy: j.importedBy || '', updatedAt: j.updatedAt || '' };
+  // everything that shows a rating redraws
+  if (ajCode) { if (ajProj()) ajRenderDetail(); } else ajRenderHome();
+  if (typeof abcRender === 'function') abcRender();
+}
+function ajLoadOperators(force) {
+  if (!force && AJ_OPS && Date.now() - AJ_OPS_AT < 5 * 60 * 1000) return Promise.resolve(AJ_OPS);
+  return fetch('/api/operators').then(r => r.ok ? r.json() : null).then(j => {
+    if (j && Array.isArray(j.operators)) ajAdoptOperators(j);
+    return AJ_OPS || [];
+  }).catch(() => AJ_OPS || []);
+}
+// Names match without case, punctuation or Jr / III: the same rule as the server (shared/operators.js nameKey).
+function ajOpKey(n) { return String(n || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ').replace(/\s+/g, ' ').trim(); }
+function ajOpsActive() { return (AJ_OPS || []).filter(o => o.active !== false); }
+// The operator behind a person on the schedule: the one it was picked from, else by name.
+function ajOpOf(e) {
+  if (!AJ_OPS || !e || e.kind !== 'person') return null;
+  return (e.empId && AJ_OPS.find(o => o.id === e.empId)) || AJ_OPS.find(o => ajOpKey(o.name) === ajOpKey(e.name)) || null;
+}
+function ajRating(e) { const o = ajOpOf(e); return o && o.rating ? o.rating : ''; }
+// The person picker in the schedule form. keep = a name that was typed in before the
+// list existed and is not on it: offered as it stands so editing the dates does not lose it.
+function ajFillPeople(selected, keep) {
+  const sel = document.getElementById('aj-person');
+  const ops = ajOpsActive().slice().sort((a, b) => a.name.localeCompare(b.name));
+  sel.innerHTML = '<option value="">— pick a person —</option>' +
+    (keep ? '<option value="__keep" data-name="' + escAttr(keep) + '">' + escHTML(keep) + ' (typed in — not on the operator list)</option>' : '') +
+    ops.map(o => '<option value="' + escAttr(o.id) + '">' + escHTML(o.name + (o.rating ? ' — ' + o.rating : '') + (o.state ? ' · ' + o.state : '')) + '</option>').join('');
+  sel.value = keep && !selected ? '__keep' : (selected || '');
+}
+
 // What goes on a job's schedule. Machines carry a unit count, people can be linked
 // to a machine, materials and scope items carry a free-text amount ("400 tons").
 // An entry with a kind this copy of the app has never heard of reads as a machine.
@@ -11371,6 +11413,7 @@ function ajOpen(code, entryId, opts) {
   if (p) { ajRenderForeman(p); ajLoadDirectory().then(() => { const q = ajProj(); if (q && q.code === code) { ajRenderForeman(q); ajFillAssignees(); } }); }
   ajRenderDetail();
   ajLoadBoard(code);
+  ajLoadOperators();
   if (ajTab === 'contacts') ajContactsAuto(code);
   if (entryId) { const e = ajSchedule(p).find(x => x.id === entryId); if (e) ajStartEdit(e); }
   window.scrollTo(0, 0);
@@ -12030,6 +12073,16 @@ function ajFillNames(p) {
   document.getElementById('aj-name').placeholder = k.name;
   document.getElementById('aj-note').placeholder = k.note;
   document.getElementById('aj-qty-wrap').style.display = ajKind === 'machine' ? '' : 'none';
+  // People come from the operator list. Until that list has anyone on it, names are typed as before.
+  const pick = ajKind === 'person' && ajOpsActive().length > 0;
+  const personSel = document.getElementById('aj-person');
+  const wasPick = personSel.style.display !== 'none';
+  document.getElementById('aj-name').style.display = pick ? 'none' : '';
+  personSel.style.display = pick ? '' : 'none';
+  if (pick && !wasPick) ajFillPeople('', '');
+  const ph = document.getElementById('aj-person-hint');
+  ph.style.display = ajKind === 'person' && AJ_OPS && !pick ? '' : 'none';
+  ph.textContent = 'The operator list is empty, so names are typed in for now. An admin fills it in on the ABC Operator Program tab.';
   document.getElementById('aj-unit').style.display = ajKind === 'machine' ? '' : 'none';
   const units = new Set();
   (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajUnit(e)) units.add(ajUnit(e)); }));
@@ -12060,6 +12113,7 @@ function ajFormReset() {
   document.getElementById('aj-cancel-entry').style.display = 'none';
   document.getElementById('aj-remove-entry').style.display = 'none';
   document.getElementById('aj-name').value = '';
+  if (document.getElementById('aj-person').style.display !== 'none') ajFillPeople('', '');
   document.getElementById('aj-qty').value = '1';
   document.getElementById('aj-unit').value = '';
   document.getElementById('aj-amount').value = '';
@@ -12077,6 +12131,7 @@ function ajFormLoad(e) {
   document.getElementById('aj-cancel-entry').style.display = '';
   document.getElementById('aj-remove-entry').style.display = '';
   document.getElementById('aj-name').value = e.name;
+  if (document.getElementById('aj-person').style.display !== 'none') { const op = ajOpOf(e); ajFillPeople(op ? op.id : '', op ? '' : e.name); }
   document.getElementById('aj-qty').value = String(ajQty(e));
   document.getElementById('aj-unit').value = ajUnit(e);
   document.getElementById('aj-amount').value = ajAmount(e);
@@ -12206,7 +12261,13 @@ function ajAiApply() {
     return added.find(m => m.name.toLowerCase() === n) || prev.find(m => ajIsMachine(m) && m.name.toLowerCase() === n) ||
       added.find(m => m.name.toLowerCase().includes(n) || n.includes(m.name.toLowerCase())) || null;
   };
-  pr.entries.filter(e => e.kind === 'person').forEach(e => { const m = findMachine(e.linkName); added.push({ id: Math.random().toString(36).slice(2, 10), kind: 'person', name: e.name, qty: 1, linkId: m ? m.id : '', start: e.start, end: e.end || '', note: e.note || '' }); });
+  pr.entries.filter(e => e.kind === 'person').forEach(e => {
+    const m = findMachine(e.linkName);
+    const op = ajOpsActive().find(o => ajOpKey(o.name) === ajOpKey(e.name));   // someone on the operator list goes on as that operator
+    const x = { id: Math.random().toString(36).slice(2, 10), kind: 'person', name: op ? op.name : e.name, qty: 1, linkId: m ? m.id : '', start: e.start, end: e.end || '', note: e.note || '' };
+    if (op) x.empId = op.id;
+    added.push(x);
+  });
   pr.entries.filter(e => e.kind === 'material' || e.kind === 'scope').forEach(e => {
     const x = { id: Math.random().toString(36).slice(2, 10), kind: e.kind, name: e.name, qty: 1, linkId: '', start: e.start, end: e.end || '', note: e.note || '' };
     if (ajAmount(e)) x.amount = ajAmount(e);
@@ -12525,7 +12586,15 @@ function ajSaveSchedule(next) {
   document.getElementById('aj-save-entry').addEventListener('click', () => {
     const p = ajProj(); if (!p) return;
     const msg = document.getElementById('aj-form-msg');
-    const name = document.getElementById('aj-name').value.replace(/\s+/g, ' ').trim();
+    let name = document.getElementById('aj-name').value.replace(/\s+/g, ' ').trim();
+    let empId = '';
+    const personSel = document.getElementById('aj-person');
+    if (ajKind === 'person' && personSel.style.display !== 'none') {
+      const v = personSel.value;
+      if (!v) { msg.textContent = 'Pick the person.'; personSel.focus(); return; }
+      if (v === '__keep') name = personSel.options[personSel.selectedIndex].getAttribute('data-name') || name;
+      else { const op = (AJ_OPS || []).find(o => o.id === v); if (!op) { msg.textContent = 'Pick the person.'; return; } name = op.name; empId = op.id; }
+    }
     const start = document.getElementById('aj-start').value;
     const end = document.getElementById('aj-end').value;
     const note = document.getElementById('aj-note').value.trim();
@@ -12547,6 +12616,7 @@ function ajSaveSchedule(next) {
     const amount = AJ_KIND[ajKind].amount ? document.getElementById('aj-amount').value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     if (amount) entry.amount = amount;
     if (unit) entry.unit = unit;
+    if (empId) entry.empId = empId;
     const next = ajSchedule(p).filter(e => e.id !== entry.id).concat([entry]);
     ajFormReset();
     ajSaveSchedule(next);
@@ -12599,6 +12669,7 @@ function ajSaveSchedule(next) {
     });
   });
   document.querySelector('.tab[data-tab="activejobs"]').addEventListener('click', () => {
+    ajLoadOperators();
     ajRefresh();
     jbLoadProjects(); // fresh board — ajRefresh runs again on load
   });

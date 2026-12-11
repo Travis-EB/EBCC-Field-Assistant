@@ -347,6 +347,12 @@ module.exports = async function (context, req) {
             // a person may be linked to one machine entry (operator / crew on it)
             linkId: kind === 'person' ? String(it.linkId || '').slice(0, 40) : '',
           };
+          // a person picked from the operator list carries that operator's id; the name
+          // is kept alongside so the entry still reads if they come off the list
+          if (kind === 'person') {
+            const empId = String(it.empId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+            if (empId) entry.empId = empId;
+          }
           // a machine may name one specific unit ("772-14") instead of just its class —
           // optional, meant for blades and dozers. A named unit is one machine.
           if (kind === 'machine') {
