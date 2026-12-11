@@ -3,6 +3,7 @@
 // board the first time the job is made active).
 const { safeName } = require('./blob');
 const { START_KEY, MOVE_KEYS, SECOND_MOVE_OLD, moveOfPhase, templateItems } = require('./boardTemplates');
+const { moveByDates } = require('./schedule');
 
 const DOC_PK = '__shared__';
 const TASK_CAP = 300;
@@ -65,6 +66,42 @@ function setMove(doc, move, me, now) {
   }
   // Counts what this switch put in the move's own section (a list brought up to date included).
   return doc.tasks.filter((t) => t.phase === key && !had.has(t.id)).length;
+}
+
+// A job with move dates is in whichever move the dates say (schedule.moveByDates);
+// the board follows. Called whenever a board is read or written, and when the dates
+// change, so the right checklist is on the job without anyone switching it. Entering
+// the 2nd / 3rd move this way adds that move's checklist exactly as the switch does.
+// Returns true when it changed the doc.
+const MOVE_DATES = { email: '', name: 'Move dates' };
+function followMoveDates(doc, project, now) {
+  const mv = moveByDates(project);
+  if (!mv || moveOf(doc) === mv) return false;
+  setMove(doc, mv, MOVE_DATES, now);
+  recompute(doc, now);
+  return true;
+}
+// The same, for a job whose board is not otherwise being touched. Returns the
+// board's summary (null when the job has no board and needs none yet).
+async function syncBoardMove(records, project) {
+  const mv = moveByDates(project);
+  if (!mv) return null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let doc = null;
+    try { doc = (await records.item(boardId(project.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
+    const fresh = !doc;
+    if (fresh) { if (mv < 2) return null; doc = emptyBoard(project.code); }
+    if (!Array.isArray(doc.tasks)) doc.tasks = [];
+    if (!followMoveDates(doc, project, new Date().toISOString())) return doc.summary || null;
+    try {
+      if (fresh) await records.items.create(doc);
+      else await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
+      return doc.summary;
+    } catch (e) {
+      if (e.code !== 412 && e.code !== 409) throw e; // raced another writer — read again
+    }
+  }
+  return null;
 }
 
 // The 2nd move checklist was replaced (2026-12, by the SECOND MOVE CHECKLIST
@@ -137,4 +174,4 @@ async function seedStartChecklist(records, code, me) {
   throw new Error('board doc contention');
 }
 
-module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, moveOf, inView, setMove, upgradeChecklists, addTemplate, seedStartChecklist };
+module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, moveOf, inView, setMove, followMoveDates, syncBoardMove, upgradeChecklists, addTemplate, seedStartChecklist };

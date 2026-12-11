@@ -13,14 +13,17 @@
 //                 by itself, the first time a job is made active)
 //                setMove {move: 1|2|3} — the move the job is in; the summary then
 //                counts only that move's sections (plus General), and the 2nd / 3rd
-//                move checklist is added the first time the job enters that move
+//                move checklist is added the first time the job enters that move.
+//                Only for a job without move dates: with them, the job is in the move
+//                the dates say and the board follows by itself on every read and write
 //                setNotes {notes} · upsertMinutes {entry} · deleteMinutes {id}
 //                setContacts {contacts[]}
 //   any user   : toggleTask {id, done}   (records who / when)
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { readDoc, findProject } = require('../shared/projects');
 const { BOARD_PHASES } = require('../shared/boardTemplates');
-const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, upgradeChecklists, addTemplate } = require('../shared/board');
+const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, followMoveDates, upgradeChecklists, addTemplate } = require('../shared/board');
+const { moveByDates } = require('../shared/schedule');
 const { LEN: CONTACT_LEN, CONTACT_CAP } = require('../shared/sheetContacts');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -159,16 +162,25 @@ module.exports = async function (context, req) {
       if (!p) return json(context, 404, { error: 'Project not found.' });
       let doc = null;
       // A board still carrying a checklist that has since been replaced is brought up
-      // to date as it is read (and saved, so everyone gets the same items).
+      // to date as it is read (and saved, so everyone gets the same items). So is one
+      // whose job has moved on by its move dates.
+      const dated = moveByDates(p);
       for (let attempt = 0; attempt < 3; attempt++) {
         doc = null;
         try { doc = (await records.item(boardId(p.code), DOC_PK).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
-        if (!doc || !upgradeChecklists(doc, new Date().toISOString())) break;
+        const fresh = !doc;
+        if (fresh) { if (dated < 2) break; doc = emptyBoard(p.code); }   // entering the 2nd / 3rd move puts its checklist on
+        if (!Array.isArray(doc.tasks)) doc.tasks = [];
+        const now = new Date().toISOString();
+        const upgraded = upgradeChecklists(doc, now);
+        const moved = followMoveDates(doc, p, now);
+        if (!upgraded && !moved) { if (fresh) doc = null; break; }
         try {
-          await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
+          if (fresh) await records.items.create(doc);
+          else await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
           break;
         } catch (e) {
-          if (e.code !== 412) throw e;   // someone else wrote it first — read again
+          if (e.code !== 412 && e.code !== 409) throw e;   // someone else wrote it first — read again
           doc = null;
         }
       }
@@ -187,6 +199,7 @@ module.exports = async function (context, req) {
       const projects = await readDoc(records);
       const p = findProject(projects, code);
       if (!p) return json(context, 404, { error: 'Project not found.' });
+      if (mode === 'setMove' && moveByDates(p)) return json(context, 409, { error: 'This job\'s move follows its move dates — change the dates on the Schedule tab.' });
 
       for (let attempt = 0; attempt < 5; attempt++) {
         let doc = null;
@@ -198,6 +211,7 @@ module.exports = async function (context, req) {
         if (res.error) return json(context, res.status || 400, { error: res.error });
         // After the change, so an old checklist item somebody has just ticked counts as acted on and stays.
         upgradeChecklists(doc, now);
+        followMoveDates(doc, p, now);
         recompute(doc, now);
         if (JSON.stringify(doc).length > CAP.bytes) return json(context, 409, { error: 'This job\'s board is full — delete old minutes to make room.' });
         try {

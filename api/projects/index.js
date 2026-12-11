@@ -7,6 +7,10 @@
 // POST   -> { mode:'setArchived', code, archived } deactivates / reactivates a project
 //           (admin only). A deactivated project keeps everything; the app lists it in
 //           its own bucket and leaves it out of the project pickers.
+// POST   -> { mode:'setMoves', code, moves:[{start,finish} x3] } saves the job's move
+//           dates (first, second and third move). The job is then in whichever move
+//           the dates say, and its board follows (see shared/schedule.js moveByDates).
+//           GET returns every project's `moves` (and `movesSet` once they are saved).
 // POST   -> { mode:'setRetention', code, billed } marks a job's retention as billed
 //           (admin only). The job comes off the Schedule; nothing else about it changes,
 //           and clearing the mark puts it back.
@@ -22,7 +26,8 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getJobBooksContainer, safeName } = require('../shared/blob');
 const { DOC_ID, DOC_PK, readDoc, updateProject } = require('../shared/projects');
-const { seedStartChecklist } = require('../shared/board');
+const { seedStartChecklist, syncBoardMove } = require('../shared/board');
+const { movesOf, movesSaved, cleanMoves, spanOf, moveByDates } = require('../shared/schedule');
 
 // Starter job books provided by Travis (2026-08)
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
@@ -109,9 +114,25 @@ module.exports = async function (context, req) {
         const { resources } = await records.items.query(q, { partitionKey: DOC_PK }).fetchAll();
         resources.forEach((b) => { if (b && b.code) boards[String(b.code).toLowerCase()] = b.summary || null; });
       } catch (e) { context.log.warn('projects board join: ' + (e.message || e)); }
+      // A job with move dates is in the move the dates say. Its board normally catches
+      // up when somebody opens the job; a job on the schedule whose board is behind
+      // (a finish date passed overnight) is brought up here, a few per request.
+      let synced = 0;
+      for (const p of (doc.data || [])) {
+        if (synced >= 6) break;
+        if (!p || !p.active || p.archived || p.retentionBilled) continue;
+        const mv = moveByDates(p);
+        const key = String(p.code).toLowerCase();
+        if (!mv || (boards[key] ? boards[key].move === mv : mv < 2)) continue;
+        synced++;
+        try { const sum = await syncBoardMove(records, p); if (sum) boards[key] = sum; }
+        catch (e) { context.log.warn('projects move sync: ' + (e.message || e)); }
+      }
       const list = (doc.data || []).map((p) => {
         const s = sizes[safeName(p.code)] || { n: 0, b: 0, t: 0 };
-        return Object.assign({}, p, { fileCount: s.n, totalSize: s.b, lastFileAt: s.t ? new Date(s.t).toISOString() : '', board: boards[String(p.code).toLowerCase()] || null });
+        const board = boards[String(p.code).toLowerCase()] || null;
+        return Object.assign({}, p, { fileCount: s.n, totalSize: s.b, lastFileAt: s.t ? new Date(s.t).toISOString() : '', board,
+          moves: movesOf(p, board && board.move), movesSet: movesSaved(p) });
       }).sort((a, b) => String(b.code).localeCompare(String(a.code), undefined, { numeric: true }));
       const out = { projects: list };
       // Deleted projects are only ever shown to admins, who can restore them.
@@ -152,12 +173,41 @@ module.exports = async function (context, req) {
         if (start && !DATE_RE.test(start)) return json(context, 400, { error: 'Bad start date.' });
         if (finish && !DATE_RE.test(finish)) return json(context, 400, { error: 'Bad finish date.' });
         if (start && finish && finish < start) return json(context, 400, { error: 'Finish is before start.' });
+        // Only copies of the app from before move dates send this. Once a job has move
+        // dates, its one start / finish is worked out from them and cannot be set apart.
+        let hasMoves = false;
         const p = await updateProject(records, code, (x) => {
+          hasMoves = movesSaved(x);
+          if (hasMoves) return;
           x.start = start; x.finish = finish;
           x.datesSetBy = me.email; x.datesSetAt = new Date().toISOString();
         });
         if (!p) return json(context, 404, { error: 'Project not found.' });
+        if (hasMoves) return json(context, 409, { error: 'This job now has move dates — refresh the app to change them.' });
         return json(context, 200, { ok: true, start, finish });
+      }
+
+      // ---- move dates — first, second and third move, each with a start and a finish ----
+      if (mode === 'setMoves') {
+        const code = String((body && body.code) || '').trim();
+        if (!code) return json(context, 400, { error: 'code required.' });
+        const res = cleanMoves(body && body.moves);
+        if (res.error) return json(context, 400, { error: res.error });
+        const span = spanOf(res.moves);
+        const p = await updateProject(records, code, (x) => {
+          x.moves = res.moves; x.movesSetBy = me.email; x.movesSetAt = new Date().toISOString();
+          // one start / finish for the whole job, for copies of the app from before move dates
+          x.start = span.start; x.finish = span.finish;
+          x.datesSetBy = me.email; x.datesSetAt = x.movesSetAt;
+        });
+        if (!p) return json(context, 404, { error: 'Project not found.' });
+        const out = { ok: true, moves: res.moves, movesSet: true, start: span.start, finish: span.finish, move: moveByDates(p) };
+        // The dates may have put the job in another move: bring its board along now
+        // (adds that move's checklist the first time). If that fails the dates are
+        // still saved, and the board catches up the next time it is opened.
+        try { const sum = await syncBoardMove(records, p); if (sum) out.board = sum; }
+        catch (e) { context.log.warn('projects setMoves board: ' + (e.message || e)); }
+        return json(context, 200, out);
       }
 
       // ---- foreman — one of the Field Assistant accounts ----
