@@ -2867,8 +2867,8 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <div id="abc-form-msg" style="font-size:12.5px;font-weight:600;color:var(--red);min-height:16px;margin-top:6px"></div>
     </div>
     <div class="ewt-section aj-form">
-      <h3>Import from a Clue export</h3>
-      <div class="ewt-hint">Clue has no connection to this app, so the list comes across as a spreadsheet. Export the employee list from Clue with a name column and the A / B / C grade (cell, state and title too if it has them), then pick the .xlsx or .csv here — or paste the rows, headings included. An import adds people and updates ratings by name. It never removes anyone and never blanks a phone or title that is already here.</div>
+      <h3>Import from a spreadsheet</h3>
+      <div class="ewt-hint">Bring the list in from the ratings spreadsheet: one row per person, with a Name column and a Grade column (A, B or C). Title, State, Cell and Email columns are read too when the sheet has them. Pick the .xlsx or .csv here — or paste the rows, headings included. An import adds people who are not on the list and updates ratings; a sheet with no Grade column leaves every rating as it is. It never removes anyone and never blanks a cell or title that is already here.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
         <label class="btn" style="cursor:pointer">Pick a file<input type="file" id="abc-file" accept=".xlsx,.csv,.tsv,.txt" style="display:none"></label>
         <span id="abc-file-name" class="aj-tjs"></span>
@@ -13388,7 +13388,9 @@ function ajSaveSchedule(next) {
 // ABC Operator Program — every operator with their A / B / C rating, for everyone
 // to read. It draws the same list the Schedule's person dropdown uses (AJ_OPS, from
 // /api/operators). Admins keep the list at the bottom of the tab: by hand, or by
-// importing a spreadsheet exported from Clue (Clue has no API — see api/shared/clue.js).
+// importing a spreadsheet. The ratings are kept in a spreadsheet, not in Clue; a people
+// list exported from Clue can be imported too, for names and contact details (the
+// column mapping for both is api/shared/clue.js).
 // ============================================================
 let abcRating = 'all', abcState = 'all', abcQ = '', abcEditId = null, abcTable = null;
 function abcRender() {
@@ -13410,7 +13412,7 @@ function abcRender() {
     '<div class="aj-tjs">' + escHTML([o.title, o.state === 'TX' ? 'Texas' : o.state === 'CA' ? 'California' : '', o.active === false ? 'inactive' : '', admin && o.phone ? o.phone : ''].filter(Boolean).join(' · ') || '—') + '</div></div>' +
     '<div class="abc-badge" aria-label="' + (o.rating ? o.rating + ' operator' : 'Not rated') + '">' + (o.rating || '–') + '</div></div>';
   list.innerHTML = !AJ_OPS.length
-    ? '<div class="empty">' + (admin ? 'Nobody on the list yet — add operators below, or import the list from a Clue export.' : 'The operator list has not been filled in yet.') + '</div>'
+    ? '<div class="empty">' + (admin ? 'Nobody on the list yet — add operators below, or import the list from a spreadsheet.' : 'The operator list has not been filled in yet.') + '</div>'
     : !shown.length ? '<div class="empty">Nobody matches.</div>'
     : [['A', 'A operators'], ['B', 'B operators'], ['C', 'C operators'], ['', 'Not rated']].map(g => {
         const xs = shown.filter(o => (o.rating || '') === g[0]).sort((a, b) => a.name.localeCompare(b.name));

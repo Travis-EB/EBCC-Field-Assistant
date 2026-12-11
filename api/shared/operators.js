@@ -5,8 +5,9 @@
 // phone number a foreman's contact card shows.
 //
 // Where it comes from: admins keep it in the ABC Operator Program tab — by hand,
-// or by importing a spreadsheet exported from Clue (see shared/clue.js: Clue has
-// no API, so that import is the "sync").
+// or by importing a spreadsheet: the ratings sheet (ratings are kept in a
+// spreadsheet, not in Clue) or a people list exported from Clue, which has no API
+// (see shared/clue.js for both).
 const DOC_ID = 'operators';
 const DOC_PK = '__shared__';
 const CAP = 1500;

@@ -7,9 +7,10 @@
 // POST -> admin only:
 //   { mode:'upsert', operator:{ id?, name, rating, state, title, phone, email, active } }
 //   { mode:'remove', id }
-//   { mode:'import', table:[[cell,…],…], dryRun? }   a spreadsheet exported from Clue,
-//         read into a table by the browser. Clue has no API — this import IS the sync;
-//         shared/clue.js maps the columns. dryRun returns what would happen without saving.
+//   { mode:'import', table:[[cell,…],…], dryRun? }   a spreadsheet read into a table by
+//         the browser: the ratings sheet (Name + Grade), or a people list exported from
+//         Clue (no grades). shared/clue.js maps the columns. dryRun returns what would
+//         happen without saving.
 //   { mode:'import', rows:[{ name, rating, … }], dryRun? }   rows already in shape
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { DOC_ID, DOC_PK, CAP, readOps, emptyOps, cleanOp, publicOp, mergeImport, nameKey, newId } = require('../shared/operators');

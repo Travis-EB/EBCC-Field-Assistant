@@ -1,15 +1,20 @@
 // ============================================================================
-// CLUE SYNC — STUB.  READ THIS BEFORE CHANGING THE OPERATOR IMPORT.
+// THE OPERATOR IMPORT: turning a spreadsheet into operator rows.
+// READ THIS BEFORE CHANGING IT. (The file is named for Clue because the people
+// list comes from there; nothing here calls Clue.)
 // ============================================================================
-// Clue (fleet / dispatch / payroll) is where employee profiles and the A/B/C
-// operator grades live, but Clue has NO API. So there is no live sync, and there
-// is nothing here that calls Clue. What stands in for it:
+// Two kinds of spreadsheet feed the operator list, and neither is a live sync:
 //
-//   an admin exports the employee / operator list from Clue as a spreadsheet,
-//   and drops it on "Import from a Clue export" in the ABC Operator Program tab.
-//   The browser reads the file into a plain table (rows of cells) and posts it to
-//   /api/operators { mode: 'import', table }. tableToRows() below turns that
-//   table into operator rows; shared/operators.js merges them into the list.
+//   * THE RATINGS. The A / B / C operator ratings are kept in a spreadsheet — not
+//     in Clue. A sheet with a Name column and a Grade column sets ratings.
+//   * THE PEOPLE. Clue (fleet / dispatch / payroll) holds the employee profiles
+//     and has NO API, so its People directory is exported as a spreadsheet. That
+//     brings in names, titles, states, cells and emails — never a rating.
+//
+//   Either one is dropped on "Import from a spreadsheet" in the ABC Operator
+//   Program tab. The browser reads the file into a plain table (rows of cells)
+//   and posts it to /api/operators { mode: 'import', table }. tableToRows() below
+//   turns that table into operator rows; shared/operators.js merges them in.
 //
 // WHAT A CLUE EXPORT LOOKS LIKE. Clue's People directory export
 // (people_directory_<date>.csv, first seen 2026-12-11) has these headings:
