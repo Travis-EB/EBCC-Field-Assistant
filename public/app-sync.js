@@ -404,13 +404,17 @@
     else document.documentElement.removeAttribute('data-theme');
     try { localStorage.setItem('ebcc_theme', mode); } catch (e) {}
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', mode === 'dark' ? '#14181e' : '#ffffff');
-    // The toggle lives in two places (avatar popup + Profile tab) — keep both true
+    if (m) m.setAttribute('content', mode === 'dark' ? '#14181e' : '#e8ebef');
+    // The switch in the sidebar (index.html) shows the same state
+    try { if (typeof window.ebccThemeSync === 'function') window.ebccThemeSync(); } catch (e) {}
+    // The toggle also lives in two more places (avatar popup + Profile tab) — keep both true
     ['theme-toggle', 'profile-theme-toggle'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.checked = mode === 'dark';
     });
   }
+
+  window.ebccSetTheme = applyTheme;   // the sidebar's dark mode switch calls this
 
   // The Profile tab (Settings > Profile) — same account info as the avatar popup,
   // as a full page that's reachable from the nav.

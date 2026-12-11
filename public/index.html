@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="EBCC Field Assistant">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#e8ebef">
 <script>
 // Apply the saved theme before first paint (toggle lives in the profile menu)
 try {
@@ -34,26 +34,30 @@ try {
 :root {
   --orange: #d97706;
   --dark: #23272e;
-  --gray: #8b919b;
-  --light-gray: #f4f5f7;
-  --border: #e9ebee;
-  --hairline: #f0f1f4;
+  /* Light theme: the page is a soft grey and every card, field and button on it is
+     white with an outline dark enough to see — so the pieces read as pieces. */
+  --page: #e8ebef;
+  --gray: #68707c;
+  --light-gray: #eceff3;
+  --border: #c5cbd4;
+  --hairline: #dde1e7;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .07), 0 1px 1px rgba(16, 24, 40, .04);
   --green: #059669;
   --red: #dc2626;
   --blue: #2563eb;
   /* Shared surface tokens so JS-rendered inline styles follow the theme too */
   --card: #fff;
-  --soft: #f4f5f7;
+  --soft: #eceff3;
   --ink: #1f2937;
   --chip-active: #23272e;
-  --dz-bg: #fafbfc;
-  --dz-hi: #eef3fa;
-  --tbl-border: #eef0f3;
+  --dz-bg: #f3f5f8;
+  --dz-hi: #e3ebf7;
+  --tbl-border: #d6dbe2;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  background: #fbfbfc;
+  background: var(--page);
   color: var(--dark);
   padding: 12px;
   max-width: 760px;
@@ -67,6 +71,7 @@ header {
   background: white;
   color: var(--dark);
   padding: 14px 18px;
+  box-shadow: var(--shadow);
   border: 1px solid var(--border);
   border-radius: 14px;
   margin-bottom: 12px;
@@ -187,7 +192,7 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 .adm-user-card {
   display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
   background: var(--card, #fff); border: 1px solid var(--border); border-radius: 12px;
-  padding: 12px 14px; margin-bottom: 8px; min-width: 0; cursor: pointer;
+  padding: 12px 14px; margin-bottom: 8px; min-width: 0; cursor: pointer; box-shadow: var(--shadow);
   transition: border-color .12s;
 }
 .adm-user-card:hover, .adm-user-card:focus-visible { border-color: var(--orange); outline: none; }
@@ -674,6 +679,16 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   font-weight: 600;
 }
 
+/* Dark mode switch in the sidebar, on the same row as Profile: a crescent moon and a
+   small switch. With the rail collapsed it sits under Profile as the moon alone. */
+.nav-row { display: flex; align-items: center; gap: 4px; }
+.nav-row > .tab[data-tab] { flex: 1 1 auto; width: auto; min-width: 0; }
+.nav-toggle { flex: 0 0 auto; width: auto; padding: 9px 10px; border-left-width: 0; gap: 8px; }
+.nav-toggle .nav-sw { width: 30px; height: 18px; border-radius: 99px; background: var(--border); position: relative; flex-shrink: 0; transition: background .15s; }
+.nav-toggle .nav-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .35); transition: transform .15s; }
+.nav-toggle[aria-checked="true"] .nav-sw { background: var(--orange); }
+.nav-toggle[aria-checked="true"] .nav-sw::after { transform: translateX(12px); }
+.nav-toggle[aria-checked="true"] svg { fill: currentColor; color: var(--orange); }
 .tab-content { display: none; }
 .tab-content.active { display: block; }
 
@@ -781,7 +796,8 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 }
 
 .summary {
-  background: var(--hairline);
+  background: var(--border);
+  box-shadow: var(--shadow);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 0;
@@ -822,6 +838,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 
 .equipment-card {
   background: white;
+  box-shadow: var(--shadow);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
@@ -1018,8 +1035,8 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .col-headers .cost-h { text-align: right; }
 
 .empty {
-  background: #fafbfc;
-  border: 1px solid var(--hairline);
+  background: var(--dz-bg);
+  border: 1px dashed var(--border);
   border-radius: 10px;
   padding: 16px;
   text-align: center;
@@ -1107,16 +1124,16 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .btn {
   padding: 8px 16px;
   border-radius: 99px;
-  border: 1px solid transparent;
-  background: var(--light-gray);
-  color: #4a4f58;
+  border: 1px solid var(--border);
+  background: var(--card, #fff);
+  color: #3a4049;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
   font-family: inherit;
 }
 .btn-primary { background: var(--dark); color: white; border-color: var(--dark); }
-.btn:hover { background: #ececef; }
+.btn:hover { background: var(--light-gray); }
 .btn-primary:hover { background: #14171c; }
 
 .admin-panel, .add-custom-form {
@@ -1213,6 +1230,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   padding: 12px;
   border-radius: 8px;
   margin-bottom: 10px;
+  box-shadow: var(--shadow);
   border: 1px solid var(--border);
 }
 .ewt-section h3 {
@@ -2261,6 +2279,8 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   body.nav-collapsed .tab { justify-content: center; padding: 11px 0; font-size: 0; }
   body.nav-collapsed .tab svg { width: 20px; height: 20px; }
   body.nav-collapsed .tab-noicon { width: 24px; height: 20px; }
+  body.nav-collapsed .nav-row { flex-direction: column; align-items: stretch; gap: 0; }
+  body.nav-collapsed .nav-toggle { width: 100%; }
   body.nav-collapsed .tab-noicon::before { content: attr(data-short); font-size: 9.5px; font-weight: 800; letter-spacing: .02em; }
   body.nav-collapsed .nav-group { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
   body.nav-collapsed .nav-group:last-child { border-bottom: none; }
@@ -2304,6 +2324,8 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   --dz-bg: #181e26;
   --dz-hi: #33250f;
   --tbl-border: #2a323c;
+  --page: #14181e;
+  --shadow: none;
   color-scheme: dark;
 }
 [data-theme="dark"] body { background: #14181e; }
@@ -2403,7 +2425,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   <div class="nav-group">
     <div class="nav-group-label">Settings</div>
     <button class="tab admin-only" data-tab="admin" role="tab" aria-selected="false" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.3" r="3.2"/><path d="M3.5 19c0-3.1 2.4-5 5.5-5s5.5 1.9 5.5 5"/><circle cx="16.8" cy="9.2" r="2.5"/><path d="M16.5 14.2c2.6.4 4 2.1 4 4.8"/></svg>Manage Users</button>
-    <button class="tab" data-tab="profile" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="9.8" r="2.9"/><path d="M6.4 18.4c1.1-2.6 3.1-3.9 5.6-3.9s4.5 1.3 5.6 3.9"/></svg>Profile</button>
+    <div class="nav-row">
+      <button class="tab" data-tab="profile" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="9.8" r="2.9"/><path d="M6.4 18.4c1.1-2.6 3.1-3.9 5.6-3.9s4.5 1.3 5.6 3.9"/></svg>Profile</button>
+      <button class="tab nav-toggle" id="nav-theme" type="button" role="switch" aria-checked="false" aria-label="Dark mode" title="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.6A8.5 8.5 0 1 1 10.4 3.5a6.7 6.7 0 0 0 10.1 10.1z"/></svg><i class="nav-sw" aria-hidden="true"></i></button>
+    </div>
   </div>
 </nav>
 
@@ -4580,9 +4605,9 @@ function renderAdmin() {
 }
 
 // Tab switching
-document.querySelectorAll('.tab').forEach(btn => {
+document.querySelectorAll('.tab[data-tab]').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => {
+    document.querySelectorAll('.tab[data-tab]').forEach(t => {
       t.classList.remove('active');
       t.setAttribute('aria-selected', 'false');
     });
@@ -4618,6 +4643,27 @@ document.querySelectorAll('.tab').forEach(btn => {
     on = !on;
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (_) {}
     apply(on);
+  });
+})();
+
+// Dark mode switch in the sidebar. The theme itself is applied by app-sync.js
+// (window.ebccSetTheme), which also keeps the switches in the profile menu and on
+// the Profile tab in step; until that has loaded, the switch sets it directly.
+(function () {
+  const btn = document.getElementById('nav-theme');
+  if (!btn) return;
+  const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  const sync = () => { btn.setAttribute('aria-checked', isDark() ? 'true' : 'false'); };
+  window.ebccThemeSync = sync;
+  sync();
+  btn.addEventListener('click', () => {
+    const mode = isDark() ? 'light' : 'dark';
+    if (typeof window.ebccSetTheme === 'function') window.ebccSetTheme(mode);
+    else {
+      if (mode === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
+      try { localStorage.setItem('ebcc_theme', mode); } catch (_) {}
+    }
+    sync();
   });
 })();
 
