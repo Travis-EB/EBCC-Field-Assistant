@@ -8575,19 +8575,22 @@ function jbRenderList() {
   else if (jbSort === 'size') projs.sort((a, b) => (b.totalSize || 0) - (a.totalSize || 0));
   else if (jbSort === 'recent') projs.sort((a, b) => jbRecentTs(b) - jbRecentTs(a) || String(b.code).localeCompare(String(a.code), undefined, { numeric: true }));
   else projs.sort((a, b) => String(b.code).localeCompare(String(a.code), undefined, { numeric: true }));
-  list.innerHTML = projs.map(p => jbProjectRowHtml(p)).join('');
+  // Jobs with people or equipment on site today go to the top, whichever sort is picked.
+  const site = new Set(projs.filter(ajOnSiteToday).map(p => p.code));
+  if (site.size) projs.sort((a, b) => site.has(b.code) - site.has(a.code));
+  list.innerHTML = projs.map(p => jbProjectRowHtml(p, site.has(p.code))).join('');
 }
 function jbFilesMeta(p) {
   return p.fileCount ? p.fileCount + ' file' + (p.fileCount === 1 ? '' : 's') + ' · ' + jbFmtSize(p.totalSize) : 'no files';
 }
-function jbProjectRowHtml(p) {
+function jbProjectRowHtml(p, onSite) {
   const linkN = (p.links || []).length;
   const meta = ' · ' + jbFilesMeta(p) + (linkN ? ' · ' + linkN + ' link' + (linkN === 1 ? '' : 's') : '') +
-    (p.state ? ' · ' + p.state : '') + (p.retentionBilled ? ' · retention billed' : p.active && !p.archived ? ' · on the schedule' : '') +
+    (p.state ? ' · ' + p.state : '') + (p.retentionBilled ? ' · retention billed' : onSite === true ? ' · ON SITE TODAY' : p.active && !p.archived ? ' · on the schedule' : '') +
     (p.archived && p.archivedAt ? ' · deactivated ' + new Date(p.archivedAt).toLocaleDateString() : '') +
     (!p.archived && jbSort === 'recent' && jbRecentTs(p) ? ' · updated ' + new Date(jbRecentTs(p)).toLocaleDateString([], { month: 'numeric', day: 'numeric', year: '2-digit' }) : '');
   return '<div class="equipment-card" style="grid-template-columns:1fr auto;cursor:pointer" data-jb-open="' + escAttr(p.code) + '">' +
-    '<div><div class="name">' + escHTML(p.name) + '</div><div class="rate">' + escHTML(p.code) + escHTML(meta) + '</div></div>' +
+    '<div><div class="name">' + (onSite === true ? '<span class="aj-st st-green" style="display:inline-block;margin-right:7px" title="On site today"></span>' : '') + escHTML(p.name) + '</div><div class="rate">' + escHTML(p.code) + escHTML(meta) + '</div></div>' +
     '<button class="btn" data-jb-open="' + escAttr(p.code) + '">Open</button>' +
   '</div>';
 }
@@ -10998,6 +11001,17 @@ function ajWhen(e) {
   return ajFmt(e.start) + (e.end ? ' – ' + ajFmt(e.end) + ' · ' + len + 'd' : ' → ongoing');
 }
 
+// The order of the schedule: green first, then yellow, then red; within a colour
+// the job with the soonest date coming up first (those with none last), then by name.
+// Takes { p, st } pairs (st from ajStatus).
+function ajByStatus(a, b) {
+  return (AJ_ST_RANK[a.st.color] - AJ_ST_RANK[b.st.color]) || (a.st.date || '9').localeCompare(b.st.date || '9') || String(a.p.name).localeCompare(String(b.p.name));
+}
+// On site today: on the schedule and green. Job Books lists these first.
+function ajOnSiteToday(p) {
+  try { return ajOnSchedule(p) && ajStatus(p).color === 'green'; } catch (_) { return false; }
+}
+
 // ---- Timeline board (shared by the Active Jobs list and the job page) ----
 // rows: { group } | { cls, big, dot:'machine'|'person'|'material'|'scope'|'', tog:{key,open,enabled}, name, sub, attrs, bar:{start,end,label,cls,attrs} }
 // A job row carries st ('green'|'yellow'|'red') and, instead of bar,
@@ -11113,7 +11127,8 @@ function ajRenderHome() {
   const legSoon = document.getElementById('aj-leg-soon'); if (legSoon) legSoon.textContent = 'next start within ' + AJ_YELLOW_DAYS + ' days';
   const rows = [];
   [['CA', 'California'], ['TX', 'Texas'], ['', 'No state set']].forEach(g => {
-    const jobs = projs.filter(p => (p.state === 'CA' || p.state === 'TX' ? p.state : '') === g[0]);
+    const jobs = projs.filter(p => (p.state === 'CA' || p.state === 'TX' ? p.state : '') === g[0])
+      .map(p => ({ p: p, st: ajStatus(p, today) })).sort(ajByStatus).map(x => x.p);
     if (!jobs.length) return;
     rows.push({ group: g[1] + ' (' + jobs.length + ')' });
     jobs.forEach(p => {
