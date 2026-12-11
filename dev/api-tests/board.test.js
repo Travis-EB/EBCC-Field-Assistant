@@ -135,6 +135,17 @@ const task = (id, phase, done) => ({ id, text: id, phase, assignee: null, due: '
     assert.deepStrictEqual({ open: r.body.board.summary.open, parked: r.body.board.summary.parked }, { open: 6, parked: 20 + N2 - 1 });
     assert.strictEqual((await post('project-board', admin, { mode: 'setMove', code: A, move: 3 })).body.added, 0);
   });
+  await ok('on its 3rd move a job shows the 3rd move checklist in its own section; the 1st and 2nd move sections fold away, not lost', async () => {
+    const b = await board(A);
+    assert.strictEqual(b.move, 3);
+    const third = b.tasks.filter((t) => t.phase === '3rd move');
+    assert.deepStrictEqual(third.map((t) => t.text), tpl.BOARD_TEMPLATES['3rd move'], 'the 3rd move list as it stands — a new list replaces it in the checklist editor');
+    assert.ok(third.every((t) => !t.done));
+    assert.ok(b.tasks.some((t) => t.phase === '2nd move') && b.tasks.some((t) => t.phase === 'Set up the job'), 'the earlier moves are still on the board');
+    assert.strictEqual(b.summary.move, 3);
+    assert.strictEqual(b.summary.open, third.length + b.tasks.filter((t) => t.phase === 'General' && !t.done).length, 'only the 3rd move and General count as open');
+    assert.ok(b.summary.parked > 0);
+  });
   await ok('taking a job off Active Jobs and putting it back leaves its move alone', async () => {
     await post('projects', admin, { mode: 'setActive', code: A, active: false });
     const r = await post('projects', admin, { mode: 'setActive', code: A, active: true });
