@@ -443,6 +443,15 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-trow.is-person .aj-dot { background: #3b82f6; }
 .aj-trow.is-scope .aj-dot { background: #059669; }
 .aj-trow.is-material .aj-dot { background: #7c3aed; }
+/* Operators are coloured by their rating wherever they show on the schedule:
+   A green, B yellow, C red. Someone with no rating keeps the personnel blue. */
+.rt-A { --rt: #16a34a; --rt-ink: #fff; }
+.rt-B { --rt: #f59e0b; --rt-ink: #1f2937; }
+.rt-C { --rt: #dc2626; --rt-ink: #fff; }
+.aj-bar.is-person.rt-A, .aj-bar.is-person.rt-B, .aj-bar.is-person.rt-C { background: var(--rt); color: var(--rt-ink); }
+.aj-trow.is-person.rt-A .aj-dot, .aj-trow.is-person.rt-B .aj-dot, .aj-trow.is-person.rt-C .aj-dot { background: var(--rt); }
+.aj-rt { display: inline-block; min-width: 9px; padding: 0 4px; margin-left: 6px; border-radius: 5px; background: var(--rt); color: var(--rt-ink); font-size: 10.5px; font-weight: 800; line-height: 16px; text-align: center; vertical-align: 1px; }
+.aj-legend i.rt-A, .aj-legend i.rt-B, .aj-legend i.rt-C, .aj-ai-ent .aj-dot.rt-A, .aj-ai-ent .aj-dot.rt-B, .aj-ai-ent .aj-dot.rt-C { background: var(--rt); }
 .aj-bar.clip-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .aj-bar.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; -webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent); }
 .aj-bar:hover, .aj-bar:focus-visible { filter: brightness(1.1); outline: none; }
@@ -2502,7 +2511,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
       <div class="aj-types" id="aj-types" role="group" aria-label="Equipment shown in the job bars" style="display:none"></div>
       <div id="aj-list"><div class="empty">Loading…</div></div>
       <button type="button" class="btn btn-primary" id="aj-tv-exit" style="display:none">Exit wall display</button>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
     </div>
   </div>
   <div id="aj-detail" style="display:none">
@@ -2555,7 +2564,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
         <div id="aj-dsum" class="aj-tjs" style="align-self:center"></div>
       </div>
       <div id="aj-dboard"></div>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span id="aj-dhint">Tap a bar to edit it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span id="aj-dhint">Tap a bar to edit it</span></div>
     </div>
     <div class="ewt-section aj-form" id="aj-editor" style="display:none">
       <h3 id="aj-form-title">Add to the schedule</h3>
@@ -10985,6 +10994,8 @@ function ajOpOf(e) {
   return (e.empId && AJ_OPS.find(o => o.id === e.empId)) || AJ_OPS.find(o => ajOpKey(o.name) === ajOpKey(e.name)) || null;
 }
 function ajRating(e) { const o = ajOpOf(e); return o && o.rating ? o.rating : ''; }
+// ' rt-A' | ' rt-B' | ' rt-C' | '' — the class that colours an operator by rating.
+function ajRtCls(e) { const r = ajRating(e); return r ? ' rt-' + r : ''; }
 // The person picker in the schedule form. keep = a name that was typed in before the
 // list existed and is not on it: offered as it stands so editing the dates does not lose it.
 function ajFillPeople(selected, keep) {
@@ -11184,6 +11195,7 @@ function ajOnSiteToday(p) {
 
 // ---- Timeline board (shared by the Active Jobs list and the job page) ----
 // rows: { group } | { cls, big, dot:'machine'|'person'|'material'|'scope'|'', tog:{key,open,enabled}, name, sub, attrs, bar:{start,end,label,cls,attrs} }
+// tag:'A'|'B'|'C' puts an operator's rating after the name.
 // A job row carries st ('green'|'yellow'|'red') and, instead of bar,
 // job:{start,end,st,label,attrs,moves:[{start,end,label}],lanes:[{type,color,segs:[{start,end,title}]}]}.
 function ajBoardHtml(rows, nameHead) {
@@ -11279,7 +11291,7 @@ function ajBoardHtml(rows, nameHead) {
     const trackH = jb && jb.h ? ';height:' + (jb.h + (tv ? 40 : 30)) + 'px' : '';
     return '<div class="aj-trow ' + r.cls + (r.dot ? ' is-' + r.dot : '') + '">' +
       '<div class="aj-tname">' + tog + dot +
-        '<div class="aj-tjt" ' + (r.attrs || '') + ' role="button" tabindex="0"><div class="' + (r.big ? 'aj-tjn' : 'aj-tkn') + '">' + escHTML(r.name) + '</div>' +
+        '<div class="aj-tjt" ' + (r.attrs || '') + ' role="button" tabindex="0"><div class="' + (r.big ? 'aj-tjn' : 'aj-tkn') + '">' + escHTML(r.name) + (r.tag ? '<b class="aj-rt rt-' + r.tag + '" title="' + r.tag + ' operator">' + r.tag + '</b>' : '') + '</div>' +
         (r.sub ? '<div class="aj-tjs">' + escHTML(r.sub) + '</div>' : '') + '</div>' +
       '</div>' +
       '<div class="aj-track" style="width:' + trackW + 'px' + trackH + '">' + dayCells(true) + (jb ? jb.html : r.bar ? bar(r.bar) : '') + '</div>' +
@@ -11348,8 +11360,8 @@ function ajRenderHome() {
         const link = ajLinkedTo(e, sched);
         const clash = ajClashNote(e, p.code);
         rows.push({
-          cls: 'aj-tkid' + (clash ? ' has-clash' : ''), dot: ajKindOf(e), name: ajLabel(e), sub: ajSub(e) + (link ? ' · on ' + link.name : '') + clash, attrs: attrs,
-          bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e), attrs: attrs, label: ajBarLabel(e) },
+          cls: 'aj-tkid' + (clash ? ' has-clash' : '') + ajRtCls(e), dot: ajKindOf(e), name: ajLabel(e), tag: ajRating(e), sub: ajSub(e) + (link ? ' · on ' + link.name : '') + clash, attrs: attrs,
+          bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e) + ajRtCls(e), attrs: attrs, label: ajBarLabel(e) },
         });
       });
     });
@@ -12025,8 +12037,8 @@ function ajRenderDetail() {
     const attrs = 'data-aj-id="' + escAttr(e.id) + '"';
     const clash = ajClashNote(e, p.code);
     return {
-      cls: 'aj-tkid' + (extraCls || '') + (clash ? ' has-clash' : ''), dot: ajKindOf(e), name: ajLabel(e), sub: sub + clash, attrs: attrs,
-      bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e), attrs: attrs, label: ajBarLabel(e) },
+      cls: 'aj-tkid' + (extraCls || '') + (clash ? ' has-clash' : '') + ajRtCls(e), dot: ajKindOf(e), name: ajLabel(e), tag: ajRating(e), sub: sub + clash, attrs: attrs,
+      bar: { start: e.start, end: e.end, cls: 'is-' + ajKindOf(e) + ajRtCls(e), attrs: attrs, label: ajBarLabel(e) },
     };
   };
   if (scopes.length) {
@@ -12236,8 +12248,8 @@ function ajAiRender() {
   html += '<div class="aj-ai-proj"><span class="aj-glabel" style="margin:0">Job</span><select id="aj-ai-proj"><option value="">— pick the job —</option>' +
     projects.map(p => '<option value="' + escAttr(p.code) + '"' + (p.code === code ? ' selected' : '') + '>' + escHTML(p.name + ' (' + p.code + ')' + (p.active ? '' : ' — not active')) + '</option>').join('') + '</select></div>';
   html += '<div class="aj-ai-list">' + (pr.entries.length ? pr.entries.map(e =>
-    '<div class="aj-ai-ent"><span class="aj-dot ' + ajKindOf(e) + '"></span>' +
-    '<div><div class="nm">' + escHTML(ajLabel(e)) + '</div>' +
+    '<div class="aj-ai-ent"><span class="aj-dot ' + ajKindOf(e) + ajRtCls(e) + '"></span>' +
+    '<div><div class="nm">' + escHTML(ajLabel(e)) + (ajRating(e) ? '<b class="aj-rt rt-' + ajRating(e) + '">' + ajRating(e) + '</b>' : '') + '</div>' +
     '<div class="sub">' + escHTML(AJ_KIND[ajKindOf(e)].label + (ajAmount(e) ? ' · ' + ajAmount(e) : '') + (e.linkName ? ' · on ' + e.linkName : '') + (e.note ? ' · ' + e.note : '')) + '</div></div>' +
     '<div class="when">' + escHTML(ajFmt(e.start) + (e.end ? ' – ' + ajFmt(e.end) : ' → ongoing')) + '</div>' +
     '<button type="button" class="remove-btn" title="Leave this one out" data-ai-rm="' + escAttr(e._id) + '">&times;</button></div>').join('')
