@@ -382,6 +382,15 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-contact-name { font-weight: 650; font-size: 15px; overflow-wrap: anywhere; }
 .aj-contact-links { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex: 0 1 auto; max-width: 100%; }
 .aj-contact-links .btn { text-decoration: none; text-align: left; overflow-wrap: anywhere; }
+/* Contacts copied from the project information sheet: what is happening, and what was read */
+.aj-scan { font-size: 13px; font-weight: 600; line-height: 1.4; padding: 9px 12px; border-radius: 10px; margin: 8px 0; background: var(--light-gray); color: var(--dark); overflow-wrap: anywhere; }
+.aj-scan.is-good { color: var(--green); }
+.aj-scan.is-bad { color: var(--red); }
+.aj-scan.is-busy::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 8px; vertical-align: -1px; border: 2px solid var(--border); border-top-color: var(--orange); border-radius: 50%; animation: aj-scan-spin .8s linear infinite; }
+@keyframes aj-scan-spin { to { transform: rotate(360deg); } }
+.aj-src { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; color: var(--gray); padding: 4px 0; overflow-wrap: anywhere; }
+.aj-src > span { min-width: 0; flex: 1 1 200px; }
+.aj-src .is-bad { color: var(--red); }
 .aj-cform-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; padding: 8px 0 10px; border-bottom: 1px solid var(--hairline); margin-bottom: 4px; }
 .aj-cform-row input { margin-bottom: 0; }
 .aj-cform-row [data-cf="role"] { grid-column: 1; }
@@ -2608,9 +2617,11 @@ body.tv-mode .aj-legend { font-size: 14px; }
     <div id="aj-pane-contacts" style="display:none">
       <div class="ewt-section">
         <div class="aj-tasks-sum"><h3 style="margin:0">Job contacts</h3><span class="aj-tjs" id="aj-con-count"></span></div>
-        <div class="ewt-hint">Tap a number to call, an email to write.</div>
+        <div class="ewt-hint">Tap a number to call, an email to write. Contacts on the project information sheet — a PDF in the job book's Project Information folder — are copied here automatically.</div>
+        <div id="aj-con-scan"></div>
         <div id="aj-con-list"></div>
         <div style="margin-top:10px"><button type="button" class="btn" id="aj-con-edit" style="display:none">Edit contacts</button></div>
+        <div id="aj-con-src"></div>
       </div>
       <div class="ewt-section aj-form" id="aj-cform" style="display:none">
         <h3>Edit contacts</h3>
@@ -8930,6 +8941,8 @@ function jbMoveFile(name, from, to) {
     .then(out => {
       if (!out.ok || !out.j.ok) { alert((out.j && out.j.error) || 'Could not move ' + name); return; }
       jbLoadFiles(jbCurrentCode);
+      // A PDF sorted into Project Information: its contacts go to the job's hub.
+      if (to === 'Project Information' && /\.pdf$/i.test(name)) jbContactsFromSheet(jbCurrentCode);
     })
     .catch(() => alert('Could not move ' + name + ' — check your connection.'));
 }
@@ -9239,7 +9252,7 @@ async function jbUploadFiles(code, fileList, opts) {
   // New drops land in the active folder (Unsorted when viewing All) — organize after.
   const targetFolder = opts.folder != null ? opts.folder : ((jbActiveFolder === 'ALL') ? '' : jbActiveFolder);
   const existing = new Set((opts.existing || jbCurrentFiles).map(f => String(f.name).toLowerCase()));
-  let failed = 0, skipped = 0, idx = 0;
+  let failed = 0, skipped = 0, idx = 0, sheetPdfs = 0;
   for (const item of files) {
     const file = item.file, upName = item.name;
     idx++;
@@ -9284,6 +9297,7 @@ async function jbUploadFiles(code, fileList, opts) {
         if (!c.ok || !cj || !cj.ok) throw 0;
       }
       existing.add(String(upName).toLowerCase());
+      if (targetFolder === 'Project Information' && /\.pdf$/i.test(upName)) sheetPdfs++;
     } catch (e) {
       failed++;
       alert('Upload failed for ' + upName + (navigator.onLine ? '.' : ' — check your connection.'));
@@ -9297,6 +9311,8 @@ async function jbUploadFiles(code, fileList, opts) {
     setTimeout(() => { if (status.textContent === 'Saved ✓') status.textContent = ''; }, 2500);
   }
   if (opts.done) opts.done(); else jbLoadFiles(code);
+  // A PDF dropped straight into Project Information: its contacts go to the job's hub.
+  if (sheetPdfs) jbContactsFromSheet(code);
 }
 
 document.addEventListener('click', (e) => {
@@ -11057,6 +11073,7 @@ function ajOpen(code, entryId, opts) {
   if (p) { ajRenderForeman(p); ajLoadDirectory().then(() => { const q = ajProj(); if (q && q.code === code) { ajRenderForeman(q); ajFillAssignees(); } }); }
   ajRenderDetail();
   ajLoadBoard(code);
+  if (ajTab === 'contacts') ajContactsAuto(code);
   if (entryId) { const e = ajSchedule(p).find(x => x.id === entryId); if (e) ajStartEdit(e); }
   window.scrollTo(0, 0);
 }
@@ -11074,6 +11091,7 @@ function ajShowTab(tab) {
   if (tab !== 'schedule') ajLoadBoard(ajCode);
   if (tab === 'safety') ajLoadSafety(ajCode);
   if (tab === 'photos') ajLoadPhotos(ajCode);
+  if (tab === 'contacts') ajContactsAuto(ajCode);
 }
 function ajRenderPane() {
   const p = ajProj(); if (!p) return;
@@ -11460,6 +11478,74 @@ function ajPhotosUpload(code, fileList) {
     return ajLoadPhotos(code, true).then(() => { if (typeof jbLoadProjects === 'function') jbLoadProjects(); });
   });
 }
+// ---- Contacts from the project information sheet ----
+// A PDF in the job book's Project Information folder is read once by the server
+// (/api/project-contacts) and the contacts on it are merged into the job's hub.
+// The app sets that off when a PDF lands in the folder (Job Books) and when the
+// Contacts tab is opened, which is how sheets already in a job book get read.
+const AJ_SCAN = {};   // code -> { running, at, msg, tone }
+function ajScanPost(body) {
+  return fetch('/api/project-contacts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json().then(j => ({ status: r.status, j: j })).catch(() => ({ status: r.status, j: null })))
+    .catch(() => ({ status: 0, j: null }));
+}
+// opts: { name, force } read that one file again (admin) · { say(msg, tone) } also report somewhere else
+async function ajScanContacts(code, opts) {
+  opts = opts || {};
+  const s = AJ_SCAN[code] = AJ_SCAN[code] || {};
+  if (s.running || !code) return;
+  s.running = true; s.at = Date.now();
+  const say = (msg, tone) => {
+    s.msg = msg; s.tone = tone || '';
+    if (opts.say) opts.say(msg, tone || '');
+    if (ajCode === code && ajTab === 'contacts') ajRenderContacts();
+  };
+  const n = (x, word) => x + ' ' + word + (x === 1 ? '' : 's');
+  try {
+    let names;
+    if (opts.name) names = [opts.name];
+    else {
+      const c = await ajScanPost({ code: code, mode: 'check' });
+      if (!c.j || !c.j.ok) return;                       // offline, or an older server — say nothing
+      names = (c.j.pending || []).map(f => f.name);
+    }
+    let read = 0, added = 0, updated = 0, found = 0, failed = '', last = '';
+    for (const name of names.slice(0, 6)) {
+      say('Reading the contacts on “' + name + '”…', 'busy');
+      const out = await ajScanPost({ code: code, mode: 'read', name: name, force: !!opts.force });
+      const j = out.j;
+      if (j && j.board) ajAdoptBoard(code, j.board);
+      if (j && j.ok && j.read) { read++; last = name; added += j.read.added; updated += j.read.updated; found += j.read.found; }
+      else if (!(j && j.ok)) failed = (j && j.error) || (navigator.onLine ? 'Could not read the contacts on “' + name + '”.' : 'You\'re offline — the sheet will be read next time.');
+    }
+    if (failed && !read) say(failed, 'bad');
+    else if (!read) say('', '');
+    else if (added) say(n(added, 'contact') + ' copied from the project information sheet to this job’s Contacts' + (updated ? ', ' + updated + ' updated' : '') + '.' + (failed ? ' ' + failed : ''), 'good');
+    else if (updated) say(n(updated, 'contact') + ' updated from the project information sheet.', 'good');
+    else if (found) say('Nothing new on the project information sheet — its ' + n(found, 'contact') + (found === 1 ? ' is' : ' are') + ' already in this job’s Contacts.', '');
+    else say('No contacts found on “' + last + '”.', '');
+  } finally {
+    s.running = false;
+    if (ajCode === code) ajRenderPane();
+  }
+}
+// Opening the Contacts tab: look for sheets nobody has read yet (at most every two minutes per job).
+function ajContactsAuto(code) {
+  const s = AJ_SCAN[code];
+  if (!code || !navigator.onLine || (s && (s.running || Date.now() - (s.at || 0) < 120000))) return;
+  ajScanContacts(code);
+}
+// Job Books: a PDF has just landed in the Project Information folder.
+function jbContactsFromSheet(code) {
+  const st = document.getElementById('jb-upstatus');
+  ajScanContacts(code, { say: (msg, tone) => {
+    if (!st || jbCurrentCode !== code) return;
+    st.style.color = tone === 'bad' ? 'var(--red)' : tone === 'good' ? 'var(--green)' : 'var(--dark)';
+    st.textContent = msg;
+    if (tone !== 'busy') setTimeout(() => { if (st.textContent === msg) { st.textContent = ''; st.style.color = 'var(--dark)'; } }, 9000);
+  } });
+}
+
 // ---- Contacts ----
 function ajTelHref(phone) { const d = String(phone || '').replace(/[^0-9+]/g, ''); return d ? 'tel:' + d : ''; }
 function ajRenderContacts() {
@@ -11484,7 +11570,18 @@ function ajRenderContacts() {
         (c.email ? '<a class="btn aj-mini" href="mailto:' + escAttr(c.email) + '">&#9993; ' + escHTML(c.email) + '</a>' : '') +
       '</div>' +
     '</div>').join('')
-    : '<div class="empty">' + (admin ? 'No contacts yet — tap Edit contacts.' : 'No contacts posted yet.') + '</div>';
+    : '<div class="empty">' + (admin ? 'No contacts yet — tap Edit contacts, or put the project information sheet (PDF) in the job book’s Project Information folder.' : 'No contacts posted yet.') + '</div>';
+  // What the sheet reader is doing, and which files it has read.
+  const s = AJ_SCAN[p.code] || {};
+  document.getElementById('aj-con-scan').innerHTML = s.msg ? '<div class="aj-scan' + (s.tone ? ' is-' + s.tone : '') + '" role="status">' + escHTML(s.msg) + '</div>' : '';
+  const srcs = (b.contactSources || []).filter(x => x.status === 'done' || x.status === 'failed').sort((x, y) => String(y.at).localeCompare(String(x.at)));
+  document.getElementById('aj-con-src').innerHTML = !srcs.length ? '' :
+    '<div class="aj-glabel">Read from the Project Information folder</div>' + srcs.map(x =>
+      '<div class="aj-src"><span><b>' + escHTML(x.name) + '</b> — ' +
+        (x.status === 'done' ? (x.found ? x.found + ' contact' + (x.found === 1 ? '' : 's') : 'no contacts found') : '<span class="is-bad">could not be read' + (x.error ? ' (' + escHTML(x.error) + ')' : '') + '</span>') +
+        (x.at ? ' · ' + ajFmt(ajIso(new Date(x.at))) : '') + '</span>' +
+        (admin ? '<button type="button" class="aj-link" data-aj-reread="' + escAttr(x.name) + '"' + (s.running ? ' disabled' : '') + '>Read again</button>' : '') +
+      '</div>').join('');
 }
 function ajCformRow(c) {
   c = c || {};
@@ -11504,9 +11601,13 @@ function ajCformRead() {
     const o = {}; r.querySelectorAll('[data-cf]').forEach(i => { o[i.getAttribute('data-cf')] = i.value.trim(); }); return o;
   });
 }
+let ajCformBase = [];
 function ajCformOpen() {
   const p = ajProj(); const b = p && AJ_BOARDS[p.code]; if (!b) return;
   const rows = (b.contacts || []).map(ajCformRow).join('') || ajCformRow();
+  // What the form started from: the server keeps anything that arrives on the job
+  // after this (a sheet being read while the form is open) instead of wiping it on save.
+  ajCformBase = (b.contacts || []).map(c => c.id);
   document.getElementById('aj-cform-rows').innerHTML = rows;
   document.getElementById('aj-cform-msg').textContent = '';
   document.getElementById('aj-cform').style.display = '';
@@ -12016,6 +12117,8 @@ function ajSaveSchedule(next) {
   conPane.addEventListener('click', e => {
     const p = ajProj(); if (!p) return;
     if (e.target.id === 'aj-con-edit') { ajCformOpen(); return; }
+    const again = e.target.closest('[data-aj-reread]');
+    if (again) { ajScanContacts(p.code, { name: again.getAttribute('data-aj-reread'), force: true }); return; }
     if (e.target.id === 'aj-cform-cancel') { document.getElementById('aj-cform').style.display = 'none'; return; }
     if (e.target.id === 'aj-cform-add') { document.getElementById('aj-cform-rows').insertAdjacentHTML('beforeend', ajCformRow()); const rows = document.querySelectorAll('#aj-cform-rows [data-aj-crow]'); rows[rows.length - 1].querySelector('input').focus(); return; }
     const rm = e.target.closest('[data-aj-crm]'); if (rm) { rm.closest('[data-aj-crow]').remove(); return; }
@@ -12025,7 +12128,7 @@ function ajSaveSchedule(next) {
       const badEmail = contacts.find(c => c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email));
       if (badEmail) { msg.textContent = 'Check the email for ' + (badEmail.name || badEmail.company || 'that contact') + '.'; return; }
       msg.textContent = 'Saving…';
-      ajBoardPost({ mode: 'setContacts', code: p.code, contacts: contacts }).then(out => {
+      ajBoardPost({ mode: 'setContacts', code: p.code, contacts: contacts, base: ajCformBase }).then(out => {
         if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save.'; return; }
         msg.textContent = ''; document.getElementById('aj-cform').style.display = 'none';
         ajAdoptBoard(p.code, out.j.board); ajRenderPane();

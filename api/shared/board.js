@@ -11,6 +11,12 @@ const boardId = (code) => 'board:' + safeName(String(code).toLowerCase());
 const who = (me) => ({ email: me.email, name: me.name || me.email });
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
 
+// The board as the app gets it: no storage internals.
+function publicBoard(doc) {
+  const out = {};
+  Object.keys(doc).forEach((k) => { if (k[0] !== '_' && k !== 'ownerId') out[k] = doc[k]; });
+  return out;
+}
 function emptyBoard(code) {
   return {
     id: boardId(code), ownerId: DOC_PK, type: 'project_board', code,
@@ -131,4 +137,4 @@ async function seedStartChecklist(records, code, me) {
   throw new Error('board doc contention');
 }
 
-module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, recompute, moveOf, inView, setMove, upgradeChecklists, addTemplate, seedStartChecklist };
+module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, moveOf, inView, setMove, upgradeChecklists, addTemplate, seedStartChecklist };

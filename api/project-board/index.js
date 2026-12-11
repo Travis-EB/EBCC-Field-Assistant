@@ -20,21 +20,17 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { readDoc, findProject } = require('../shared/projects');
 const { BOARD_PHASES } = require('../shared/boardTemplates');
-const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, recompute, setMove, upgradeChecklists, addTemplate } = require('../shared/board');
+const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, upgradeChecklists, addTemplate } = require('../shared/board');
+const { LEN: CONTACT_LEN, CONTACT_CAP } = require('../shared/sheetContacts');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // taskText: long enough for the longest checklist item (240), so editing one never cuts it short.
-const CAP = { tasks: TASK_CAP, taskText: 300, minutes: 100, contacts: 50, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
+const CAP = { tasks: TASK_CAP, taskText: 300, minutes: 100, contacts: CONTACT_CAP, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
 const ADMIN_MODES = new Set(['upsertTask', 'addTemplate', 'setMove', 'deleteTask', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
 
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 
-function publicBoard(doc) {
-  const out = {};
-  Object.keys(doc).forEach((k) => { if (k[0] !== '_' && k !== 'ownerId') out[k] = doc[k]; });
-  return out;
-}
 function cleanAssignee(a) {
   if (!a || typeof a !== 'object') return null;
   const email = str(a.email, 120).toLowerCase();
@@ -116,11 +112,28 @@ function apply(doc, body, me, now) {
   }
   if (mode === 'setContacts') {
     const raw = Array.isArray(body.contacts) ? body.contacts.slice(0, CAP.contacts) : [];
-    doc.contacts = raw.filter((c) => c && typeof c === 'object').map((c) => ({
-      id: str(c.id, 40) || newId(),
-      role: str(c.role, 40), name: str(c.name, 80), company: str(c.company, 80),
-      phone: str(c.phone, 30), email: str(c.email, 120).toLowerCase(), note: str(c.note, 200),
-    })).filter((c) => c.name || c.company || c.phone || c.email);
+    const was = new Map((doc.contacts || []).map((c) => [c.id, c]));
+    const L = CONTACT_LEN;
+    const next = raw.filter((c) => c && typeof c === 'object').map((c) => {
+      const o = {
+        id: str(c.id, 40) || newId(),
+        role: str(c.role, L.role), name: str(c.name, L.name), company: str(c.company, L.company),
+        phone: str(c.phone, L.phone), email: str(c.email, L.email).toLowerCase(), note: str(c.note, L.note),
+      };
+      // A contact copied from the project information sheet stays marked as the
+      // sheet's until an admin changes it; from then on a re-read leaves it alone.
+      const old = was.get(o.id);
+      if (old && old.src && ['role', 'name', 'company', 'phone', 'email', 'note'].every((k) => (old[k] || '') === o[k])) o.src = old.src;
+      return o;
+    }).filter((c) => c.name || c.company || c.phone || c.email);
+    // base = the contacts the form was opened with. Anything on the job that was not
+    // among them arrived since (a sheet was read, or someone else added it) and is kept,
+    // instead of being wiped by a save from a form that never showed it.
+    if (Array.isArray(body.base)) {
+      const base = new Set(body.base.map(String));
+      (doc.contacts || []).forEach((c) => { if (c && !base.has(c.id) && !next.some((n) => n.id === c.id)) next.push(c); });
+    }
+    doc.contacts = next.slice(0, CAP.contacts);
     return {};
   }
   return { error: 'Unknown mode.', status: 400 };

@@ -272,12 +272,42 @@ while ($listener.IsListening) {
             else { $script:board.minutes = @($script:board.minutes) + [pscustomobject]@{ id = (New-BoardId); kind = $e.kind; date = $e.date; title = $e.title; body = $e.body; createdBy = $me; createdAt = $now; updatedAt = $now } }
           }
           'deleteMinutes' { $script:board.minutes = @($script:board.minutes | Where-Object { $_.id -ne $b.id }) }
-          'setContacts' { $script:board.contacts = @($b.contacts) }
+          'setContacts' {
+            # like the server: contacts that arrived after the form was opened (not in base) are kept
+            $keep = @(); if ($b.PSObject.Properties['base']) { $keep = @($script:board.contacts | Where-Object { $cid = $_.id; (@($b.base) -notcontains $cid) -and (@($b.contacts | Where-Object { $_.id -eq $cid }).Count -eq 0) }) }
+            $script:board.contacts = @($b.contacts) + $keep
+          }
         }
         Board-Recompute
         $extra = ''; if ($added -ne $null) { $extra = ',"added":' + $added }
         $json = '{"ok":true,"board":' + (Board-Json) + $extra + '}'
         if ($own) { $script:startBoards[[string]$b.code] = $script:board; $script:board = $mainBoard }
+      } elseif ($path -eq '/api/project-contacts') {
+        # Contacts copied from the project information sheet (see api/project-contacts). The sample job has
+        # one sheet waiting; reading it takes a moment and adds five contacts, once.
+        $rc = New-Object IO.StreamReader($req.InputStream); $cb = ($rc.ReadToEnd() | ConvertFrom-Json); $rc.Close()
+        $sheetName = 'Project Information Sheet.pdf'
+        $hasSrc = [bool]$script:board.PSObject.Properties['contactSources']
+        if ([string]$cb.code -ne '26-292-03') { $json = '{"ok":true,"pending":[],"sources":[]}' }
+        elseif ($cb.mode -eq 'read') {
+          Start-Sleep -Milliseconds 1500
+          $now = (Get-Date).ToUniversalTime().ToString('o'); $addedN = 0
+          $sheetPeople = @(
+            [pscustomobject]@{ role = 'Owner'; name = 'Ava Brooks'; company = 'Prosper Retail Partners'; phone = '469-555-0123'; email = 'abrooks@prosperretail.example'; note = 'Office 469-555-0100' },
+            [pscustomobject]@{ role = 'GC Project Manager'; name = 'Luis Ortega'; company = 'Harmonson Builders'; phone = '214-555-0177'; email = 'lortega@harmonson.example'; note = '400 Commerce St, Dallas TX' },
+            [pscustomobject]@{ role = 'GC Superintendent'; name = 'Mike Dawson'; company = 'Harmonson Builders'; phone = '(214) 555-0142'; email = 'mike@harmonson.com'; note = '' },
+            [pscustomobject]@{ role = 'Civil Engineer'; name = 'Priya Nair'; company = 'Kimley Example Engineering'; phone = '972-555-0155'; email = 'pnair@kimley.example'; note = '' },
+            [pscustomobject]@{ role = 'Geotech'; name = ''; company = 'Alpha Testing'; phone = '972-555-0190'; email = ''; note = 'Call a day ahead for density tests' },
+            [pscustomobject]@{ role = 'Surveyor'; name = 'Sam Reyes'; company = 'Reyes Survey'; phone = '817-555-0111'; email = 'sam@reyes.example'; note = '' })
+          foreach ($sp in $sheetPeople) {
+            $dup = $script:board.contacts | Where-Object { ($sp.name -and $_.name -eq $sp.name) -or (-not $sp.name -and -not $_.name -and $_.company -eq $sp.company) }
+            if (-not $dup) { $sp | Add-Member -NotePropertyName id -NotePropertyValue (New-BoardId); $sp | Add-Member -NotePropertyName src -NotePropertyValue 'sheet'; $script:board.contacts = @($script:board.contacts) + $sp; $addedN++ }
+          }
+          $script:board | Add-Member -NotePropertyName contactSources -NotePropertyValue @([pscustomobject]@{ key = 'x'; name = $sheetName; size = 182000; status = 'done'; at = $now; by = 'Travis Pecoy'; found = 6; added = $addedN; updated = 0 }) -Force
+          $json = '{"ok":true,"read":{"name":"' + $sheetName + '","found":6,"added":' + $addedN + ',"updated":0},"pending":0,"board":' + (Board-Json) + '}'
+        }
+        elseif ($hasSrc) { $json = '{"ok":true,"pending":[],"sources":[]}' }
+        else { $json = '{"ok":true,"pending":[{"name":"' + $sheetName + '","size":182000}],"sources":[]}' }
       } elseif ($path -eq '/api/projects' -and $req.HttpMethod -eq 'DELETE') {
         $json = '{"ok":true}'
       } elseif ($path -eq '/api/projects' -and $req.HttpMethod -eq 'POST') {
@@ -354,7 +384,7 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/project-files' -and $req.Url.Query -like '*sas=1*') {
         $json = '{"ok":true,"url":"/icons/logo.png"}'
       } elseif ($path -eq '/api/project-files') {
-        $json = '{"files":[{"name":"Harmonson_Logistics_Center_Building_5_Fine_Grade_Takeoff_Rev4_FINAL_2026-08-04.pdf","folder":"Plans","size":2400000,"lastModified":"2026-08-01T10:00:00Z","contentType":"application/pdf"},{"name":"Soils Report.pdf","folder":"Geotech","size":900000,"lastModified":"2026-07-20T10:00:00Z","contentType":"application/pdf"},{"name":"Site Takeoff.kmz","folder":"Plans","size":1137166,"lastModified":"2026-11-10T10:00:00Z","contentType":"application/vnd.google-earth.kmz"},{"name":"Erosion Control.kml","folder":"Plans","size":4200,"lastModified":"2026-11-18T10:00:00Z","contentType":"application/vnd.google-earth.kml+xml"},{"name":"Dropped New.pdf","folder":"","size":120000,"lastModified":"2026-08-04T10:00:00Z","contentType":"application/pdf"},{"name":"GC meeting 10-19.pdf","folder":"Meeting Minutes","size":80000,"lastModified":"2026-10-19T10:00:00Z","contentType":"application/pdf"},{"name":"JHA 2026-11-18 - Tony Blood.pdf","folder":"Safety","size":64000,"lastModified":"2026-11-18T13:00:00Z","contentType":"application/pdf"},{"name":"Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf","folder":"Safety","size":52000,"lastModified":"2026-11-18T12:40:00Z","contentType":"application/pdf"},{"name":"Incident 2026-11-18 - Injury - a1b2.pdf","folder":"Safety","size":91000,"lastModified":"2026-11-18T22:40:00Z","contentType":"application/pdf"},{"name":"SSSP - Prosper Retail rev2.pdf","folder":"Safety","size":410000,"lastModified":"2026-10-02T15:00:00Z","contentType":"application/pdf"},{"name":"2026-10-20-1-1.jpg","folder":"Site Photos","size":180000,"lastModified":"2026-10-20T10:00:00Z","contentType":"image/jpeg"}]}'
+        $json = '{"files":[{"name":"Harmonson_Logistics_Center_Building_5_Fine_Grade_Takeoff_Rev4_FINAL_2026-08-04.pdf","folder":"Plans","size":2400000,"lastModified":"2026-08-01T10:00:00Z","contentType":"application/pdf"},{"name":"Soils Report.pdf","folder":"Geotech","size":900000,"lastModified":"2026-07-20T10:00:00Z","contentType":"application/pdf"},{"name":"Project Information Sheet.pdf","folder":"Project Information","size":182000,"lastModified":"2026-12-01T10:00:00Z","contentType":"application/pdf"},{"name":"Site Takeoff.kmz","folder":"Plans","size":1137166,"lastModified":"2026-11-10T10:00:00Z","contentType":"application/vnd.google-earth.kmz"},{"name":"Erosion Control.kml","folder":"Plans","size":4200,"lastModified":"2026-11-18T10:00:00Z","contentType":"application/vnd.google-earth.kml+xml"},{"name":"Dropped New.pdf","folder":"","size":120000,"lastModified":"2026-08-04T10:00:00Z","contentType":"application/pdf"},{"name":"GC meeting 10-19.pdf","folder":"Meeting Minutes","size":80000,"lastModified":"2026-10-19T10:00:00Z","contentType":"application/pdf"},{"name":"JHA 2026-11-18 - Tony Blood.pdf","folder":"Safety","size":64000,"lastModified":"2026-11-18T13:00:00Z","contentType":"application/pdf"},{"name":"Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf","folder":"Safety","size":52000,"lastModified":"2026-11-18T12:40:00Z","contentType":"application/pdf"},{"name":"Incident 2026-11-18 - Injury - a1b2.pdf","folder":"Safety","size":91000,"lastModified":"2026-11-18T22:40:00Z","contentType":"application/pdf"},{"name":"SSSP - Prosper Retail rev2.pdf","folder":"Safety","size":410000,"lastModified":"2026-10-02T15:00:00Z","contentType":"application/pdf"},{"name":"2026-10-20-1-1.jpg","folder":"Site Photos","size":180000,"lastModified":"2026-10-20T10:00:00Z","contentType":"image/jpeg"}]}'
       } elseif ($path -eq '/api/me') {
         $json = '{"authenticated":true,"userId":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","isAdmin":true}'
       } elseif ($path -like '/api/records*' -and $req.Url.Query -like '*userId=*') {
