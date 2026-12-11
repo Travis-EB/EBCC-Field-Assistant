@@ -287,11 +287,20 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 }
 /* Labels stick to the visible edge so a bar that starts off-screen still reads. */
 .aj-bar span { overflow: hidden; text-overflow: ellipsis; position: sticky; left: calc(var(--aj-namew) + 8px); }
-.aj-bar.is-job { background: var(--dark); color: var(--card, #fff); }
-.aj-bar.is-job.is-soon { background: #fbbf24; color: #1f2937; }
-.aj-bar.is-job.is-late { background: #dc2626; color: #fff; }
+/* Job status, worked out from the dates (ajStatus) — green: on site today; yellow:
+   not on site and the next start is close; red: everything else. Never set by hand. */
+.st-green { --st: #16a34a; --st-ink: #fff; --st-bg: rgba(22, 163, 74, .16); }
+.st-yellow { --st: #f59e0b; --st-ink: #1f2937; --st-bg: rgba(245, 158, 11, .2); }
+.st-red { --st: #dc2626; --st-ink: #fff; --st-bg: rgba(220, 38, 38, .13); }
+.aj-bar.is-job { background: var(--st, var(--dark)); color: var(--st-ink, #fff); }
+/* With move dates the bar is a light frame over the whole job and each move is solid inside it. */
+.aj-bar.is-job.is-frame { background: var(--st-bg); box-shadow: inset 0 0 0 1.5px var(--st); padding: 0; display: block; }
+.aj-mvb { position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; padding: 0 6px; background: var(--st); color: var(--st-ink); font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; }
+.aj-st { width: 10px; height: 10px; border-radius: 50%; background: var(--st); flex-shrink: 0; }
+.aj-stline { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 650; color: var(--dark); }
+.aj-g { background: #16a34a; }
 .aj-ret-note { font-size: 12.5px; color: var(--gray); margin-bottom: 8px; }
-.aj-s { background: #fbbf24; }
+.aj-s { background: #f59e0b; }
 .aj-l { background: #dc2626; }
 /* Move dates: first, second and third move, each with a start and a finish. */
 .aj-moves { display: flex; flex-direction: column; gap: 6px; width: 100%; }
@@ -326,6 +335,8 @@ body.tv-mode .aj-tjn { font-size: 19px; }
 body.tv-mode .aj-tjs { font-size: 14px; }
 body.tv-mode .aj-tjob .aj-track { height: 74px; }
 body.tv-mode .aj-tjob .aj-bar { top: 20px; height: 34px; font-size: 15px; }
+body.tv-mode .aj-mvb { font-size: 14px; }
+body.tv-mode .aj-st { width: 14px; height: 14px; }
 body.tv-mode .aj-tgroup .aj-tname, body.tv-mode .aj-dc, body.tv-mode .aj-dc.aj-wc, body.tv-mode .aj-mh, body.tv-mode .aj-dh { font-size: 13px; }
 body.tv-mode .aj-tgroup .aj-track { height: 30px; }
 body.tv-mode .aj-legend { font-size: 14px; }
@@ -2476,7 +2487,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
       </div>
       <div id="aj-list"><div class="empty">Loading…</div></div>
       <button type="button" class="btn btn-primary" id="aj-tv-exit" style="display:none">Exit wall display</button>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-s"></i>finishing within 7 days</span><span><i class="aj-l"></i>past finish</span><span>Tap a job or bar to open it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-sc"></i>scope</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
     </div>
   </div>
   <div id="aj-detail" style="display:none">
@@ -2499,6 +2510,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
       <span class="aj-glabel" style="margin:0">Foreman</span>
       <select id="aj-foreman" aria-label="Foreman"><option value="">— not set —</option></select>
       <span id="aj-foreman-status"></span>
+      <div class="aj-stline" id="aj-stline" style="width:100%"></div>
       <div class="aj-moves" id="aj-moves" role="group" aria-label="Move dates">
         <div class="aj-mv" data-aj-mv="1"><span class="aj-glabel">1st move</span><input type="date" data-mv-f="start" aria-label="1st move start"><span class="aj-mv-to">to</span><input type="date" data-mv-f="finish" aria-label="1st move finish"></div>
         <div class="aj-mv" data-aj-mv="2"><span class="aj-glabel">2nd move</span><input type="date" data-mv-f="start" aria-label="2nd move start"><span class="aj-mv-to">to</span><input type="date" data-mv-f="finish" aria-label="2nd move finish"></div>
@@ -10871,14 +10883,39 @@ function ajJobWindow(p) {
   }
   return { start: starts[0], end: end };
 }
-// 'soon' = finish within 7 days (today counts), 'late' = past finish, '' otherwise.
-function ajFinishState(p) {
-  if (!p.finish) return '';
-  const d = Math.round((ajParse(p.finish) - ajParse(ajToday())) / 86400000);
-  if (d < 0) return 'late';
-  return d <= 7 ? 'soon' : '';
+// ---- Job status: green / yellow / red, worked out from the dates. Nobody sets it. ----
+// The one threshold: a job that is not on site goes yellow when its next start is
+// this many days away or fewer, and back to red if that start is pushed out past it.
+const AJ_YELLOW_DAYS = 14;
+const AJ_ST_RANK = { green: 0, yellow: 1, red: 2 };
+// green  — on site today: today is inside a move's start–finish, or a machine or a
+//          person is scheduled on the job today;
+// yellow — not on site, and the next start (a move, or a machine / person) is within
+//          AJ_YELLOW_DAYS;
+// red    — everything else: between moves, the next start further out, or no dates.
+// Returns { color, date, text }. date = the soonest date coming up on the job (the
+// end of this stretch on site when green, the next start otherwise; '' = none),
+// which is what the schedule sorts by within a colour.
+function ajStatus(p, today) {
+  today = today || ajToday();
+  const moves = ajMoves(p).map((m, i) => ({ start: m.start, end: m.finish, label: BOARD_MOVE_KEYS[i] })).filter(m => m.start);
+  const crew = ajSchedule(p).filter(e => ajIsMachine(e) || ajIsPerson(e));
+  const onMove = moves.find(m => m.start <= today && (!m.end || today <= m.end));
+  const onCrew = crew.filter(e => ajOnDay(e, today));
+  if (onMove || onCrew.length) {
+    const until = onMove ? onMove.end : (onCrew.some(e => !e.end) ? '' : onCrew.map(e => e.end).sort().pop());
+    return { color: 'green', date: until, text: 'On site' + (onMove ? ' · ' + onMove.label : '') + (until ? ' to ' + ajFmt(until) : '') };
+  }
+  const next = moves.filter(m => m.start > today).map(m => ({ date: m.start, label: m.label }))
+    .concat(crew.filter(e => e.start > today).map(e => ({ date: e.start, label: '' })))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.label ? -1 : 1))[0];
+  if (next) {
+    const days = Math.round((ajParse(next.date) - ajParse(today)) / 86400000);
+    return { color: days <= AJ_YELLOW_DAYS ? 'yellow' : 'red', date: next.date,
+      text: (next.label || 'Crew') + ' starts ' + ajFmt(next.date) + ' · in ' + days + ' day' + (days === 1 ? '' : 's') };
+  }
+  return { color: 'red', date: '', text: moves.length || crew.length ? 'Nothing coming up' : 'No dates yet' };
 }
-function ajDaysLeft(p) { return Math.round((ajParse(p.finish) - ajParse(ajToday())) / 86400000); }
 function ajSpan(sched) {
   if (!sched.length) return null;
   let start = sched[0].start, end = '', ongoing = false;
@@ -10963,6 +11000,8 @@ function ajWhen(e) {
 
 // ---- Timeline board (shared by the Active Jobs list and the job page) ----
 // rows: { group } | { cls, big, dot:'machine'|'person'|'material'|'scope'|'', tog:{key,open,enabled}, name, sub, attrs, bar:{start,end,label,cls,attrs} }
+// A job row carries st ('green'|'yellow'|'red') and, instead of bar,
+// job:{start,end,st,label,attrs,moves:[{start,end,label}]}.
 function ajBoardHtml(rows, nameHead) {
   if (!ajWinStart) ajWinStart = ajDefaultWindow();
   const today = ajToday();
@@ -11016,16 +11055,31 @@ function ajBoardHtml(rows, nameHead) {
     if (!geo) return '';
     return '<button type="button" class="aj-bar ' + b.cls + (geo.clipL ? ' clip-l' : '') + (geo.clipR ? ' clip-r' : '') + '" style="left:' + geo.left + 'px;width:' + geo.width + 'px" ' + (b.attrs || '') + ' title="' + escAttr(b.label) + '"><span>' + escHTML(b.label) + '</span></button>';
   };
+  // A job's bar, in its status colour. With move dates it is a light frame from the
+  // job's first date to its last with each move solid inside it, so the gaps between
+  // moves read as gaps; without, one solid bar over what is scheduled.
+  const jobBar = (j) => {
+    const geo = ajBar(j.start, j.end);
+    if (!geo) return '';
+    const open = '<button type="button" class="aj-bar is-job st-' + j.st + (geo.clipL ? ' clip-l' : '') + (geo.clipR ? ' clip-r' : '');
+    const at = '" style="left:' + geo.left + 'px;width:' + geo.width + 'px" ' + (j.attrs || '') + ' title="' + escAttr(j.label) + '">';
+    if (!j.moves.length) return open + at + '<span>' + escHTML(j.label) + '</span></button>';
+    return open + ' is-frame' + at + j.moves.map(m => {
+      const g = ajBar(m.start, m.end);
+      if (!g) return '';
+      return '<b class="aj-mvb" style="left:' + (g.left - geo.left) + 'px;width:' + g.width + 'px" title="' + escAttr(m.label + ' · ' + ajFmt(m.start) + (m.end ? ' – ' + ajFmt(m.end) : ' → open')) + '">' + escHTML(g.width < 62 ? m.label.split(' ')[0] : m.label) + '</b>';
+    }).join('') + '</button>';
+  };
   const body = rows.map(r => {
     if (r.group) return '<div class="aj-trow aj-tgroup"><div class="aj-tname">' + escHTML(r.group) + '</div><div class="aj-track" style="width:' + trackW + 'px"></div></div>';
     const tog = r.tog ? '<button type="button" class="aj-tog' + (r.tog.open ? ' open' : '') + '" data-aj-tog="' + escAttr(r.tog.key) + '" aria-label="' + (r.tog.open ? 'Collapse' : 'Expand') + '"' + (r.tog.enabled ? '' : ' disabled') + '>' + (r.tog.enabled ? '&#9656;' : '&middot;') + '</button>' : '';
-    const dot = r.dot ? '<span class="aj-dot"></span>' : '';
+    const dot = r.st ? '<span class="aj-st st-' + r.st + '"></span>' : r.dot ? '<span class="aj-dot"></span>' : '';
     return '<div class="aj-trow ' + r.cls + (r.dot ? ' is-' + r.dot : '') + '">' +
       '<div class="aj-tname">' + tog + dot +
         '<div class="aj-tjt" ' + (r.attrs || '') + ' role="button" tabindex="0"><div class="' + (r.big ? 'aj-tjn' : 'aj-tkn') + '">' + escHTML(r.name) + '</div>' +
         (r.sub ? '<div class="aj-tjs">' + escHTML(r.sub) + '</div>' : '') + '</div>' +
       '</div>' +
-      '<div class="aj-track" style="width:' + trackW + 'px">' + dayCells(true) + (r.bar ? bar(r.bar) : '') + '</div>' +
+      '<div class="aj-track" style="width:' + trackW + 'px">' + dayCells(true) + (r.job ? jobBar(r.job) : r.bar ? bar(r.bar) : '') + '</div>' +
     '</div>';
   }).join('');
   return '<div class="aj-board">' + head + body + '</div>';
@@ -11055,6 +11109,8 @@ function ajRenderHome() {
   }
   const projs = all.filter(p => stateMatch(p, ajStateFilter));
   if (!projs.length) { list.innerHTML = '<div class="empty">No jobs on the schedule with that state.</div>'; return; }
+  const today = ajToday();
+  const legSoon = document.getElementById('aj-leg-soon'); if (legSoon) legSoon.textContent = 'next start within ' + AJ_YELLOW_DAYS + ' days';
   const rows = [];
   [['CA', 'California'], ['TX', 'Texas'], ['', 'No state set']].forEach(g => {
     const jobs = projs.filter(p => (p.state === 'CA' || p.state === 'TX' ? p.state : '') === g[0]);
@@ -11064,19 +11120,18 @@ function ajRenderHome() {
       const sched = ajSchedule(p);
       const mv = ajMove(p);
       const win = ajJobWindow(p);
-      const fs = ajFinishState(p);
+      const st = ajStatus(p, today);
       const open = !!ajOpenRows[p.code];
       const openAttr = 'data-aj-open="' + escAttr(p.code) + '"';
-      const finishNote = p.finish
-        ? ' · finish ' + ajFmt(p.finish) + (fs === 'late' ? ' · overdue' : fs === 'soon' ? ' · ' + ajDaysLeft(p) + ' day' + (ajDaysLeft(p) === 1 ? '' : 's') + ' left' : '')
-        : '';
+      const mvNote = mv && st.text.indexOf(BOARD_MOVE_KEYS[mv - 1]) < 0 ? ' · ' + BOARD_MOVE_KEYS[mv - 1] : '';
       rows.push({
-        cls: 'aj-tjob', big: true, tog: { key: p.code, open: open, enabled: sched.length > 0 },
-        name: p.name, sub: p.code + (p.foreman && p.foreman.name ? ' · ' + p.foreman.name : '') + (mv ? ' · ' + BOARD_MOVE_KEYS[mv - 1] : '') + finishNote +
+        cls: 'aj-tjob', big: true, st: st.color, tog: { key: p.code, open: open, enabled: sched.length > 0 },
+        name: p.name, sub: p.code + (p.foreman && p.foreman.name ? ' · ' + p.foreman.name : '') + ' · ' + st.text + mvNote +
           (p.board && p.board.open ? ' · ' + p.board.open + ' open item' + (p.board.open === 1 ? '' : 's') : '') +
           (function () { const ts = [p.board && p.board.updatedAt, p.scheduleSetAt, p.datesSetAt].filter(Boolean).sort().pop(); return ts ? ' · updated ' + ajAgo(ts) : ''; })(), attrs: openAttr,
-        bar: win ? { start: win.start, end: win.end, cls: 'is-job' + (fs ? ' is-' + fs : ''), attrs: openAttr,
-          label: sched.length ? ajMix(sched) : (fs === 'late' ? 'past finish date' : 'nothing scheduled') } : null,
+        job: win ? { start: win.start, end: win.end, st: st.color, attrs: openAttr,
+          label: sched.length ? ajMix(sched) : 'nothing scheduled',
+          moves: ajMoves(p).map((m, i) => ({ start: m.start, end: m.finish, label: BOARD_MOVE_KEYS[i] })).filter(m => m.start) } : null,
       });
       const rank = e => AJ_KIND_ORDER.indexOf(ajKindOf(e));
       if (open) sched.slice().sort((a, b) => (rank(a) - rank(b)) || a.start.localeCompare(b.start) || a.name.localeCompare(b.name)).forEach(e => {
@@ -11195,6 +11250,8 @@ function ajRenderPane() {
 function ajRenderMoves(p) {
   const box = document.getElementById('aj-moves'); if (!box) return;
   const moves = ajMoves(p), cur = ajMoveByDates(p);
+  const st = ajStatus(p);
+  document.getElementById('aj-stline').innerHTML = '<span class="aj-st st-' + st.color + '"></span><span>' + escHTML(st.text) + '</span>';
   box.querySelectorAll('[data-aj-mv]').forEach(row => {
     const i = parseInt(row.getAttribute('data-aj-mv'), 10) - 1;
     row.classList.toggle('is-cur', cur === i + 1);
