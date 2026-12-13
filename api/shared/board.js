@@ -1,7 +1,7 @@
 // Per-job board document helpers, shared by /api/project-board (which owns the
 // board) and /api/projects (which puts the job start-up checklist on a job's
 // board the first time the job is made active).
-const { safeName } = require('./blob');
+const { safeName, safeFileName } = require('./blob');
 const { START_KEY, MOVE_KEYS, SECOND_MOVE_OLD, moveOfPhase } = require('./boardTemplates');
 // Checklists are per state (shared/checklists.js). Everything below that puts a
 // checklist on a board takes `lists` — the lists for the job's state — and falls
@@ -199,6 +199,33 @@ async function moveScopeEntries(records, project) {
   return true;
 }
 
+// ---- Attachments ----
+// A scope note or an action item can carry files from the job book:
+// files: [{ folder, name, by, at }]. Only the pointer lives here — the file stays in
+// the job book (/api/project-files), so deleting a note or an item never deletes a file.
+const FILES_CAP = 10;
+const sameFile = (a, b) => String(a.folder || '').toLowerCase() === String(b.folder || '').toLowerCase() && String(a.name).toLowerCase() === String(b.name).toLowerCase();
+// { folder, name } as the job book names them, or null.
+function cleanFile(f) {
+  if (!f || typeof f !== 'object') return null;
+  const name = safeFileName(f.name);
+  return name ? { folder: safeFileName(f.folder), name } : null;
+}
+function cleanFiles(list) {
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((f) => { const c = cleanFile(f); if (c && !out.some((x) => sameFile(x, c))) out.push(c); });
+  return out.slice(0, FILES_CAP);
+}
+// Hangs a file on a note or an item, recording who did. The same file twice changes
+// nothing. Returns { error, status } when the item already carries as many as it may.
+function attachFile(item, file, me, now) {
+  if (!Array.isArray(item.files)) item.files = [];
+  if (item.files.some((x) => sameFile(x, file))) return {};
+  if (item.files.length >= FILES_CAP) return { error: 'That is the most files one item can carry (' + FILES_CAP + ') — take one off first.', status: 400 };
+  item.files.push({ folder: file.folder, name: file.name, by: who(me), at: now });
+  return {};
+}
+
 // Adds a template's items to the board, skipping any already on it (same phase
 // and text). Returns how many were added, or null when there is no such template.
 function addTemplate(doc, key, me, now, lists) {
@@ -250,4 +277,4 @@ async function seedStartChecklist(records, project, me) {
   throw new Error('board doc contention');
 }
 
-module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, moveOf, inView, setMove, followMoveDates, syncBoardMove, upgradeChecklists, addTemplate, seedStartChecklist, SCOPE_CAP, SCOPE_TEXT, isScope, takeScope, moveScope, moveScopeEntries };
+module.exports = { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, moveOf, inView, setMove, followMoveDates, syncBoardMove, upgradeChecklists, addTemplate, seedStartChecklist, SCOPE_CAP, SCOPE_TEXT, isScope, takeScope, moveScope, moveScopeEntries, FILES_CAP, sameFile, cleanFile, cleanFiles, attachFile };

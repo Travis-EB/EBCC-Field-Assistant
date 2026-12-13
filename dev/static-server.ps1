@@ -93,6 +93,20 @@ $script:board | Add-Member -NotePropertyName scopeNotes -NotePropertyValue @(
   [pscustomobject]@{ id = 'sn1'; date = $dm1; text = 'Stay off the west side - the crane path is staked. Don''t fine grade it until the steel is up.'; by = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; at = ($dm1 + 'T15:00:00Z') },
   [pscustomobject]@{ id = 'sn2'; date = $dm3; text = 'Mass grading - 45,000 CY (was on the schedule ' + $dm3 + ' onward)'; by = [pscustomobject]@{ email = ''; name = 'Schedule' }; at = ($dm3 + 'T15:00:00Z'); src = 'schedule' }
 )
+# Attachments (files from the job book hung on an action item or a scope note): two samples,
+# the files uploaded through the picker in this session, and the helpers the board modes use.
+$attMaria = [pscustomobject]@{ email = 'maria.lopez@earthbasics.net'; name = 'Maria Lopez' }
+($script:board.scopeNotes | Where-Object { $_.id -eq 'sn1' }) | Add-Member -NotePropertyName files -NotePropertyValue @([pscustomobject]@{ folder = 'Plans'; name = 'Site Takeoff.kmz'; by = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; at = ($dm1 + 'T15:00:00Z') })
+($script:board.tasks | Where-Object { $_.id -eq 't4' }) | Add-Member -NotePropertyName files -NotePropertyValue @([pscustomobject]@{ folder = 'Geotech'; name = 'Soils Report.pdf'; by = $attMaria; at = ($dm1 + 'T16:00:00Z') })
+$script:extraFiles = [ordered]@{}
+function Extra-Files-Json { $o = ''; foreach ($k in $script:extraFiles.Keys) { $v = $script:extraFiles[$k]; $o += ',{"name":' + (ConvertTo-Json $k -Compress) + ',"folder":' + (ConvertTo-Json ([string]$v.folder) -Compress) + ',"size":' + $v.size + ',"lastModified":"' + $v.at + '","contentType":"application/octet-stream"}' }; return $o }
+function Board-Item($target, $id) { if ($target -eq 'scope') { return ($script:board.scopeNotes | Where-Object { $_.id -eq $id } | Select-Object -First 1) }; return ($script:board.tasks | Where-Object { $_.id -eq $id } | Select-Object -First 1) }
+function Att-List($item) { if ($item -and $item.PSObject.Properties['files']) { return @($item.files) }; return @() }
+function Att-Add($item, $f, $me, $now) {
+  $cur = @(Att-List $item)
+  if (@($cur | Where-Object { $_.name -eq [string]$f.name -and $_.folder -eq [string]$f.folder }).Count -eq 0) { $cur += [pscustomobject]@{ folder = [string]$f.folder; name = [string]$f.name; by = $me; at = $now } }
+  $item | Add-Member -NotePropertyName files -NotePropertyValue @($cur) -Force
+}
 # ---- job map fixtures: a small site KML near Prosper, and a geotech reading with four borings ----
 $script:sampleKml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Prosper Retail takeoff</name>' +
   '<Style id="pad"><LineStyle><color>ff00ffff</color><width>2</width></LineStyle><PolyStyle><color>8000ffff</color></PolyStyle></Style>' +
@@ -380,7 +394,16 @@ while ($listener.IsListening) {
           'upsertTask' {
             $t = $b.task; $cur = $null; if ($t.id) { $cur = $script:board.tasks | Where-Object { $_.id -eq $t.id } }
             if ($cur) { $cur.text = $t.text; $cur.phase = $t.phase; $cur.assignee = $t.assignee; $cur.due = $t.due; $cur.updatedAt = $now }
-            else { $script:board.tasks = @($script:board.tasks) + [pscustomobject]@{ id = (New-BoardId); text = $t.text; phase = $t.phase; assignee = $t.assignee; due = $t.due; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now } }
+            else {
+              $nt = [pscustomobject]@{ id = (New-BoardId); text = $t.text; phase = $t.phase; assignee = $t.assignee; due = $t.due; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now }
+              if ($t.PSObject.Properties['files']) { foreach ($af in @($t.files)) { Att-Add $nt $af $me $now } }
+              $script:board.tasks = @($script:board.tasks) + $nt
+            }
+          }
+          'attachFile' { $it = Board-Item $b.target $b.id; if ($it) { Att-Add $it $b.file $me $now } }
+          'detachFile' {
+            $it = Board-Item $b.target $b.id
+            if ($it) { $it | Add-Member -NotePropertyName files -NotePropertyValue @(Att-List $it | Where-Object { -not ($_.name -eq [string]$b.file.name -and $_.folder -eq [string]$b.file.folder) }) -Force }
           }
           'addTemplate' {
             $tpl = $script:moveTpl
@@ -419,7 +442,11 @@ while ($listener.IsListening) {
             if (-not $script:board.PSObject.Properties['scopeNotes']) { $script:board | Add-Member -NotePropertyName scopeNotes -NotePropertyValue @() -Force }
             $n = $b.note; $cur = $null; if ($n.id) { $cur = $script:board.scopeNotes | Where-Object { $_.id -eq $n.id } }
             if ($cur) { $cur.date = $n.date; $cur.text = $n.text; $cur | Add-Member -NotePropertyName editedBy -NotePropertyValue $me -Force }
-            else { $script:board.scopeNotes = @($script:board.scopeNotes) + [pscustomobject]@{ id = (New-BoardId); date = $n.date; text = $n.text; by = $me; at = $now } }
+            else {
+              $nn = [pscustomobject]@{ id = (New-BoardId); date = $n.date; text = $n.text; by = $me; at = $now }
+              if ($n.PSObject.Properties['files']) { foreach ($af in @($n.files)) { Att-Add $nn $af $me $now } }
+              $script:board.scopeNotes = @($script:board.scopeNotes) + $nn
+            }
           }
           'deleteScope' { $script:board.scopeNotes = @($script:board.scopeNotes | Where-Object { $_.id -ne $b.id }) }
           'setContacts' {
@@ -515,6 +542,10 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'POST') {
         $reader = New-Object IO.StreamReader($req.InputStream); $bodyTxt = $reader.ReadToEnd(); $reader.Close()
         $json = '{"ok":true,"name":"uploaded.pdf"}'
+        if ($bodyTxt -notlike '*"folder":"Site Photos"*' -and $bodyTxt -notlike '*"mode":"move"*' -and $bodyTxt -notlike '*"mode":"stage"*') {
+          $un = [regex]::Match($bodyTxt, '"name":"([^"]+)"'); $uf = [regex]::Match($bodyTxt, '"folder":"([^"]*)"')
+          if ($un.Success -and $un.Groups[1].Value -notlike '*.jpg') { $script:extraFiles[$un.Groups[1].Value] = @{ folder = $(if ($uf.Success) { $uf.Groups[1].Value } else { '' }); size = [int]($bodyTxt.Length * 0.74); at = (Get-Date).ToUniversalTime().ToString('o') } }
+        }
         # Moving one of the two sample map files really moves it, so the map's Plans -> Takeoffs change can be tested.
         $mvName = [regex]::Match($bodyTxt, '"name":"([^"]+\.km[lz])"'); $mvTo = [regex]::Match($bodyTxt, '"to":"([^"]*)"')
         if ($bodyTxt -like '*"mode":"move"*' -and $mvName.Success -and $mvTo.Success -and $script:mapFolder.ContainsKey($mvName.Groups[1].Value)) { $script:mapFolder[$mvName.Groups[1].Value] = $mvTo.Groups[1].Value }
@@ -560,6 +591,9 @@ while ($listener.IsListening) {
           if ($script:jobMap.geotech -and $script:jobMap.geotech.status -eq 'reading') { $script:jobMapPolls++; if ($script:jobMapPolls -ge 2) { $keep = $script:jobMap.defaultFile; $script:jobMap = ($script:jobMapDone | ConvertTo-Json -Depth 12 | ConvertFrom-Json); $script:jobMap.defaultFile = $keep } }
           $json = JobMap-Json
         }
+      } elseif ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'GET' -and $req.Url.Query -like '*name=Gone*') {
+        # A file whose name starts "Gone" is not in the job book, so a dead attachment can be tried.
+        $res.StatusCode = 404; $eb = [Text.Encoding]::UTF8.GetBytes('{"error":"Not found."}'); $res.ContentType = 'application/json'; $res.OutputStream.Write($eb, 0, $eb.Length); $res.Close(); continue
       } elseif ($path -eq '/api/project-files' -and $req.Url.Query -like '*name=*' -and $req.Url.Query -notlike '*sas=*') {
         # Raw download (the job map reads KMZ/KML this way). Drop a real takeoff at public/_tmp/sample.kmz to test with it.
         $sample = Join-Path $Root '_tmp\sample.kmz'
@@ -572,7 +606,7 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/project-files' -and $req.Url.Query -like '*sas=1*') {
         $json = '{"ok":true,"url":"/icons/logo.png"}'
       } elseif ($path -eq '/api/project-files') {
-        $json = '{"files":[{"name":"Harmonson_Logistics_Center_Building_5_Fine_Grade_Takeoff_Rev4_FINAL_2026-08-04.pdf","folder":"Plans","size":2400000,"lastModified":"2026-08-01T10:00:00Z","contentType":"application/pdf"},{"name":"Soils Report.pdf","folder":"Geotech","size":900000,"lastModified":"2026-07-20T10:00:00Z","contentType":"application/pdf"},{"name":"Project Information Sheet.pdf","folder":"Project Information","size":182000,"lastModified":"2026-12-01T10:00:00Z","contentType":"application/pdf"},{"name":"Site Takeoff.kmz","folder":"' + $script:mapFolder['Site Takeoff.kmz'] + '","size":1137166,"lastModified":"2026-11-10T10:00:00Z","contentType":"application/vnd.google-earth.kmz"},{"name":"Erosion Control.kml","folder":"' + $script:mapFolder['Erosion Control.kml'] + '","size":4200,"lastModified":"2026-11-18T10:00:00Z","contentType":"application/vnd.google-earth.kml+xml"},{"name":"Dropped New.pdf","folder":"","size":120000,"lastModified":"2026-08-04T10:00:00Z","contentType":"application/pdf"},{"name":"GC meeting 10-19.pdf","folder":"Meeting Minutes","size":80000,"lastModified":"2026-10-19T10:00:00Z","contentType":"application/pdf"},{"name":"JHA 2026-11-18 - Tony Blood.pdf","folder":"Safety","size":64000,"lastModified":"2026-11-18T13:00:00Z","contentType":"application/pdf"},{"name":"Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf","folder":"Safety","size":52000,"lastModified":"2026-11-18T12:40:00Z","contentType":"application/pdf"},{"name":"Incident 2026-11-18 - Injury - a1b2.pdf","folder":"Safety","size":91000,"lastModified":"2026-11-18T22:40:00Z","contentType":"application/pdf"},{"name":"SSSP - Prosper Retail rev2.pdf","folder":"Safety","size":410000,"lastModified":"2026-10-02T15:00:00Z","contentType":"application/pdf"},{"name":"2026-10-20-1-1.jpg","folder":"Site Photos","size":180000,"lastModified":"2026-10-20T10:00:00Z","contentType":"image/jpeg"}]}'
+        $json = '{"files":[{"name":"Harmonson_Logistics_Center_Building_5_Fine_Grade_Takeoff_Rev4_FINAL_2026-08-04.pdf","folder":"Plans","size":2400000,"lastModified":"2026-08-01T10:00:00Z","contentType":"application/pdf"},{"name":"Soils Report.pdf","folder":"Geotech","size":900000,"lastModified":"2026-07-20T10:00:00Z","contentType":"application/pdf"},{"name":"Project Information Sheet.pdf","folder":"Project Information","size":182000,"lastModified":"2026-12-01T10:00:00Z","contentType":"application/pdf"},{"name":"Site Takeoff.kmz","folder":"' + $script:mapFolder['Site Takeoff.kmz'] + '","size":1137166,"lastModified":"2026-11-10T10:00:00Z","contentType":"application/vnd.google-earth.kmz"},{"name":"Erosion Control.kml","folder":"' + $script:mapFolder['Erosion Control.kml'] + '","size":4200,"lastModified":"2026-11-18T10:00:00Z","contentType":"application/vnd.google-earth.kml+xml"},{"name":"Dropped New.pdf","folder":"","size":120000,"lastModified":"2026-08-04T10:00:00Z","contentType":"application/pdf"},{"name":"GC meeting 10-19.pdf","folder":"Meeting Minutes","size":80000,"lastModified":"2026-10-19T10:00:00Z","contentType":"application/pdf"},{"name":"JHA 2026-11-18 - Tony Blood.pdf","folder":"Safety","size":64000,"lastModified":"2026-11-18T13:00:00Z","contentType":"application/pdf"},{"name":"Tailgate Talk 2026-11-18 - Tony Blood - x1y2.pdf","folder":"Safety","size":52000,"lastModified":"2026-11-18T12:40:00Z","contentType":"application/pdf"},{"name":"Incident 2026-11-18 - Injury - a1b2.pdf","folder":"Safety","size":91000,"lastModified":"2026-11-18T22:40:00Z","contentType":"application/pdf"},{"name":"SSSP - Prosper Retail rev2.pdf","folder":"Safety","size":410000,"lastModified":"2026-10-02T15:00:00Z","contentType":"application/pdf"},{"name":"2026-10-20-1-1.jpg","folder":"Site Photos","size":180000,"lastModified":"2026-10-20T10:00:00Z","contentType":"image/jpeg"}' + (Extra-Files-Json) + ']}'
       } elseif ($path -eq '/api/me') {
         $schedJson = '[' + ((@($script:sched) | ForEach-Object { '"' + $_ + '"' }) -join ',') + ']'
         $json = '{"authenticated":true,"userId":"dev-admin","email":"travis@earthbasics.net","name":"Travis Pecoy","role":"admin","isAdmin":true,"sched":' + $schedJson + '}'

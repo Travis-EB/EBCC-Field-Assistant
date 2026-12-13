@@ -433,6 +433,29 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-phv-img img { max-width: 100%; max-height: 62vh; display: block; border-radius: 10px; }
 .aj-phv-box input[type="text"] { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark); }
 .aj-phv-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* Files attached to an action item or a scope note, and the picker that attaches them */
+.aj-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.aj-file { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); overflow: hidden; }
+.aj-file button { font: inherit; border: 0; background: none; color: var(--dark); cursor: pointer; margin: 0; }
+.aj-file .aj-file-open { display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; font-size: 12.5px; font-weight: 600; min-width: 0; text-align: left; }
+.aj-file-open svg, .aj-clip-text svg { width: 14px; height: 14px; flex-shrink: 0; }
+.aj-file-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 230px; }
+.aj-file .aj-file-rm { padding: 0 10px; border-left: 1px solid var(--border); color: var(--gray); font-size: 17px; line-height: 1; }
+.aj-clip { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--card, #fff); color: var(--gray); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.aj-clip svg { width: 17px; height: 17px; }
+.aj-link.aj-clip-text { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.aj-att-box { width: min(560px, 100%); }
+.aj-att-list { max-height: 42vh; min-height: 64px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.aj-att-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--hairline); }
+.aj-att-row:last-child { border-bottom: 0; }
+.aj-att-row > div { min-width: 0; flex: 1; }
+.aj-att-name { display: flex; gap: 7px; align-items: flex-start; font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.aj-att-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
+.aj-att-sub { font-size: 11.5px; color: var(--gray); margin: 1px 0 0 16px; }
+.aj-att-on { font-size: 12px; font-weight: 700; color: var(--green); white-space: nowrap; }
+.aj-att-up { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.aj-att-up > label:last-child { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--gray); }
+.aj-att-up select { font-family: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark); }
 .aj-saf-photos img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
 .aj-min-date { color: var(--gray); font-size: 12.5px; }
 .aj-min-title { font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
@@ -2703,6 +2726,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
           <label>Assigned to<select id="aj-tform-assignee"><option value="">— unassigned —</option></select></label>
           <label>Due <small>(optional)</small><input type="date" id="aj-tform-due"></label>
         </div>
+        <div id="aj-tform-att" style="margin:0 0 10px">
+          <button type="button" class="aj-link aj-clip-text" id="aj-tform-attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Attach a file</button>
+          <div id="aj-tform-files"></div>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" id="aj-tform-save">Add</button>
           <button class="btn" id="aj-tform-cancel" style="display:none">Cancel</button>
@@ -2792,6 +2819,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
           <label>Date<input type="date" id="aj-scform-date"></label>
         </div>
         <textarea id="aj-scform-text" rows="4" maxlength="1000" placeholder="e.g. Stay off the west side — don't fine grade the crane path"></textarea>
+        <div id="aj-scform-att" style="margin:0 0 10px">
+          <button type="button" class="aj-link aj-clip-text" id="aj-scform-attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Attach a file</button>
+          <div id="aj-scform-files"></div>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" id="aj-scform-save">Add note</button>
           <button class="btn" id="aj-scform-cancel" style="display:none">Cancel</button>
@@ -2824,6 +2855,22 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
           <button type="button" class="btn" id="aj-phv-del" style="display:none;margin-left:auto;color:var(--red);border-color:var(--red)">Delete</button>
         </div>
         <div id="aj-phv-msg" style="font-size:12.5px;font-weight:600;color:var(--gray);min-height:16px"></div>
+      </div>
+    </div>
+    <!-- Attach a file to an action item or a scope note: one from the job book, or one uploaded into it -->
+    <div class="aj-phv" id="aj-att" style="display:none" role="dialog" aria-modal="true" aria-label="Attach a file">
+      <div class="aj-phv-box aj-att-box">
+        <div class="aj-phv-top"><div id="aj-att-title">Attach a file</div><button type="button" class="btn aj-mini" id="aj-att-close">Done</button></div>
+        <div class="aj-glabel" style="margin-top:2px">From this job's job book</div>
+        <input type="text" id="aj-att-q" placeholder="Search this job's files" autocomplete="off">
+        <div class="aj-att-list" id="aj-att-list"></div>
+        <div class="aj-glabel">Or a file that is not in the job book yet</div>
+        <div class="aj-att-up">
+          <label class="btn btn-primary" style="cursor:pointer">Upload a file<input type="file" id="aj-att-input" multiple style="display:none"></label>
+          <label>Save it in <select id="aj-att-folder" aria-label="Job book folder"></select></label>
+        </div>
+        <div style="font-size:12px;color:var(--gray);line-height:1.4">The file is saved in this job's job book, in the folder you pick, and attached here.</div>
+        <div id="aj-att-msg" role="status" style="font-size:12.5px;font-weight:600;color:var(--gray);min-height:16px"></div>
       </div>
     </div>
     <!-- Job map: built by /job-map.js from the KMZ/KML files in the job book's Takeoffs folder -->
@@ -9556,8 +9603,8 @@ async function jbUploadFiles(code, fileList, opts) {
       alert('Upload failed for ' + upName + (navigator.onLine ? '.' : ' — check your connection.'));
     }
   }
+  const saved = files.length - failed - skipped;
   if (status) {
-    const saved = files.length - failed - skipped;
     status.textContent = (failed || skipped)
       ? saved + ' saved' + (skipped ? ', ' + skipped + ' duplicate' + (skipped === 1 ? '' : 's') : '') + (failed ? ', ' + failed + ' failed' : '')
       : 'Saved ✓';
@@ -9566,6 +9613,32 @@ async function jbUploadFiles(code, fileList, opts) {
   if (opts.done) opts.done(); else jbLoadFiles(code);
   // A PDF dropped straight into Project Information: its contacts go to the job's hub.
   if (sheetPdfs) jbContactsFromSheet(code);
+  return { saved: saved, failed: failed, skipped: skipped };
+}
+
+// Opens a job-book file in a new tab (win = a tab already opened inside the tap).
+// Resolves false when it could not be opened.
+function jbOpenFile(code, name, folder, win) {
+  const base = '/api/project-files?project=' + encodeURIComponent(code) + '&name=' + encodeURIComponent(name) + (folder ? '&folder=' + encodeURIComponent(folder) : '');
+  // Ask for a short-lived direct storage link (no size limits), fall back to streaming.
+  return fetch(base + '&sas=1')
+    .then(r => r.ok ? r.json() : null)
+    .then(res => {
+      if (res && res.ok && res.url) {
+        if (win) { win.location = res.url; } else { window.open(res.url, '_blank'); }
+        return true;
+      }
+      return fetch(base)
+        .then(r => { if (!r.ok) throw 0; return r.blob(); })
+        .then(blob => {
+          const url = URL.createObjectURL(blob);
+          if (win) { win.location = url; }
+          else if (/pdf|image|text/.test(blob.type || '')) { window.open(url, '_blank'); }
+          else { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+          return true;
+        });
+    })
+    .catch(() => false);
 }
 
 document.addEventListener('click', (e) => {
@@ -9574,28 +9647,12 @@ document.addEventListener('click', (e) => {
     const code = fileBtn.getAttribute('data-jb-proj');
     const name = fileBtn.getAttribute('data-jb-file');
     const folder = fileBtn.getAttribute('data-jb-folder') || '';
-    const base = '/api/project-files?project=' + encodeURIComponent(code) + '&name=' + encodeURIComponent(name) + (folder ? '&folder=' + encodeURIComponent(folder) : '');
     // Open the tab NOW, inside the tap — iOS Safari blocks window.open from
     // async callbacks, which silently ate non-PDF files on iPhone/iPad.
     const win = window.open('about:blank', '_blank');
-    // Ask for a short-lived direct storage link (no size limits), fall back to streaming.
-    fetch(base + '&sas=1')
-      .then(r => r.ok ? r.json() : null)
-      .then(res => {
-        if (res && res.ok && res.url) {
-          if (win) { win.location = res.url; } else { window.open(res.url, '_blank'); }
-          return;
-        }
-        return fetch(base)
-          .then(r => { if (!r.ok) throw 0; return r.blob(); })
-          .then(blob => {
-            const url = URL.createObjectURL(blob);
-            if (win) { win.location = url; }
-            else if (/pdf|image|text/.test(blob.type || '')) { window.open(url, '_blank'); }
-            else { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-          });
-      })
-      .catch(() => { if (win) { try { win.close(); } catch (err) {} } alert('Could not open ' + name); });
+    jbOpenFile(code, name, folder, win).then(ok => {
+      if (!ok) { if (win) { try { win.close(); } catch (err) {} } alert('Could not open ' + name); }
+    });
     return;
   }
   const openBtn = e.target.closest ? e.target.closest('[data-jb-open]') : null;
@@ -11832,6 +11889,7 @@ function ajTformReset() {
   ajFillAssignees('');
   ajSetTformPhase('General');
   document.getElementById('aj-tform-msg').textContent = '';
+  ajTformFiles.length = 0; ajFormFilesDraw('tform');
 }
 function ajTformLoad(t) {
   ajTformId = t.id;
@@ -11844,6 +11902,7 @@ function ajTformLoad(t) {
   ajFillAssignees(t.assignee ? t.assignee.email : '');
   ajSetTformPhase(t.phase);
   document.getElementById('aj-tform-msg').textContent = '';
+  ajFormFilesDraw('tform');
   document.getElementById('aj-tform').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function ajRenderTasks() {
@@ -11879,16 +11938,19 @@ function ajRenderTasks() {
   const shown = tasks.filter(t => ajTaskFilter === 'mine' ? (t.assignee && t.assignee.email === me) : ajTaskFilter === 'open' ? !t.done : ajTaskFilter === 'done' ? t.done : true);
   const row = t => {
     const overdue = !t.done && t.due && t.due < today;
+    const own = admin || (t.createdBy && t.createdBy.email && t.createdBy.email === me);   // may change the item, and clear its attachments
     return '<div class="aj-task' + (t.done ? ' is-done' : '') + '" data-aj-task-row="' + escAttr(t.id) + '">' +
       '<input type="checkbox" data-aj-task="' + escAttr(t.id) + '"' + (t.done ? ' checked' : '') + ' aria-label="Done">' +
-      '<div class="aj-task-body"' + (admin || (t.createdBy && t.createdBy.email && t.createdBy.email === me) ? ' data-aj-task-edit="' + escAttr(t.id) + '" title="Tap to edit"' : '') + '>' +
+      '<div class="aj-task-body"' + (own ? ' data-aj-task-edit="' + escAttr(t.id) + '" title="Tap to edit"' : '') + '>' +
         '<div class="aj-task-text">' + escHTML(t.text) + '</div>' +
         '<div class="aj-task-meta">' +
           (t.assignee ? '<span class="aj-chip' + (t.assignee.email === me ? ' is-me' : '') + '">' + escHTML(t.assignee.name) + '</span>' : '') +
           (t.due ? '<span' + (overdue ? ' class="is-overdue"' : '') + '>' + (overdue ? 'overdue · ' : 'due ') + ajFmt(t.due) + '</span>' : '') +
           (t.done && t.doneBy ? '<span>done by ' + escHTML(t.doneBy.name) + (t.doneAt ? ' · ' + ajFmt(String(t.doneAt).slice(0, 10)) : '') + '</span>' : '') +
         '</div>' +
+        ajFilesHtml(t.files, 'task', t.id, f => own || !!(f.by && f.by.email && f.by.email === me)) +
       '</div>' +
+      '<button type="button" class="aj-clip" data-aj-attach="task" data-aj-attach-id="' + escAttr(t.id) + '" title="Attach a file" aria-label="Attach a file">' + AJ_CLIP + '</button>' +
     '</div>';
   };
   // Known sections in their set order; anything filed under a section this copy of
@@ -12445,6 +12507,195 @@ function jbContactsFromSheet(code) {
   } });
 }
 
+// ---- Attachments: job-book files hung on an action item or a scope note ----
+// item.files = [{ folder, name, by, at }] — pointers to files in this job's job book.
+// The picker (#aj-att) attaches a file that is already in the job book, or uploads one
+// into it first and attaches that. Taking an attachment off never deletes the file.
+const AJ_CLIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+const AJ_FILES_MAX = 10;   // per note or item (the server holds to the same)
+const AJ_JBFILES = {};     // code -> { at, files } — the job book's file list, for the picker
+function ajJobFiles(code, force) {
+  const c = AJ_JBFILES[code];
+  if (!force && c && Date.now() - c.at < 60000) return Promise.resolve(c.files);
+  return fetch('/api/project-files?project=' + encodeURIComponent(code)).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || !Array.isArray(j.files)) return null;
+    AJ_JBFILES[code] = { at: Date.now(), files: j.files };
+    return j.files;
+  }).catch(() => null);
+}
+function ajSameFile(a, b) {
+  return String(a.folder || '').toLowerCase() === String(b.folder || '').toLowerCase() && String(a.name).toLowerCase() === String(b.name).toLowerCase();
+}
+// The name the job book will store a file under (the server cleans names the same way).
+function ajSafeFileName(s) { return String(s || '').replace(/[\\/:*?"<>|#%&{}$!'@+\x60=]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120).trim(); }
+// The attachments under a note or an item. kind 'task' | 'scope' = saved on that item
+// (id); 'tform' | 'scform' = waiting in the form of one that is still being written.
+function ajFilesHtml(files, kind, id, canRm) {
+  if (!files || !files.length) return '';
+  return '<div class="aj-files">' + files.map(f =>
+    '<span class="aj-file" data-aj-file-kind="' + kind + '" data-aj-file-id="' + escAttr(id || '') + '" data-aj-file-folder="' + escAttr(f.folder || '') + '" data-aj-file-name="' + escAttr(f.name) + '">' +
+      '<button type="button" class="aj-file-open" data-aj-file-open title="Open — ' + escAttr(jbFolderLabel(f.folder || '') + (f.by && f.by.name ? ' · attached by ' + f.by.name : '')) + '">' + AJ_CLIP + '<span>' + escHTML(f.name) + '</span></button>' +
+      (canRm(f) ? '<button type="button" class="aj-file-rm" data-aj-file-rm aria-label="Take this attachment off" title="Take this attachment off">&times;</button>' : '') +
+    '</span>').join('') + '</div>';
+}
+function ajFileOpen(code, f) {
+  const win = window.open('about:blank', '_blank');   // inside the tap, or iOS blocks it
+  jbOpenFile(code, f.name, f.folder || '', win).then(ok => ok || ajJobFiles(code, true).then(files => {
+    // Filed in another folder since it was attached: the same file, wherever it is now.
+    const now = (files || []).find(x => String(x.name).toLowerCase() === String(f.name).toLowerCase() && !ajSameFile(x, f));
+    return now ? jbOpenFile(code, now.name, now.folder || '', win) : false;
+  })).then(ok => {
+    if (ok) return;
+    if (win) { try { win.close(); } catch (err) {} }
+    alert('"' + f.name + '" could not be opened — it may have been deleted from this job\'s job book.');
+  });
+}
+// The picker. ajAtt = { code, title, has(f), pick(f) -> Promise<{ ok, error }> }
+let ajAtt = null;
+function ajAttOpen(o) {
+  ajAtt = o;
+  document.getElementById('aj-att-title').textContent = o.title;
+  document.getElementById('aj-att-q').value = '';
+  ajAttSay('');
+  const sel = document.getElementById('aj-att-folder');
+  if (!sel.options.length) sel.innerHTML = '<option value="">Unsorted</option>' + JB_FOLDERS.map(f => '<option value="' + escAttr(f.id) + '">' + escHTML(f.id) + '</option>').join('');
+  document.getElementById('aj-att').style.display = '';
+  ajAttRender();
+  ajJobFiles(o.code, true).then(files => {
+    if (ajAtt !== o) return;
+    if (!files && !AJ_JBFILES[o.code]) document.getElementById('aj-att-list').innerHTML = '<div class="empty" style="margin:10px">Could not load this job\'s files — check your connection.</div>';
+    else ajAttRender();
+  });
+}
+function ajAttClose() { ajAtt = null; document.getElementById('aj-att').style.display = 'none'; }
+function ajAttSay(text, bad) { const m = document.getElementById('aj-att-msg'); m.style.color = bad ? 'var(--red)' : 'var(--gray)'; m.textContent = text; }
+function ajAttRender() {
+  const o = ajAtt; if (!o) return;
+  const list = document.getElementById('aj-att-list');
+  const c = AJ_JBFILES[o.code];
+  if (!c) { list.innerHTML = '<div class="empty" style="margin:10px">Loading…</div>'; return; }
+  const q = document.getElementById('aj-att-q').value.trim().toLowerCase();
+  // The job book's folders in their usual order, then anything else, then Unsorted.
+  const rank = id => { const i = JB_FOLDERS.findIndex(x => x.id === id); return id === '' ? 999 : i < 0 ? 998 : i; };
+  const files = c.files.filter(f => !q || (f.name + ' ' + jbFolderLabel(f.folder || '')).toLowerCase().includes(q))
+    .sort((a, b) => rank(a.folder || '') - rank(b.folder || '') || String(a.folder || '').localeCompare(String(b.folder || '')) || String(a.name).localeCompare(String(b.name)));
+  list.innerHTML = files.length ? files.map(f =>
+    '<div class="aj-att-row"><div>' +
+      '<div class="aj-att-name"><span class="aj-att-dot" style="background:' + jbFolderColor(f.folder || '') + '"></span><span>' + escHTML(f.name) + '</span></div>' +
+      '<div class="aj-att-sub">' + escHTML(jbFolderLabel(f.folder || '')) + (f.size ? ' · ' + jbFmtSize(f.size) : '') + (f.lastModified ? ' · ' + new Date(f.lastModified).toLocaleDateString() : '') + '</div></div>' +
+      (o.has(f) ? '<span class="aj-att-on">&#10003; Attached</span>'
+        : '<button type="button" class="btn aj-mini" data-aj-att-pick data-folder="' + escAttr(f.folder || '') + '" data-name="' + escAttr(f.name) + '">Attach</button>') +
+    '</div>').join('')
+    : '<div class="empty" style="margin:10px">' + (c.files.length ? 'No file matches that.' : 'This job\'s job book has no files yet — upload one below.') + '</div>';
+}
+// Attaches one file through whatever the picker was opened for. Resolves true when it took.
+function ajAttPick(f) {
+  const o = ajAtt; if (!o) return Promise.resolve(false);
+  ajAttSay('Attaching ' + f.name + '…');
+  return o.pick({ folder: f.folder || '', name: f.name }).then(res => {
+    const ok = !!(res && res.ok);
+    if (ajAtt !== o) return ok;
+    if (ok) { ajAttSay('Attached ' + f.name + '.'); ajAttRender(); }
+    else ajAttSay((res && res.error) || 'Could not attach it — check your connection.', true);
+    return ok;
+  });
+}
+// A file from outside: it goes into the job book (the folder picked), then is attached.
+async function ajAttUpload(fileList) {
+  const o = ajAtt; if (!o) return;
+  const folder = document.getElementById('aj-att-folder').value;
+  const have = await ajJobFiles(o.code, true);
+  if (!have) { ajAttSay('Could not reach the job book — check your connection.', true); return; }
+  const taken = n => have.some(x => String(x.name).toLowerCase() === n.toLowerCase());
+  for (const file of Array.from(fileList || [])) {
+    if (ajAtt !== o) return;
+    let name = ajSafeFileName(file.name);
+    if (!name) continue;
+    // Already in the job book? The same name and size is the same file: that one is
+    // attached. The same name on a different file: this one is saved beside it as "name (2)".
+    const twin = have.find(x => String(x.name).toLowerCase() === name.toLowerCase());
+    let target;
+    if (twin && twin.size === file.size) target = { folder: twin.folder || '', name: twin.name };
+    else {
+      if (twin) {
+        const dot = name.lastIndexOf('.'), base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+        let n = 2;
+        do { name = ajSafeFileName(base.slice(0, 112 - ext.length) + ' (' + (n++) + ')' + ext); } while (taken(name));
+      }
+      const up = name;
+      ajAttSay('');
+      const res = await jbUploadFiles(o.code, [file], { folder: folder, existing: [], rename: () => up, status: document.getElementById('aj-att-msg'), done: () => {} });
+      if (!res || !res.saved) { ajAttSay('Could not upload ' + file.name + '.', true); continue; }
+      have.push({ name: up, folder: folder, size: file.size, lastModified: new Date().toISOString() });
+      target = { folder: folder, name: up };
+    }
+    await ajAttPick(target);
+  }
+  ajJobFiles(o.code, true).then(() => { if (ajAtt === o) ajAttRender(); });
+}
+// Attaching to a note or an item that is already saved: straight to the server.
+function ajAttSaved(kind, id) {
+  const p = ajProj(); if (!p) return;
+  const find = () => { const b = AJ_BOARDS[p.code] || {}; return ((kind === 'scope' ? b.scopeNotes : b.tasks) || []).find(x => x.id === id); };
+  const it = find(); if (!it) return;
+  ajAttOpen({
+    code: p.code, title: 'Attach a file to: ' + (it.text.length > 70 ? it.text.slice(0, 70) + '…' : it.text),
+    has: f => { const cur = find(); return !!cur && (cur.files || []).some(x => ajSameFile(x, f)); },
+    pick: f => ajBoardPost({ mode: 'attachFile', code: p.code, target: kind, id: id, file: f }).then(out => {
+      if (!out.ok) return { ok: false, error: out.j && out.j.error };
+      ajAdoptBoard(p.code, out.j.board); if (ajCode === p.code) ajRenderPane();
+      return { ok: true };
+    }),
+  });
+}
+// Attaching to one that is still being written: the files wait with the form and go up with it.
+const ajScformFiles = [], ajTformFiles = [];
+function ajAttPending(list, title, redraw) {
+  const p = ajProj(); if (!p) return;
+  ajAttOpen({
+    code: p.code, title: title,
+    has: f => list.some(x => ajSameFile(x, f)),
+    pick: f => {
+      if (list.some(x => ajSameFile(x, f))) return Promise.resolve({ ok: true });
+      if (list.length >= AJ_FILES_MAX) return Promise.resolve({ ok: false, error: 'That is the most files one item can carry (' + AJ_FILES_MAX + ').' });
+      list.push(f); redraw();
+      return Promise.resolve({ ok: true });
+    },
+  });
+}
+// The form's own strip: shown while adding. (One already saved carries its files on its row.)
+function ajFormFilesDraw(which) {
+  const sc = which === 'scform', list = sc ? ajScformFiles : ajTformFiles;
+  document.getElementById('aj-' + which + '-att').style.display = (sc ? ajScformId : ajTformId) ? 'none' : '';
+  document.getElementById('aj-' + which + '-files').innerHTML = ajFilesHtml(list, which, '', () => true);
+}
+// A tap on an attachment or a paperclip in the Action Items and Scope panes. True when it was one.
+function ajAttachClick(e) {
+  const p = ajProj(); if (!p || !e.target.closest) return false;
+  const chip = e.target.closest('.aj-file');
+  if (chip) {
+    const kind = chip.getAttribute('data-aj-file-kind'), id = chip.getAttribute('data-aj-file-id');
+    const f = { folder: chip.getAttribute('data-aj-file-folder') || '', name: chip.getAttribute('data-aj-file-name') };
+    if (!e.target.closest('[data-aj-file-rm]')) { ajFileOpen(p.code, f); return true; }
+    if (kind === 'scform' || kind === 'tform') {
+      const list = kind === 'scform' ? ajScformFiles : ajTformFiles;
+      const i = list.findIndex(x => ajSameFile(x, f)); if (i >= 0) list.splice(i, 1);
+      ajFormFilesDraw(kind);
+    } else if (confirm('Take "' + f.name + '" off this ' + (kind === 'scope' ? 'note' : 'item') + '? The file stays in the job book.')) {
+      ajBoardPost({ mode: 'detachFile', code: p.code, target: kind, id: id, file: f }).then(out => {
+        if (!out.ok) { alert((out.j && out.j.error) || 'Could not take it off — check your connection.'); return; }
+        ajAdoptBoard(p.code, out.j.board); ajRenderPane();
+      });
+    }
+    return true;
+  }
+  const clip = e.target.closest('[data-aj-attach]');
+  if (clip) { ajAttSaved(clip.getAttribute('data-aj-attach'), clip.getAttribute('data-aj-attach-id')); return true; }
+  if (e.target.closest('#aj-scform-attach')) { ajAttPending(ajScformFiles, 'Attach a file to the new scope note', () => ajFormFilesDraw('scform')); return true; }
+  if (e.target.closest('#aj-tform-attach')) { ajAttPending(ajTformFiles, 'Attach a file to the new action item', () => ajFormFilesDraw('tform')); return true; }
+  return false;
+}
+
 // ---- Scope: dated notes of site knowledge, newest first ----
 // ("Stay off the west side, don't fine grade the crane path.") Everyone reads them;
 // admins and the job's schedule editors add and change them. They live on the job's
@@ -12464,6 +12715,7 @@ function ajScformReset() {
   document.getElementById('aj-scform-date').value = ajToday();
   document.getElementById('aj-scform-text').value = '';
   document.getElementById('aj-scform-msg').textContent = '';
+  ajScformFiles.length = 0; ajFormFilesDraw('scform');
 }
 function ajScformLoad(n) {
   ajScformId = n.id;
@@ -12474,6 +12726,7 @@ function ajScformLoad(n) {
   document.getElementById('aj-scform-date').value = n.date;
   document.getElementById('aj-scform-text').value = n.text;
   document.getElementById('aj-scform-msg').textContent = '';
+  ajFormFilesDraw('scform');
   document.getElementById('aj-scform').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function ajRenderScope() {
@@ -12491,7 +12744,9 @@ function ajRenderScope() {
     '<div class="aj-scnote' + (can ? ' can-edit' : '') + '"' + (can ? ' data-aj-sc-edit="' + escAttr(n.id) + '" role="button" tabindex="0" title="Tap to edit"' : '') + '>' +
       '<div class="aj-glabel">' + escHTML(day(n.date)) + '</div>' +
       '<div class="aj-scnote-text">' + escHTML(n.text) + '</div>' +
+      ajFilesHtml(n.files, 'scope', n.id, () => can) +
       '<div class="aj-tjs">' + escHTML((n.src === 'schedule' ? 'Moved from the schedule' : (n.by && n.by.name) || '') + (n.editedBy ? ' · edited by ' + n.editedBy.name : '')) + '</div>' +
+      (can ? '<button type="button" class="aj-link aj-clip-text" data-aj-attach="scope" data-aj-attach-id="' + escAttr(n.id) + '" style="margin-top:6px">' + AJ_CLIP + 'Attach a file</button>' : '') +
     '</div>').join('')
     : '<div class="empty">' + (can ? 'No scope notes yet — add the first one below.' : 'No scope notes yet.') + '</div>';
 }
@@ -13046,6 +13301,7 @@ function ajSaveSchedule(next) {
   });
   tasksPane.addEventListener('click', e => {
     const p = ajProj(); if (!p) return;
+    if (ajAttachClick(e)) return;
     const tf = e.target.closest('[data-aj-tf]');
     if (tf) { ajTaskFilter = tf.getAttribute('data-aj-tf'); ajRenderTasks(); return; }
     const ed = e.target.closest('[data-aj-task-edit]');
@@ -13074,6 +13330,7 @@ function ajSaveSchedule(next) {
       const email = document.getElementById('aj-tform-assignee').value;
       const u = (AJ_DIRECTORY || []).find(x => x.email === email);
       const task = { id: ajTformId || '', text: text, phase: ajTformPhase, assignee: u ? { email: u.email, name: u.name } : null, due: document.getElementById('aj-tform-due').value || '' };
+      if (!ajTformId && ajTformFiles.length) task.files = ajTformFiles.slice();
       msg.textContent = '';
       ajBoardPost({ mode: 'upsertTask', code: p.code, task: task }).then(out => {
         if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save.'; return; }
@@ -13186,6 +13443,15 @@ function ajSaveSchedule(next) {
         ajPhotoPost(code, { mode: 'remove', name: name }).then(() => ajLoadPhotos(code, true)).then(() => ajPhotosChanged(code));
       });
   });
+  const att = document.getElementById('aj-att');
+  att.addEventListener('click', e => {
+    if (e.target === att || e.target.id === 'aj-att-close') { ajAttClose(); return; }
+    const b = e.target.closest('[data-aj-att-pick]');
+    if (b) { b.disabled = true; ajAttPick({ folder: b.getAttribute('data-folder') || '', name: b.getAttribute('data-name') }).then(ok => { if (!ok) b.disabled = false; }); }
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ajAtt) ajAttClose(); });
+  document.getElementById('aj-att-q').addEventListener('input', ajAttRender);
+  document.getElementById('aj-att-input').addEventListener('change', e => { const fl = Array.from(e.target.files || []); e.target.value = ''; ajAttUpload(fl); });
   document.getElementById('aj-saf-refresh').addEventListener('click', () => { if (ajCode) { ajLoadSafety(ajCode, true); ajRenderSafety(); } });
   // Scope pane
   const scPane = document.getElementById('aj-pane-scope');
@@ -13199,6 +13465,7 @@ function ajSaveSchedule(next) {
   scPane.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-aj-sc-edit]')) { e.preventDefault(); scOpen(e); } });
   scPane.addEventListener('click', e => {
     const p = ajProj(); if (!p) return;
+    if (ajAttachClick(e)) return;
     if (scOpen(e)) return;
     if (e.target.id === 'aj-scform-cancel') { ajScformReset(); return; }
     const msg = document.getElementById('aj-scform-msg');
@@ -13212,6 +13479,7 @@ function ajSaveSchedule(next) {
     }
     if (e.target.id === 'aj-scform-save') {
       const note = { id: ajScformId || '', date: document.getElementById('aj-scform-date').value, text: document.getElementById('aj-scform-text').value.trim() };
+      if (!ajScformId && ajScformFiles.length) note.files = ajScformFiles.slice();
       if (!note.date) { msg.textContent = 'Pick the date.'; return; }
       if (!note.text) { msg.textContent = 'Write the note first.'; document.getElementById('aj-scform-text').focus(); return; }
       msg.textContent = '';
