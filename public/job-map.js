@@ -1072,6 +1072,8 @@
     return window.ajPhotosForMap(code, !!force).then(function (list) { if (M.code === code) M.photos = Array.isArray(list) ? list : []; })
       .catch(function () { if (M.code === code) M.photos = []; });
   }
+  // (Opened with room left above it — autoPanPaddingTopLeft — so on a phone the photo
+  // is not hidden under the map's own buttons, which sit across the top in two rows.)
   function photoPopup(p) {
     var h = '<div class="ajm-phpop">' + (p.url ? '<img src="' + escA(p.url) + '" alt="" data-ajm-phopen="' + escA(p.name) + '">' : '') +
       '<div class="w">' + esc(p.when || 'Site photo') + '</div>' +
@@ -1097,7 +1099,7 @@
         if (M.align) { alignTap(at); return; }
         if (M.placing) { placeAt(at); return; }
         if (M.photoPlacing) { if (M.photoPlacing !== p.name) placePhotoAt(at); return; }
-        L.popup({ maxWidth: 260, minWidth: 200, offset: [0, -10] }).setLatLng([p.lat, p.lng]).setContent(photoPopup(p)).openOn(M.map);
+        L.popup({ maxWidth: 260, minWidth: 200, offset: [0, -10], autoPanPaddingTopLeft: [8, 96], autoPanPaddingBottomRight: [8, 8] }).setLatLng([p.lat, p.lng]).setContent(photoPopup(p)).openOn(M.map);
       });
       // While a pin is being moved it can be dragged; letting go saves the new spot.
       mk.on('dragend', function () { var ll = mk.getLatLng(); placePhotoAt(ll); });
@@ -1137,7 +1139,7 @@
     if (place || p.lat == null) { startPhotoPlacing(name); return; }
     if (!M.showPhotos) { M.showPhotos = true; writePref(PHOTO_PREF_KEY, {}); drawPhotos(); renderLayerPanel(); }
     M.map.setView([p.lat, p.lng], Math.max(M.map.getZoom(), 18), { animate: false });
-    window.L.popup({ maxWidth: 260, minWidth: 200, offset: [0, -10] }).setLatLng([p.lat, p.lng]).setContent(photoPopup(p)).openOn(M.map);
+    window.L.popup({ maxWidth: 260, minWidth: 200, offset: [0, -10], autoPanPaddingTopLeft: [8, 96], autoPanPaddingBottomRight: [8, 8] }).setLatLng([p.lat, p.lng]).setContent(photoPopup(p)).openOn(M.map);
   }
   function fingers() { try { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { return false; } }
   // The boring nearest a tap, if one is within reach of it (a fingertip on a touch
