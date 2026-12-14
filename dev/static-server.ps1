@@ -99,6 +99,7 @@ $attMaria = [pscustomobject]@{ email = 'maria.lopez@earthbasics.net'; name = 'Ma
 ($script:board.scopeNotes | Where-Object { $_.id -eq 'sn1' }) | Add-Member -NotePropertyName files -NotePropertyValue @([pscustomobject]@{ folder = 'Plans'; name = 'Site Takeoff.kmz'; by = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; at = ($dm1 + 'T15:00:00Z') })
 ($script:board.tasks | Where-Object { $_.id -eq 't4' }) | Add-Member -NotePropertyName files -NotePropertyValue @([pscustomobject]@{ folder = 'Geotech'; name = 'Soils Report.pdf'; by = $attMaria; at = ($dm1 + 'T16:00:00Z') })
 $script:extraFiles = [ordered]@{}
+$script:filesMode = 'ok'
 function Extra-Files-Json { $o = ''; foreach ($k in $script:extraFiles.Keys) { $v = $script:extraFiles[$k]; $o += ',{"name":' + (ConvertTo-Json $k -Compress) + ',"folder":' + (ConvertTo-Json ([string]$v.folder) -Compress) + ',"size":' + $v.size + ',"lastModified":"' + $v.at + '","contentType":"application/octet-stream"}' }; return $o }
 function Board-Item($target, $id) { if ($target -eq 'scope') { return ($script:board.scopeNotes | Where-Object { $_.id -eq $id } | Select-Object -First 1) }; return ($script:board.tasks | Where-Object { $_.id -eq $id } | Select-Object -First 1) }
 function Att-List($item) { if ($item -and $item.PSObject.Properties['files']) { return @($item.files) }; return @() }
@@ -245,6 +246,18 @@ while ($listener.IsListening) {
       if ($script:photoFiles.Contains($pn) -and $script:photoFiles[$pn].bytes) { $raw = $script:photoFiles[$pn].bytes; $res.StatusCode = 200; $res.ContentType = 'image/jpeg' }
       else { $raw = [Text.Encoding]::UTF8.GetBytes('not found'); $res.StatusCode = 404; $res.ContentType = 'text/plain' }
       $res.ContentLength64 = $raw.Length; $res.OutputStream.Write($raw, 0, $raw.Length); $res.Close(); continue
+    }
+    # How the job book's file list answers, to try the attach picker when it cannot be had:
+    # GET /_files?m=ok | fail (a 500) | signin (sent to the sign-in page, as when a sign-in has run out)
+    if ($path -eq '/_files') {
+      $fm = [string]$req.QueryString['m']; if ($fm) { $script:filesMode = $fm }
+      $ab = [Text.Encoding]::UTF8.GetBytes([string]$script:filesMode); $res.StatusCode = 200; $res.ContentType = 'text/plain'
+      $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
+    }
+    if ($path -eq '/api/project-files' -and $req.HttpMethod -eq 'GET' -and $req.Url.Query -notlike '*name=*' -and $req.Url.Query -notlike '*sas=*' -and $script:filesMode -ne 'ok') {
+      if ($script:filesMode -eq 'signin') { $res.Redirect('/login.html'); $res.Close(); continue }
+      $ab = [Text.Encoding]::UTF8.GetBytes('{"error":"Server error."}'); $res.StatusCode = 500; $res.ContentType = 'application/json'
+      $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
     if ($path -eq '/_sched') {
       $sv = [string]$req.QueryString['s']

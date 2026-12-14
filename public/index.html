@@ -12514,14 +12514,34 @@ function jbContactsFromSheet(code) {
 const AJ_CLIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
 const AJ_FILES_MAX = 10;   // per note or item (the server holds to the same)
 const AJ_JBFILES = {};     // code -> { at, files } — the job book's file list, for the picker
+const AJ_JBFILES_WHY = {}; // code -> why the last load failed: 'signin', 'offline', or a sentence
+// Resolves the job book's files, or null when they could not be had — and then
+// AJ_JBFILES_WHY says why, so the picker can say what is actually wrong.
 function ajJobFiles(code, force) {
   const c = AJ_JBFILES[code];
   if (!force && c && Date.now() - c.at < 60000) return Promise.resolve(c.files);
-  return fetch('/api/project-files?project=' + encodeURIComponent(code)).then(r => r.ok ? r.json() : null).then(j => {
-    if (!j || !Array.isArray(j.files)) return null;
+  const NOT_A_LIST = 'the server sent something that was not a file list';
+  const load = () => fetch('/api/project-files?project=' + encodeURIComponent(code), { cache: 'no-store' }).then(r => {
+    // A sign-in that has run out sends every call to the sign-in page instead of answering it.
+    if (r.status === 401 || r.status === 403 || (r.redirected && /login/i.test(r.url))) throw 'signin';
+    if (!r.ok) throw 'the server answered with error ' + r.status;
+    return r.json().catch(() => { throw NOT_A_LIST; });
+  }).then(j => {
+    if (!j || !Array.isArray(j.files)) throw (j && j.reason === 'blob-not-configured' ? 'file storage is not set up on the server' : NOT_A_LIST);
     AJ_JBFILES[code] = { at: Date.now(), files: j.files };
+    delete AJ_JBFILES_WHY[code];
     return j.files;
-  }).catch(() => null);
+  });
+  const why = e => typeof e === 'string' ? e : (navigator.onLine === false ? 'offline' : 'the server could not be reached');
+  // One quiet second try: a server that was asleep answers the second time.
+  return load().catch(e => why(e) === 'signin' ? Promise.reject(e) : new Promise(res => setTimeout(res, 1500)).then(load))
+    .catch(e => { AJ_JBFILES_WHY[code] = why(e); return null; });
+}
+// What to tell someone when the job book's files could not be had.
+function ajJobFilesWhy(code) {
+  const w = AJ_JBFILES_WHY[code];
+  if (w === 'signin') return { text: 'Your sign-in has run out, so this job\'s files could not be read.', signin: true };
+  return { text: 'Could not load this job\'s files — ' + (w === 'offline' ? 'this device is offline' : (w || 'the server could not be reached')) + '.' };
 }
 function ajSameFile(a, b) {
   return String(a.folder || '').toLowerCase() === String(b.folder || '').toLowerCase() && String(a.name).toLowerCase() === String(b.name).toLowerCase();
@@ -12561,10 +12581,20 @@ function ajAttOpen(o) {
   if (!sel.options.length) sel.innerHTML = '<option value="">Unsorted</option>' + JB_FOLDERS.map(f => '<option value="' + escAttr(f.id) + '">' + escHTML(f.id) + '</option>').join('');
   document.getElementById('aj-att').style.display = '';
   ajAttRender();
+  ajAttLoad();
+}
+// Reads the job book's files for the open picker. When they cannot be had, says why,
+// with a way on: try again, or sign in again when that is what ran out.
+function ajAttLoad() {
+  const o = ajAtt; if (!o) return;
+  if (!AJ_JBFILES[o.code]) document.getElementById('aj-att-list').innerHTML = '<div class="empty" style="margin:10px">Loading…</div>';
   ajJobFiles(o.code, true).then(files => {
     if (ajAtt !== o) return;
-    if (!files && !AJ_JBFILES[o.code]) document.getElementById('aj-att-list').innerHTML = '<div class="empty" style="margin:10px">Could not load this job\'s files — check your connection.</div>';
-    else ajAttRender();
+    if (files) { ajAttRender(); return; }
+    const w = ajJobFilesWhy(o.code);
+    document.getElementById('aj-att-list').innerHTML = '<div class="empty" style="margin:10px">' + escHTML(w.text) + ' ' +
+      (w.signin ? '<a class="aj-link" href="/.auth/login/aad?post_login_redirect_uri=/">Sign in again</a> <span style="display:block;margin-top:4px">Anything typed and not yet saved will need typing again.</span>'
+        : '<button type="button" class="aj-link" id="aj-att-retry">Try again</button>') + '</div>';
   });
 }
 function ajAttClose() { ajAtt = null; document.getElementById('aj-att').style.display = 'none'; }
@@ -12605,7 +12635,7 @@ async function ajAttUpload(fileList) {
   const o = ajAtt; if (!o) return;
   const folder = document.getElementById('aj-att-folder').value;
   const have = await ajJobFiles(o.code, true);
-  if (!have) { ajAttSay('Could not reach the job book — check your connection.', true); return; }
+  if (!have) { ajAttSay(ajJobFilesWhy(o.code).text + (AJ_JBFILES_WHY[o.code] === 'signin' ? ' Sign in again, then upload.' : ' Nothing was uploaded.'), true); return; }
   const taken = n => have.some(x => String(x.name).toLowerCase() === n.toLowerCase());
   for (const file of Array.from(fileList || [])) {
     if (ajAtt !== o) return;
@@ -13446,6 +13476,7 @@ function ajSaveSchedule(next) {
   const att = document.getElementById('aj-att');
   att.addEventListener('click', e => {
     if (e.target === att || e.target.id === 'aj-att-close') { ajAttClose(); return; }
+    if (e.target.id === 'aj-att-retry') { delete AJ_JBFILES[ajAtt.code]; ajAttLoad(); return; }
     const b = e.target.closest('[data-aj-att-pick]');
     if (b) { b.disabled = true; ajAttPick({ folder: b.getAttribute('data-folder') || '', name: b.getAttribute('data-name') }).then(ok => { if (!ok) b.disabled = false; }); }
   });
