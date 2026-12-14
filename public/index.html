@@ -433,6 +433,11 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-phv-img img { max-width: 100%; max-height: 62vh; display: block; border-radius: 10px; }
 .aj-phv-box input[type="text"] { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark); }
 .aj-phv-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* The foreman / move dates card and the admin's schedule buttons belong to the job's
+   Schedule tab. On every other tab (Action Items, Photos, Map …) the tab's own content
+   is all there is under the tab row. */
+#aj-detail:not([data-aj-on="schedule"]) .aj-foreman-row,
+#aj-detail:not([data-aj-on="schedule"]) #aj-admin-foot { display: none !important; }
 /* Files attached to an action item or a scope note, and the picker that attaches them */
 .aj-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .aj-file { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); overflow: hidden; }
@@ -11763,6 +11768,7 @@ function ajShowTab(tab) {
 }
 function ajRenderPane() {
   const p = ajProj(); if (!p) return;
+  document.getElementById('aj-detail').setAttribute('data-aj-on', ajTab);   // which tab is showing (the CSS hides the schedule-only parts on the others)
   document.querySelectorAll('#aj-tabs [data-aj-tab]').forEach(b => {
     const on = b.getAttribute('data-aj-tab') === ajTab;
     b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
