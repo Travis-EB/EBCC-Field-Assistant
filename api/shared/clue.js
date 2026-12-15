@@ -28,8 +28,8 @@
 // COLUMNS also lists other headings a report might use. For a different report:
 //   1. look at its header row and add any heading that is missing to COLUMNS;
 //   2. if the grade is not a plain A / B / C in one cell, fix gradeOf().
-// Clue has an API too (shared/clueApi.js). It is only tested so far, not used for the
-// list; if it takes over from the export, turn its people into these same rows.
+// The people can also come straight from Clue, without an export: "Get people from
+// Clue" in the same tab (shared/cluePeople.js).
 // ============================================================================
 
 // field -> the headings (lower case, punctuation ignored) that feed it

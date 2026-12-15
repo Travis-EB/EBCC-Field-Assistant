@@ -7,7 +7,8 @@
 // Both are app settings — CLUE_TOKEN_NAME and CLUE_TOKEN. They stay on the server:
 // never send them to the browser, log them, or put them in an error message.
 //
-// THIS APP ONLY READS. Clue's token form offers no scopes (2026-12-15), so the token
+// THIS APP ONLY READS. Travis, 2026-12-15: nothing in Clue is to be changed unless he
+// gives permission for it. Clue's token form offers no scopes (2026-12-15), so the token
 // itself could change people, projects and equipment in Clue. What keeps that from
 // happening is this file: clueGet() is the only way out to Clue, it only sends GET,
 // and only to the lists named in LISTS. Keep it that way — do not add another method.

@@ -12,9 +12,15 @@
 //         Clue (no grades). shared/clue.js maps the columns. dryRun returns what would
 //         happen without saving.
 //   { mode:'import', rows:[{ name, rating, … }], dryRun? }   rows already in shape
+//   { mode:'clue', dryRun:true }   what Clue's people would change (shared/cluePeople.js):
+//         { clue: {…}, sig }. Saves nothing.
+//   { mode:'clue', sig }           do it. When it would not come out as the preview with
+//         that sig showed, nothing is saved and the new preview comes back with stale:true.
+//         Clue itself is only ever read.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { DOC_ID, DOC_PK, CAP, readOps, emptyOps, cleanOp, publicOp, mergeImport, nameKey, newId } = require('../shared/operators');
 const clue = require('../shared/clue');
+const { readPeople, applyPeople, signPlan } = require('../shared/cluePeople');
 
 const byName = (a, b) => String(a.name).localeCompare(String(b.name));
 
@@ -55,6 +61,12 @@ module.exports = async function (context, req) {
       else return json(context, 400, { error: 'Nothing to import.' });
       if (!rows.length) return json(context, 400, { error: 'No people found in that file.' });
     }
+    let people = null;
+    if (mode === 'clue') {
+      const res = await readPeople();
+      if (res.error) { context.log.warn('operators clue: ' + res.error); return json(context, 503, { error: res.error }); }
+      people = res.users;
+    }
 
     for (let attempt = 0; attempt < 5; attempt++) {
       let doc = await readOps(records);
@@ -85,6 +97,14 @@ module.exports = async function (context, req) {
         out.import = Object.assign(mergeImport(doc, rows, now, me.email), { found: rows.length, skipped, rated: rows.filter((r) => r && r.rating).length });
         if (columns) out.import.columns = columns;
         if (body.dryRun) { out.dryRun = true; return json(context, 200, out); }
+        doc.importedAt = now; doc.importedBy = me.name || me.email;
+      } else if (mode === 'clue') {
+        out.clue = applyPeople(doc, people, now, me.email);
+        out.sig = signPlan(out.clue, doc);
+        if (body.dryRun || String(body.sig || '') !== out.sig) {
+          if (body.dryRun) out.dryRun = true; else out.stale = true;
+          return json(context, 200, out);
+        }
         doc.importedAt = now; doc.importedBy = me.name || me.email;
       } else return json(context, 400, { error: 'Unknown mode.' });
 

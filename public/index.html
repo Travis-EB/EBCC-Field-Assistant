@@ -521,6 +521,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .abc-form-grid .seg { margin: 0 0 8px; }
 .abc-import-out { font-size: 13px; line-height: 1.45; margin-top: 8px; }
 .abc-import-out .is-bad { color: var(--red); font-weight: 600; }
+.abc-import-out details { margin-top: 8px; }
+.abc-import-out summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.abc-import-out ul { margin: 2px 0 0; padding-left: 20px; }
+.abc-import-out li { margin: 3px 0; overflow-wrap: anywhere; }
 /* A nav tab whose icon has not been picked yet: an empty slot the size of an icon. */
 .tab-noicon { width: 17px; height: 17px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 .aj-legend i.rt-A, .aj-legend i.rt-B, .aj-legend i.rt-C, .aj-ai-ent .aj-dot.rt-A, .aj-ai-ent .aj-dot.rt-B, .aj-ai-ent .aj-dot.rt-C { background: var(--rt); }
@@ -2921,6 +2925,16 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
         <button class="btn" id="abc-remove" style="display:none;margin-left:auto;color:var(--red);border-color:var(--red)">Remove from the list</button>
       </div>
       <div id="abc-form-msg" style="font-size:12.5px;font-weight:600;color:var(--red);min-height:16px;margin-top:6px"></div>
+    </div>
+    <div class="ewt-section aj-form" id="abc-clue">
+      <h3>Get people from Clue</h3>
+      <div class="ewt-hint">Brings in foremen, grade checkers, operators and anyone with “GPS” in their Clue job title. You see every change before anything is saved. New people come in not rated, ratings stay as they are, and nothing in Clue changes.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+        <button type="button" class="btn btn-primary" id="abc-clue-get">Get people from Clue</button>
+        <button type="button" class="btn btn-primary" id="abc-clue-save" style="display:none">Import</button>
+        <button type="button" class="btn" id="abc-clue-cancel" style="display:none">Cancel</button>
+      </div>
+      <div id="abc-clue-out" class="abc-import-out" aria-live="polite"></div>
     </div>
     <div class="ewt-section aj-form">
       <h3>Import from a spreadsheet</h3>
@@ -13891,6 +13905,60 @@ function abcImportReset() {
     });
   });
   document.getElementById('abc-import-clear').addEventListener('click', abcImportReset);
+  // Get people from Clue: the server reads Clue and says what would change (a preview),
+  // and the import sends back the preview's sig, so what is saved is what was shown.
+  let clueSig = '';
+  const clueEl = id => document.getElementById('abc-clue-' + id);
+  const clueShow = (html, sig, n) => {
+    clueSig = sig || '';
+    clueEl('out').innerHTML = html || '';
+    clueEl('get').style.display = clueSig ? 'none' : '';
+    clueEl('save').style.display = clueEl('cancel').style.display = clueSig ? '' : 'none';
+    if (n) clueEl('save').textContent = 'Import ' + n + (n === 1 ? ' change' : ' changes');
+  };
+  const clueBad = t => '<div class="is-bad">' + escHTML(t) + '</div>';
+  const clueStates = { TX: 'Texas', CA: 'California' };
+  const cluePlan = p => {
+    const list = (title, xs, line, open) => xs.length ? '<details' + (open ? ' open' : '') + '><summary>' + title + ' (' + xs.length + ')</summary><ul>' + xs.map(x => '<li>' + line(x) + '</li>').join('') + '</ul></details>' : '';
+    const titles = (xs) => xs.map(t => escHTML(t.title || 'No job title') + ' (' + t.n + ')').join(', ');
+    const took = p.titles.filter(t => t.take), rest = p.titles.filter(t => !t.take);
+    return '<div>' + p.found + ' active ' + (p.found === 1 ? 'person' : 'people') + ' in Clue with these job titles' + (took.length ? ': ' + titles(took) : '') + '.</div>' +
+      (p.added.length + p.updated.length + p.off.length
+        ? '<div style="margin-top:6px"><b>' + p.added.length + ' new</b>, <b>' + p.updated.length + ' updated</b>, <b>' + p.off.length + ' no longer active</b>, ' + p.unchanged + ' already the same. Nothing is saved yet.</div>'
+        : '<div style="margin-top:6px"><b>Nothing to import.</b> The list already matches Clue.</div>') +
+      list('New', p.added, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML([x.title, clueStates[x.state]].filter(Boolean).join(' · ')), true) +
+      list('Updated', p.updated, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.fields.join(', ')) + (x.as ? ' (in Clue as ' + escHTML(x.as) + ')' : ''), true) +
+      list('No longer active in Clue: will be marked inactive', p.off, x => '<b>' + escHTML(x.name) + '</b>', true) +
+      list('Not clear who is who: left out, add or fix by hand', p.unsure, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.why), true) +
+      list('Active in Clue, marked inactive here: staying inactive', p.keptOff, x => escHTML(x)) +
+      (rest.length ? '<details><summary>Job titles not brought in (' + rest.length + ')</summary><div>' + titles(rest) + '</div></details>' : '');
+  };
+  // body -> what the server answered, or null once the reason it did not has been shown
+  const clueAsk = body => {
+    const btns = ['get', 'save', 'cancel'].map(clueEl);
+    btns.forEach(b => { b.disabled = true; });
+    return fetch('/api/operators', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ mode: 'clue' }, body)) }).then(r => {
+      // a sign-in that has run out is answered with the sign-in page, not JSON
+      if (!/json/i.test(r.headers.get('content-type') || '')) throw r.ok ? 'Your sign-in has run out. Reload the app, sign in, and try again.' : 'The app\'s server did not answer (' + r.status + '). Try again in a minute.';
+      return r.json().then(j => { if (!r.ok || !j.ok) throw (j && j.error) || 'Server error.'; return j; });
+    }).catch(e => { clueShow(clueBad(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); return null; })
+      .then(j => { btns.forEach(b => { b.disabled = false; }); return j; });
+  };
+  const cluePreview = (j, lead) => { const p = j.clue, n = p.added.length + p.updated.length + p.off.length; clueShow((lead || '') + cluePlan(p), n ? j.sig : '', n); };
+  clueEl('get').addEventListener('click', () => {
+    clueEl('out').innerHTML = 'Reading Clue…';
+    clueAsk({ dryRun: true }).then(j => { if (j) cluePreview(j); });
+  });
+  clueEl('cancel').addEventListener('click', () => clueShow(''));
+  clueEl('save').addEventListener('click', () => {
+    clueAsk({ sig: clueSig }).then(j => {
+      if (!j) return;
+      if (j.stale) { cluePreview(j, clueBad('Clue or the list changed since this preview, so nothing was saved. Here is the new one.')); return; }
+      const p = j.clue;
+      clueShow('<div><b>Imported:</b> ' + p.added.length + ' new, ' + p.updated.length + ' updated, ' + p.off.length + ' marked inactive. New people are under “Not rated”.</div>');
+      ajAdoptOperators(j);
+    });
+  });
   // Manage Users: "Test Clue connection" (api/clue-status). The answer holds counts only.
   const clueWhy = { token: 'Clue refused the token', denied: 'the token is not allowed to read this', busy: 'Clue is busy', timeout: 'Clue took too long to answer', network: 'could not reach Clue', error: 'Clue answered with an error' };
   const clueSay = j => {

@@ -379,6 +379,22 @@ while ($listener.IsListening) {
       } elseif ($path -eq '/api/operators' -and $req.HttpMethod -eq 'POST') {
         $ro = New-Object IO.StreamReader($req.InputStream); $ob = ($ro.ReadToEnd() | ConvertFrom-Json); $ro.Close()
         $impJson = ''
+        if ($ob.mode -eq 'clue') {
+          # what the Clue people preview answers follows /_clue?m= : ok | stale | none | token (an error)
+          $plan = '{"found":6,"added":[{"name":"Gale Example","title":"GPS Technician","state":"CA"},{"name":"Robin Sample","title":"Operator","state":"TX"}],"updated":[{"name":"Ben Carter","fields":["cell","state"],"as":"Ben Allen Carter"}],"off":[{"name":"Maria Lopez"}],"unchanged":2,"keptOff":["Sky Placeholder"],"unsure":[{"name":"Jo Test / Jo Q Test","why":"either could be Jo Test on the list"}],"titles":[{"title":"Operator","n":4,"take":true},{"title":"GPS Technician","n":2,"take":true},{"title":"Mechanic","n":9,"take":false},{"title":"","n":3,"take":false}]}'
+          $none = '{"found":6,"added":[],"updated":[],"off":[],"unchanged":6,"keptOff":[],"unsure":[],"titles":[{"title":"Operator","n":6,"take":true}]}'
+          $cc = 200; $ctype = 'application/json'
+          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check it with \"Test Clue connection\" in Manage Users."}' }
+          elseif ($script:clueMode -eq 'none') { $cj = '{"ok":true,"dryRun":true,"sig":"s0","clue":' + $none + ',' + (Ops-Json) + '}' }
+          elseif ($ob.PSObject.Properties['dryRun'] -and $ob.dryRun) { $cj = '{"ok":true,"dryRun":true,"sig":"s1","clue":' + $plan + ',' + (Ops-Json) + '}' }
+          elseif ($script:clueMode -eq 'stale') { $script:clueMode = 'ok'; $cj = '{"ok":true,"stale":true,"sig":"s2","clue":' + $plan + ',' + (Ops-Json) + '}' }
+          else {
+            $script:ops = @($script:ops) + [pscustomobject]@{ id = 'opc1'; name = 'Robin Sample'; rating = ''; state = 'TX'; title = 'Operator'; phone = ''; email = ''; src = 'clue' }
+            $cj = '{"ok":true,"sig":"s1","clue":' + $plan + ',' + (Ops-Json) + '}'
+          }
+          $ab = [Text.Encoding]::UTF8.GetBytes($cj); $res.StatusCode = $cc; $res.ContentType = $ctype
+          $res.OutputStream.Write($ab, 0, $ab.Length); $res.Close(); continue
+        }
         if ($ob.mode -eq 'upsert') {
           $o = $ob.operator; $cur = $null; if ($o.id) { $cur = $script:ops | Where-Object { $_.id -eq $o.id } }
           if ($cur) { foreach ($k in 'name', 'rating', 'state', 'title', 'phone', 'email') { $cur.$k = [string]$o.$k }; if ($o.active -eq $false) { $cur | Add-Member -NotePropertyName active -NotePropertyValue $false -Force } else { $cur.PSObject.Properties.Remove('active') } }
