@@ -1,15 +1,15 @@
 // ============================================================================
 // THE OPERATOR IMPORT: turning a spreadsheet into operator rows.
 // READ THIS BEFORE CHANGING IT. (The file is named for Clue because the people
-// list comes from there; nothing here calls Clue.)
+// list comes from there; nothing here calls Clue. The calls are in clueApi.js.)
 // ============================================================================
 // Two kinds of spreadsheet feed the operator list, and neither is a live sync:
 //
 //   * THE RATINGS. The A / B / C operator ratings are kept in a spreadsheet — not
 //     in Clue. A sheet with a Name column and a Grade column sets ratings.
 //   * THE PEOPLE. Clue (fleet / dispatch / payroll) holds the employee profiles
-//     and has NO API, so its People directory is exported as a spreadsheet. That
-//     brings in names, titles, states, cells and emails — never a rating.
+//     and its People directory can be exported as a spreadsheet. That brings in
+//     names, titles, states, cells and emails — never a rating.
 //
 //   Either one is dropped on "Import from a spreadsheet" in the ABC Operator
 //   Program tab. The browser reads the file into a plain table (rows of cells)
@@ -28,8 +28,8 @@
 // COLUMNS also lists other headings a report might use. For a different report:
 //   1. look at its header row and add any heading that is missing to COLUMNS;
 //   2. if the grade is not a plain A / B / C in one cell, fix gradeOf().
-// If Clue ever ships an API, replace the import with a call here and keep
-// returning the same rows.
+// Clue has an API too (shared/clueApi.js). It is only tested so far, not used for the
+// list; if it takes over from the export, turn its people into these same rows.
 // ============================================================================
 
 // field -> the headings (lower case, punctuation ignored) that feed it

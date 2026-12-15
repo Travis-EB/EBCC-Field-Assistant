@@ -3843,6 +3843,12 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     <div id="adm-panel">
       <p style="color:var(--gray);font-size:13px;padding:8px 0">Loading users…</p>
     </div>
+    <div class="ewt-section" id="adm-clue" style="margin-top:18px">
+      <h3>Clue connection</h3>
+      <div class="ewt-hint">Checks that the app can read from Clue: people, projects, equipment and the planner. It only counts them; nothing is brought in, and nothing in Clue changes.</div>
+      <button type="button" class="btn btn-primary" id="adm-clue-test">Test Clue connection</button>
+      <div id="adm-clue-out" class="abc-import-out" aria-live="polite"></div>
+    </div>
   </div>
   <div id="adm-user-detail" style="display:none"></div>
 </section>
@@ -13885,6 +13891,29 @@ function abcImportReset() {
     });
   });
   document.getElementById('abc-import-clear').addEventListener('click', abcImportReset);
+  // Manage Users: "Test Clue connection" (api/clue-status). The answer holds counts only.
+  const clueWhy = { token: 'Clue refused the token', denied: 'the token is not allowed to read this', busy: 'Clue is busy', timeout: 'Clue took too long to answer', network: 'could not reach Clue', error: 'Clue answered with an error' };
+  const clueSay = j => {
+    const bad = t => '<div class="is-bad">' + t + '</div>';
+    if (j.missing && j.missing.length) return bad('Not set up yet.') + '<div>Missing in the app\'s Azure settings: ' + j.missing.map(escHTML).join(', ') + '.</div>';
+    const checks = j.checks || [], failed = checks.filter(c => !c.ok);
+    if (failed.length && failed.length === checks.length && failed.every(c => c.why === 'token')) {
+      return bad('Clue refused the token.') + '<div>In Azure, CLUE_TOKEN_NAME must match the token\'s name in Clue exactly, and CLUE_TOKEN must be the whole token. In Clue, the token must be active.</div>';
+    }
+    return (failed.length ? bad(failed.length === checks.length ? 'Not connected.' : 'Connected, but not everything could be read.') : '<div><b>Connected to Clue.</b></div>') +
+      checks.map(c => '<div>' + (c.ok ? '✓ ' : '✗ ') + escHTML(c.label) + ': ' +
+        (c.ok ? (typeof c.count === 'number' ? '<b>' + c.count.toLocaleString('en-US') + '</b>' : 'can be read') : escHTML((clueWhy[c.why] || clueWhy.error) + (c.status ? ' (' + c.status + ')' : ''))) + '</div>').join('');
+  };
+  document.getElementById('adm-clue-test').addEventListener('click', () => {
+    const btn = document.getElementById('adm-clue-test'), out = document.getElementById('adm-clue-out');
+    btn.disabled = true; out.innerHTML = 'Asking Clue…';
+    const bad = t => { out.innerHTML = '<div class="is-bad">' + t + '</div>'; };
+    fetch('/api/clue-status', { cache: 'no-store' }).then(r => {
+      // a sign-in that has run out is answered with the sign-in page, not JSON
+      if (!/json/i.test(r.headers.get('content-type') || '')) { bad(r.ok ? 'Your sign-in has run out. Reload the app, sign in, and try again.' : 'The app\'s server did not answer (' + r.status + '). Try again in a minute.'); return; }
+      return r.json().then(j => { if (r.ok) out.innerHTML = clueSay(j); else bad(escHTML((j && j.error) || 'Server error.')); });
+    }).catch(() => bad('Could not reach the app\'s server. Check your connection and try again.')).then(() => { btn.disabled = false; });
+  });
 })();
 
 // ============================================================

@@ -51,6 +51,8 @@ SWA → your app → **Settings → Configuration** → **Application settings**
 | `ANTHROPIC_API_KEY` | the Anthropic API key (for Truck Ticket OCR) |
 | `ADMIN_EMAILS` | `travis@earthbasics.net` (comma-separate to add more admins) |
 | `OCR_MODEL` | *(optional)* defaults to `claude-sonnet-4-6` |
+| `CLUE_TOKEN_NAME` | *(optional, Clue connection)* the token's name in Clue: Company Settings → Permissions → API Tokens |
+| `CLUE_TOKEN` | *(optional, Clue connection)* the token itself. It can change Clue data, so keep it only here |
 
 Save.
 

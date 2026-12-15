@@ -6,6 +6,8 @@
     "COSMOS_CONN": "AccountEndpoint=https://YOUR-COSMOS.documents.azure.com:443/;AccountKey=YOUR-KEY==;",
     "ANTHROPIC_API_KEY": "sk-ant-REPLACE",
     "OCR_MODEL": "claude-sonnet-4-6",
-    "ADMIN_EMAILS": "travis@earthbasics.net"
+    "ADMIN_EMAILS": "travis@earthbasics.net",
+    "CLUE_TOKEN_NAME": "field-assistant",
+    "CLUE_TOKEN": "REPLACE"
   }
 }

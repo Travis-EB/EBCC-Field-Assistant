@@ -259,6 +259,12 @@ while ($listener.IsListening) {
       $ab = [Text.Encoding]::UTF8.GetBytes('{"error":"Server error."}'); $res.StatusCode = 500; $res.ContentType = 'application/json'
       $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
+    # What the Clue connection test answers: GET /_clue?m=ok | missing | token | part
+    if ($path -eq '/_clue') {
+      $cm = [string]$req.QueryString['m']; if ($cm) { $script:clueMode = $cm }
+      $ab = [Text.Encoding]::UTF8.GetBytes([string]$script:clueMode); $res.StatusCode = 200; $res.ContentType = 'text/plain'
+      $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
+    }
     if ($path -eq '/_sched') {
       $sv = [string]$req.QueryString['s']
       if ($sv) { $script:sched = @(); if ($sv -ne 'none') { $script:sched = @($sv -split ',') } }
@@ -389,6 +395,13 @@ while ($listener.IsListening) {
           }
         }
         $json = '{"ok":true' + $impJson + ',' + (Ops-Json) + '}'
+      } elseif ($path -eq '/api/clue-status') {
+        $json = switch ([string]$script:clueMode) {
+          'missing' { '{"ok":false,"missing":["CLUE_TOKEN"],"checks":[]}' }
+          'token' { '{"ok":false,"missing":[],"checks":[{"key":"people","label":"People","ok":false,"why":"token","status":401},{"key":"projects","label":"Projects","ok":false,"why":"token","status":401}]}' }
+          'part' { '{"ok":false,"missing":[],"checks":[{"key":"people","label":"People","ok":true,"count":212},{"key":"projects","label":"Projects","ok":true,"count":null},{"key":"equipment","label":"Equipment","ok":false,"why":"timeout","status":0},{"key":"planner","label":"Planner requests, next 30 days","ok":false,"why":"denied","status":403}]}' }
+          default { '{"ok":true,"missing":[],"checks":[{"key":"people","label":"People","ok":true,"count":1212},{"key":"projects","label":"Projects","ok":true,"count":148},{"key":"equipment","label":"Equipment","ok":true,"count":305},{"key":"planner","label":"Planner requests, next 30 days","ok":true,"count":0}]}' }
+        }
       } elseif ($path -eq '/api/operators') {
         $json = '{' + (Ops-Json) + '}'
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'GET') {

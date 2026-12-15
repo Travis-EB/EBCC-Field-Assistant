@@ -1,0 +1,50 @@
+// ============================================================================
+// READING FROM CLUE (fleet / dispatch / payroll) over its public API.
+// READ THIS BEFORE CHANGING IT.
+// ============================================================================
+// Docs: https://public.getclue.com/v1/swagger-ui (release notes: /v1/changelog).
+// Sign-in is Basic auth: the token's NAME is the user name, the token the password.
+// Both are app settings — CLUE_TOKEN_NAME and CLUE_TOKEN. They stay on the server:
+// never send them to the browser, log them, or put them in an error message.
+//
+// THIS APP ONLY READS. Clue's token form offers no scopes (2026-12-15), so the token
+// itself could change people, projects and equipment in Clue. What keeps that from
+// happening is this file: clueGet() is the only way out to Clue, it only sends GET,
+// and only to the lists named in LISTS. Keep it that way — do not add another method.
+const BASE = 'https://public.getclue.com/v1/';
+const LISTS = {
+  people: 'users',
+  projects: 'projects',
+  equipment: 'assets',
+  planner: 'planner/projects',
+};
+const TIMEOUT_MS = 20000;   // the platform cuts a request off at 45 s
+
+const setting = (name) => String(process.env[name] || '').trim();
+// The names of the settings that are not filled in ([] = ready to call).
+const missingSettings = () => ['CLUE_TOKEN_NAME', 'CLUE_TOKEN'].filter((n) => !setting(n));
+
+// One page of one list. Resolves to { ok: true, data: [...], total } or
+// { ok: false, why, status? } — it never throws. why: 'settings' | 'token' (401) |
+// 'denied' (403) | 'busy' (429) | 'timeout' | 'network' | 'error' (anything else).
+async function clueGet(list, query) {
+  if (!Object.prototype.hasOwnProperty.call(LISTS, list)) throw new Error('Not a Clue list this app reads: ' + list);
+  if (missingSettings().length) return { ok: false, why: 'settings' };
+  const url = new URL(BASE + LISTS[list]);
+  Object.keys(query || {}).forEach((k) => url.searchParams.set(k, String(query[k])));
+  const auth = 'Basic ' + Buffer.from(setting('CLUE_TOKEN_NAME') + ':' + setting('CLUE_TOKEN'), 'utf8').toString('base64');
+  let res;
+  try {
+    // redirect: 'error' — the token is never carried on to another address
+    res = await fetch(url, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) return { ok: false, status: res.status, why: { 401: 'token', 403: 'denied', 429: 'busy' }[res.status] || 'error' };
+    const body = await res.json();
+    if (!body || body.success === false || !Array.isArray(body.data)) return { ok: false, status: res.status, why: 'error' };
+    return { ok: true, data: body.data, total: Number.isFinite(body.total) ? body.total : null };
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return { ok: false, why: 'timeout' };
+    return res ? { ok: false, status: res.status, why: 'error' } : { ok: false, why: 'network' };
+  }
+}
+
+module.exports = { BASE, LISTS, missingSettings, clueGet };
