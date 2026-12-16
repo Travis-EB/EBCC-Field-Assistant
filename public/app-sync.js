@@ -428,6 +428,7 @@
         '<div style="width:52px;height:52px;border-radius:50%;background:#23272e;color:#fff;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + esc(initials) + '</div>' +
         '<div style="min-width:0">' +
           '<div style="font-weight:650;font-size:16px">' + esc(me.name || me.email) + '</div>' +
+          (me.title ? '<div style="font-size:13.5px;font-weight:600">' + esc(me.title) + '</div>' : '') +
           '<div style="font-size:13px;color:var(--gray)">' + esc(me.email) + '</div>' +
           '<div style="font-size:12px;color:var(--gray);margin-top:2px">Role: ' + esc(me.isAdmin ? 'Admin' : (me.role || 'user')) + '</div>' +
         '</div>' +
@@ -1105,7 +1106,7 @@
         '<div style="min-width:0">' +
           '<div class="adm-user-name">' + esc(u.name || u.email) + badge + '</div>' +
           '<div class="adm-user-email">' + esc(u.email) + '</div>' +
-          (u.role === 'disabled' ? '' : '<div class="adm-user-email">' + (u.phone ? esc(u.phone) : 'No cell number') + '</div>') +
+          (u.role === 'disabled' ? '' : '<div class="adm-user-email">' + (u.title ? esc(u.title) + ' · ' : '') + (u.phone ? esc(u.phone) : 'No cell number') + '</div>') +
           (chips ? '<div class="adm-chips">' + chips + '</div>' : '') +
           '<div class="adm-last">' + (chips ? '' : 'No records yet · ') + (admActiveToday(u) ? 'Active today · ' : 'Last active ') + esc(admLast(u)) + '</div>' +
         '</div>' +
@@ -1201,6 +1202,7 @@
             '<div class="adm-actions"><label class="adm-role-label">Role</label>' + admRoleSelect(u) +
               '<label class="adm-role-label" title="Whose job schedules this person can change: move dates, machines, people and materials">Edits schedules</label>' + admSchedSelect(u) +
               '<label class="adm-role-label" title="The state whose jobs this person is a project manager for">Project manager</label>' + admPmSelect(u) +
+              '<label class="adm-role-label" for="adm-title">Job title</label><input type="text" id="adm-title" class="adm-cell" maxlength="60" autocomplete="off" placeholder="None" value="' + esc(u.title || '') + '">' +
               '<label class="adm-role-label" for="adm-cell">Cell</label><input type="tel" id="adm-cell" class="adm-cell" autocomplete="off" placeholder="None" value="' + esc(u.phone || '') + '">' + '</div>' +
           '</div>' +
           '<div class="adm-cats" role="tablist">' + cats.map(function (c) {
@@ -1244,15 +1246,19 @@
           })
           .catch(function () { alert('Could not change project manager — try again.'); pmSel.value = was; });
       });
-      var cellBox = document.getElementById('adm-cell');
-      cellBox.addEventListener('change', function () {
-        apiFetch('/api/users', { method: 'PATCH', body: { userId: userId, phone: cellBox.value } })
-          .then(function (r) { return r.json(); })
-          .then(function (out) {
-            if (out.error) { alert(out.error); cellBox.value = u.phone || ''; return; }
-            u.phone = (out.user && out.user.phone) || ''; cellBox.value = u.phone;
-          })
-          .catch(function () { alert('Could not save the cell number — try again.'); cellBox.value = u.phone || ''; });
+      // the two boxes somebody types in: saved when they leave the box
+      [['phone', 'adm-cell', 'cell number'], ['title', 'adm-title', 'job title']].forEach(function (f) {
+        var key = f[0], el = document.getElementById(f[1]);
+        el.addEventListener('change', function () {
+          var body = { userId: userId }; body[key] = el.value;
+          apiFetch('/api/users', { method: 'PATCH', body: body })
+            .then(function (r) { return r.json(); })
+            .then(function (out) {
+              if (out.error) { alert(out.error); el.value = u[key] || ''; return; }
+              u[key] = (out.user && out.user[key]) || ''; el.value = u[key];
+            })
+            .catch(function () { alert('Could not save the ' + f[2] + ' — try again.'); el.value = u[key] || ''; });
+        });
       });
 
       var showCat = function (id) {

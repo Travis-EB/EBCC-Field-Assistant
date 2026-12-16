@@ -2941,7 +2941,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     </div>
     <div class="ewt-section aj-form" id="abc-clue">
       <h3>Get people from Clue</h3>
-      <div class="ewt-hint">Brings in foremen, grade checkers, operators and anyone with “GPS” in their Clue job title. You see every change before anything is saved. New people come in not rated, ratings stay as they are, and nothing in Clue changes. Foremen are kept for the Schedule and the contact cards; they don’t show on this tab. It also fills in the cell number of everyone with an app account, whatever their job title; only admins see those, in Manage Users.</div>
+      <div class="ewt-hint">Brings in foremen, grade checkers, operators and anyone with “GPS” in their Clue job title. You see every change before anything is saved. New people come in not rated, ratings stay as they are, and nothing in Clue changes. Foremen are kept for the Schedule and the contact cards; they don’t show on this tab. It also fills in the cell number and job title of everyone with an app account; they show in Manage Users.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
         <button type="button" class="btn btn-primary" id="abc-clue-get">Get people from Clue</button>
         <button type="button" class="btn btn-primary" id="abc-clue-save" style="display:none">Import</button>
@@ -14151,7 +14151,7 @@ function abcFormLoad(o) {
       (p.added.length + p.updated.length + p.off.length
         ? '<div style="margin-top:6px"><b>' + p.added.length + ' new</b>, <b>' + p.updated.length + ' updated</b>, <b>' + p.off.length + ' no longer active</b>, ' + p.unchanged + ' already the same. Nothing is saved yet.</div>'
         : '<div style="margin-top:6px"><b>' + (cellsOf(p).found.length ? 'No changes to the list.' : 'Nothing to import.') + '</b> The list already matches Clue.</div>') +
-      list('Cell numbers for people with an app account', cellsOf(p).found, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML([x.phone, x.title].filter(Boolean).join(' · ')) + (x.as ? ' <b>(in Clue as ' + escHTML(x.as) + ')</b>' : ''), true) +
+      list('Cell numbers and job titles for app accounts: untick anyone to leave out', cellsOf(p).found, x => '<label><input type="checkbox" data-clue-acct="' + escAttr(x.id) + '" checked> <b>' + escHTML(x.name) + '</b> · ' + escHTML([x.phone, x.title].filter(Boolean).join(' · ')) + (x.as ? ' <b>(in Clue as ' + escHTML(x.as) + ')</b>' : '') + '</label>', true) +
       list('App accounts still without a cell: type it in Manage Users', cellsOf(p).missing, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.why), true) +
       list('Typed in by hand, different in Clue: staying as typed', cellsOf(p).kept, x => escHTML(x)) +
       list('Project managers in Clue', cellsOf(p).pms, x => '<b>' + escHTML(x.name) + '</b>' + (x.state ? ' · ' + clueStates[x.state] : '')) +
@@ -14173,18 +14173,26 @@ function abcFormLoad(o) {
     }).catch(e => { clueShow(clueBad(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); return null; })
       .then(j => { btns.forEach(b => { b.disabled = false; }); return j; });
   };
-  const cluePreview = (j, lead) => { const p = j.clue, n = p.added.length + p.updated.length + p.off.length + cellsOf(p).found.length; clueShow((lead || '') + cluePlan(p), n ? j.sig : '', n); };
+  const clueTicked = () => [...clueEl('out').querySelectorAll('[data-clue-acct]:checked')].map(b => b.getAttribute('data-clue-acct'));
+  let clueOther = 0;   // changes that are not a ticked account
+  const cluePreview = (j, lead) => { const p = j.clue; clueOther = p.added.length + p.updated.length + p.off.length; const n = clueOther + cellsOf(p).found.length; clueShow((lead || '') + cluePlan(p), n ? j.sig : '', n); };
+  clueEl('out').addEventListener('change', e => {
+    if (!e.target.matches('[data-clue-acct]')) return;
+    const n = clueOther + clueTicked().length;
+    clueEl('save').textContent = 'Import ' + n + (n === 1 ? ' change' : ' changes'); clueEl('save').disabled = !n;
+  });
   clueEl('get').addEventListener('click', () => {
     clueEl('out').innerHTML = 'Reading Clue…';
     clueAsk({ dryRun: true }).then(j => { if (j) cluePreview(j); });
   });
   clueEl('cancel').addEventListener('click', () => clueShow(''));
   clueEl('save').addEventListener('click', () => {
-    clueAsk({ sig: clueSig }).then(j => {
+    const accounts = clueTicked();
+    clueAsk({ sig: clueSig, accounts }).then(j => {
       if (!j) return;
       if (j.stale) { cluePreview(j, clueBad('Clue or the list changed since this preview, so nothing was saved. Here is the new one.')); return; }
       const p = j.clue;
-      clueShow('<div><b>Imported:</b> ' + p.added.length + ' new, ' + p.updated.length + ' updated, ' + p.off.length + ' marked inactive' + (cellsOf(p).found.length ? ', ' + cellsOf(p).found.length + ' cell numbers on app accounts' : '') + '. New people start out not rated.</div>');
+      clueShow('<div><b>Imported:</b> ' + p.added.length + ' new, ' + p.updated.length + ' updated, ' + p.off.length + ' marked inactive' + (accounts.length ? ', ' + accounts.length + ' app account' + (accounts.length === 1 ? '' : 's') + ' filled in' : '') + '. New people start out not rated.</div>');
       ajAdoptOperators(j);
     });
   });

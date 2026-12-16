@@ -28,7 +28,7 @@ module.exports = async function (context, req) {
       await users.items.upsert(user);
       return json(context, 200, {
         authenticated: true, userId: user.id, email: user.email,
-        name: user.name, role: user.role, isAdmin: isAdmin(user), sched: schedStates(user),
+        name: user.name, title: user.title || '', role: user.role, isAdmin: isAdmin(user), sched: schedStates(user),
       });
     } catch (e) {
       context.log.error('me set-name error', e);
@@ -70,6 +70,7 @@ module.exports = async function (context, req) {
       userId: user.id,
       email: user.email,
       name: user.name,
+      title: user.title || '',   // job title: from Clue, or typed in Manage Users
       role: user.role,
       isAdmin: isAdmin(user),
       // the states whose schedules this account may change ([] = view only)

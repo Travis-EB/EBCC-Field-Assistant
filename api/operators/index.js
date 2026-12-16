@@ -8,8 +8,9 @@
 //   { mode:'upsert', operator:{ id?, name, rating, state, title, phone, email, active } }
 //   { mode:'remove', id }
 //   { mode:'clue', dryRun:true }   what Clue's people would change (shared/cluePeople.js):
-//         { clue: {…}, sig }. Saves nothing. clue.cells = the cell numbers it would put
-//         on app accounts (shared/accountCells.js), saved along with the rest.
+//         { clue: {…}, sig }. Saves nothing. clue.cells = the cell numbers and job
+//         titles it would put on app accounts (shared/accountCells.js), saved along with
+//         the rest — with accounts:[ids], only on those accounts.
 //   { mode:'clue', sig }           do it. When it would not come out as the preview with
 //         that sig showed, nothing is saved and the new preview comes back with stale:true.
 //         Clue itself is only ever read.
@@ -93,7 +94,7 @@ module.exports = async function (context, req) {
       try {
         if (fresh) await records.items.create(doc);
         else await records.item(DOC_ID, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
-        if (mode === 'clue') await saveCells(users, cells, now);
+        if (mode === 'clue') await saveCells(users, cells, now, Array.isArray(body.accounts) ? body.accounts.map(String) : null);
         return json(context, 200, Object.assign(out, listOut(doc)));
       } catch (e) {
         if (e.code !== 412 && e.code !== 409) throw e;   // raced another writer — retry

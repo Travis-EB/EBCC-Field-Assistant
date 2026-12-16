@@ -1,16 +1,17 @@
 // /api/users — ADMIN ONLY, except GET ?scope=directory (any signed-in user):
 // a names-and-emails list of active accounts, used to pick a job's foreman.
 // GET   -> list all users (id, email, name, role, lastActiveAt, counts).
-//          Each with phone + phoneSrc (cell number: 'clue' or 'manual') and pm.
+//          Each with phone + phoneSrc (cell number: 'clue' or 'manual'), title and pm.
 // PATCH -> { userId, role } where role in { admin, user, disabled }, and / or
 //          { userId, pm: ['TX','CA'] } — the states this person is a project manager for, and / or
 //          { userId, phone } — their cell ('' clears it), and / or
+//          { userId, title } — their job title ('' clears it), and / or
 //          { userId, sched: ['TX','CA'] } — the states whose schedules the user may
 //          change ([] = view only). Schedule editing is its own permission, not part
 //          of admin; an account nobody has set uses the default list in shared/schedule.js.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json, realName, contactName } = require('../shared/auth');
 const { schedStates, cleanStates } = require('../shared/schedule');
-const { cleanCell } = require('../shared/accountCells');
+const { cleanCell, TITLE_LEN } = require('../shared/accountCells');
 
 const VALID_ROLES = new Set(['admin', 'user', 'disabled']);
 
@@ -54,7 +55,7 @@ module.exports = async function (context, req) {
         try { await users.items.upsert(u); } catch (e) { context.log.warn('name heal failed for ' + u.email, e); }
       }
       const out = resources.map((u) => ({
-        id: u.id, email: u.email, name: u.name, role: u.role, sched: schedStates(u), pm: cleanStates(u.pm), phone: u.phone || '', phoneSrc: u.phoneSrc || '',
+        id: u.id, email: u.email, name: u.name, role: u.role, sched: schedStates(u), pm: cleanStates(u.pm), phone: u.phone || '', phoneSrc: u.phoneSrc || '', title: u.title || '',
         createdAt: u.createdAt, lastActiveAt: u.lastActiveAt, counts: u.counts,
       }));
       out.sort((a, b) => (b.lastActiveAt || '').localeCompare(a.lastActiveAt || ''));
@@ -68,8 +69,9 @@ module.exports = async function (context, req) {
       const hasSched = !!body && Array.isArray(body.sched);
       const hasPm = !!body && Array.isArray(body.pm);
       const hasPhone = !!body && typeof body.phone === 'string';
-      if (!body || !body.userId || (!hasRole && !hasSched && !hasPm && !hasPhone) || (body.role != null && !hasRole)) {
-        return json(context, 400, { error: 'Body must be { userId, role } with a valid role, or { userId, sched }, { userId, pm } or { userId, phone }.' });
+      const hasTitle = !!body && typeof body.title === 'string';
+      if (!body || !body.userId || (!hasRole && !hasSched && !hasPm && !hasPhone && !hasTitle) || (body.role != null && !hasRole)) {
+        return json(context, 400, { error: 'Body must be { userId, role } with a valid role, or { userId, sched }, { userId, pm }, { userId, phone } or { userId, title }.' });
       }
       const cell = hasPhone ? cleanCell(body.phone) : '';
       if (hasPhone && body.phone.trim() && !cell) return json(context, 400, { error: 'Enter a ten-digit cell number, like (214) 555-0100.' });
@@ -85,8 +87,9 @@ module.exports = async function (context, req) {
       if (hasSched) target.sched = cleanStates(body.sched);
       if (hasPm) target.pm = cleanStates(body.pm);
       if (hasPhone) { target.phone = cell; target.phoneSrc = cell ? 'manual' : ''; target.phoneAt = new Date().toISOString(); }
+      if (hasTitle) { target.title = body.title.replace(/\s+/g, ' ').trim().slice(0, TITLE_LEN); target.titleSrc = target.title ? 'manual' : ''; }
       const { resource } = await users.items.upsert(target);
-      return json(context, 200, { ok: true, user: { id: resource.id, role: resource.role, sched: schedStates(resource), pm: cleanStates(resource.pm), phone: resource.phone || '', phoneSrc: resource.phoneSrc || '' } });
+      return json(context, 200, { ok: true, user: { id: resource.id, role: resource.role, sched: schedStates(resource), pm: cleanStates(resource.pm), phone: resource.phone || '', phoneSrc: resource.phoneSrc || '', title: resource.title || '' } });
     }
 
     return json(context, 405, { error: 'Method not allowed.' });
