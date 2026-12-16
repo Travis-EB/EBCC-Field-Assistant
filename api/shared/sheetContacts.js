@@ -1,8 +1,8 @@
 // Reading the contacts and the project's own details off a project information sheet.
 //
-// A job's project information sheet (a PDF in the job book's Project
-// Information folder) lists who is who on the job: owner, general contractor,
-// engineers, inspectors, subs. /api/project-contacts hands the PDF to Claude,
+// A job's project information sheet (a PDF or an Excel file in the job book's
+// Project Information folder) lists who is who on the job: owner, general contractor,
+// engineers, inspectors, subs. /api/project-contacts hands it to Claude,
 // which answers with one entry per contact, and merges the answer into the
 // Contacts of the job's hub (the per-job board doc).
 //
@@ -14,6 +14,8 @@
 // Raw fetch, like the rest of this API, and the same three request shapes as
 // planLocate.js: if the API rejects a shape with a 400 the next, plainer one is
 // tried, so a parameter this account cannot use never blocks the read.
+const { xlsxText } = require('./xlsxText');
+
 const API = 'https://api.anthropic.com/v1/messages';
 const VERSION = '2026-10-21';
 const MODEL = process.env.CONTACTS_MODEL || 'claude-opus-5-5';
@@ -29,7 +31,7 @@ const INFO_LEN = { contractor: 80, address: 120, city: 60, state: 20 };
 const SYSTEM = [
   'You read construction project information sheets (also called job information sheets, project data sheets or contact sheets) for an earthwork contractor. Foremen and project managers use what you extract to call and email the people on the job, so a wrong phone number or email is worse than a missing one.',
   '',
-  'You are given the sheet as a PDF. Take two things from it: its contacts, and the details of the project itself.',
+  'You are given the sheet as a PDF, or as the cells of a spreadsheet: one line per row, each cell as its address and value ("A14=Project Address | B14=Main St"). In a spreadsheet a value sits in the cell to the right of its label, two label-and-value pairs can share a row, a label with nothing after it was left blank, and dates show as day numbers. Take two things from it: its contacts, and the details of the project itself.',
   '',
   'CONTACTS. List every contact on it: every person or company shown with a role on the project or a way to reach them — owner, developer, general contractor (project manager, superintendent, project engineer, accounting), architect, civil engineer, geotechnical engineer, surveyor, testing lab, inspectors, city and utility contacts, subcontractors, suppliers, emergency and medical contacts, and the contractor\'s own people.',
   '',
@@ -99,13 +101,19 @@ function readText(message) {
   return null;
 }
 
-// pdf: Buffer. -> { contacts: [{ role, name, company, phone, email, note }], info: { contractor, address, city, state } };
+// file: Buffer, a PDF or an Excel workbook going by its name. -> { contacts: [{ role, name, company, phone, email, note }], info: { contractor, address, city, state } };
 // throws with a readable message.
-async function readSheet(pdf, fileName, note, deadline) {
+async function readSheet(file, fileName, note, deadline) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('ANTHROPIC_API_KEY app setting is not configured.');
+  let sheet;
+  if (isExcel(fileName)) {
+    const cells = xlsxText(file);
+    if (!cells) return { contacts: [], info: cleanInfo(null) };   // an empty workbook: nothing to ask about
+    sheet = { type: 'text', text: '<spreadsheet>\n' + cells + '\n</spreadsheet>' };
+  } else sheet = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.toString('base64') } };
   const content = [
-    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.toString('base64') } },
+    sheet,
     { type: 'text', text: 'This is "' + String(fileName).replace(/"/g, '') + '" from the job book\'s Project Information folder.' + (note ? ' ' + note : '') + ' Take its contacts and the project\'s details.' },
   ];
   const base = { model: MODEL, max_tokens: 12000, messages: [{ role: 'user', content }] };
@@ -183,8 +191,8 @@ function mergeContacts(doc, found, newId) {
 // ---- the project's own details ----
 // Puts what a sheet says about the project on the project record:
 //   project.info = { contractor, contractorAt, address, city, state, placeAt }
-// The …At stamps are the dates of the files they came from: the newest sheet wins,
-// an older one only fills what is still blank. The address, city and state move
+// The …At stamps are the ranks of the files they came from (fileRank): the newest sheet
+// wins, an older one, or a file that is not the sheet, only fills what is still blank. The address, city and state move
 // together, so a street from one sheet never ends up beside a city from another.
 function mergeInfo(project, found, fileAt) {
   const i = Object.assign({}, project.info), at = String(fileAt || '');
@@ -224,9 +232,16 @@ function isPending(src, now) {
   return (src.tries || 0) < 2;
 }
 const isPdf = (name) => /\.pdf$/i.test(String(name || ''));
+const isExcel = (name) => /\.xls[xm]$/i.test(String(name || ''));
+const isReadable = (name) => isPdf(name) || isExcel(name);
+// The folder also collects proposals and contracts. The file that calls itself the
+// information sheet is read first, and what it says about the project beats theirs
+// whichever is newer (fileRank goes to mergeInfo as the file's date).
+const isNamedSheet = (name) => /\b(project|job)[\s_-]*info|info(rmation)?[\s_-]*sheet/i.test(String(name || ''));
+const fileRank = (f) => (isNamedSheet(f.name) ? 'b|' : 'a|') + String(f.lastModified || '');
 
 module.exports = {
   MODEL, FOLDER, MAX_BYTES, MAX_PAGES, CONTACT_CAP, LEN, SYSTEM, SCHEMA,
   cleanInfo, mergeInfo, hasInfo, publicInfo, contactsFiled,
-  cleanFound, readSheet, sameContact, mergeContacts, sourceKey, isReading, isPending, isPdf,
+  cleanFound, readSheet, sameContact, mergeContacts, sourceKey, isReading, isPending, isPdf, isExcel, isReadable, fileRank,
 };

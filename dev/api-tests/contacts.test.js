@@ -264,6 +264,55 @@ const SHEET1 = [
     assert.deepStrictEqual(sheet.cleanInfo(null), { contractor: '', address: '', city: '', state: '' });
     assert.strictEqual(sheet.hasInfo(sheet.cleanInfo('nonsense')), false);
   });
+  await ok('the information sheet beats a newer proposal in the same folder, which is read after it', async () => {
+    const E = '26-800-05'; await addJob(E);
+    await put(E, FOLDER, 'EBCC PROJECT INFORMATION SHEET 1.26.24.pdf', await pdfOf(1));
+    await new Promise((r) => setTimeout(r, 15));
+    await put(E, FOLDER, 'EBCC PROPOSAL - COMBINED CONTRACT.pdf', await pdfOf(1));
+    details['EBCC PROJECT INFORMATION SHEET 1.26.24.pdf'] = { contractor: 'Right GC', address: '', city: '', state: '' };
+    details['EBCC PROPOSAL - COMBINED CONTRACT.pdf'] = { contractor: 'Wrong GC', address: '5 Proposal Way', city: 'Dallas', state: 'TX' };
+    const names = (await post('project-contacts', hand, { code: E, mode: 'check' })).body.pending.map((f) => f.name);
+    assert.deepStrictEqual(names, ['EBCC PROJECT INFORMATION SHEET 1.26.24.pdf', 'EBCC PROPOSAL - COMBINED CONTRACT.pdf']);
+    let r; for (const name of names) r = await post('project-contacts', hand, { code: E, mode: 'read', name });
+    assert.deepStrictEqual(r.body.info, { contractor: 'Right GC', address: '5 Proposal Way', city: 'Dallas', state: 'TX' });
+  });
+  // A small workbook, zipped by hand the way Excel lays one out.
+  const zipOf = (parts) => {
+    const zlib = require('zlib'), local = [], central = []; let at = 0;
+    Object.keys(parts).forEach((name) => {
+      const n = Buffer.from(name), d = zlib.deflateRawSync(Buffer.from(parts[name]));
+      const a = Buffer.alloc(30); a.writeUInt32LE(0x04034b50, 0); a.writeUInt16LE(8, 8); a.writeUInt32LE(d.length, 18); a.writeUInt16LE(n.length, 26);
+      const b = Buffer.alloc(46); b.writeUInt32LE(0x02014b50, 0); b.writeUInt16LE(8, 10); b.writeUInt32LE(d.length, 20); b.writeUInt16LE(n.length, 28); b.writeUInt32LE(at, 42);
+      local.push(a, n, d); central.push(b, n); at += 30 + n.length + d.length;
+    });
+    const c = Buffer.concat(central), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(parts).length, 10); e.writeUInt32LE(c.length, 12); e.writeUInt32LE(at, 16);
+    return Buffer.concat(local.concat([c, e]));
+  };
+  const BOOK = zipOf({
+    'xl/workbook.xml': '<workbook><sheets><sheet name="Old" sheetId="2" state="hidden" r:id="rId2"/><sheet name="Updated" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+    'xl/sharedStrings.xml': '<sst><si><t>Project Address</t></si><si><r><t>Avenue G </t></r><r><t xml:space="preserve">&amp; 30th St</t></r></si><si><t/></si><si><t>Contractor:</t></si></sst>',
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"/><row r="14"><c r="A14" s="4" t="s"><v>0</v></c><c r="B14" t="s"><v>1</v></c><c r="C14" s="9"/><c r="F14" t="s"><v>2</v></c></row>' +
+      '<row r="30"><c r="A30" t="s"><v>3</v></c><c r="B30" t="str"><f>X1</f><v>Fuller &#38; Sons</v></c><c r="C30" t="e"><v>#REF!</v></c><c r="D30"><v>46146</v></c><c r="E30" t="inlineStr"><is><t>typed in</t></is></c></row></sheetData></worksheet>',
+    'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c r="A1"><v>999</v></c></row></sheetData></worksheet>',
+  });
+  await ok('an Excel sheet comes out as its cells; a hidden sheet, blanks and errors do not', async () => {
+    const { xlsxText } = require(path.join(apiDir, 'shared/xlsxText.js'));
+    assert.strictEqual(xlsxText(BOOK), 'A14=Project Address | B14=Avenue G & 30th St\nA30=Contractor: | B30=Fuller & Sons | D30=46146 | E30=typed in');
+    assert.throws(() => xlsxText(Buffer.from('not a workbook at all, just some text')), /not an Excel file/);
+    assert.throws(() => xlsxText(Buffer.alloc(0)), /not an Excel file/);
+  });
+  await ok('a job whose sheet is an Excel file gets its contacts and details like any other', async () => {
+    const F = '26-800-06'; await addJob(F);
+    await put(F, FOLDER, 'EBCC PROJECT INFORMATION SHEET.xlsx', BOOK);
+    await put(F, FOLDER, 'old format.xls', Buffer.from('x'));
+    answers['EBCC PROJECT INFORMATION SHEET.xlsx'] = SHEET1.slice(0, 1); details['EBCC PROJECT INFORMATION SHEET.xlsx'] = PLACE;
+    const c = (await post('project-contacts', hand, { code: F, mode: 'check' })).body;
+    assert.deepStrictEqual(c.pending.map((f) => f.name), ['EBCC PROJECT INFORMATION SHEET.xlsx']);
+    const r = await post('project-contacts', hand, { code: F, mode: 'read', name: 'EBCC PROJECT INFORMATION SHEET.xlsx' });
+    assert.strictEqual(r.body.read.added, 1); assert.deepStrictEqual(r.body.info, WANT);
+    assert.ok(calls[calls.length - 1].pdf.equals(BOOK), 'the file goes to the reader untouched');
+  });
   await ok('the request asks for both, and the answer is taken apart the same way', async () => {
     assert.deepStrictEqual(sheet.SCHEMA.required, ['project', 'contacts']);
     const real = global.fetch; let sent = null;
@@ -274,6 +323,10 @@ const SHEET1 = [
       const got = await fresh.readSheet(Buffer.from('%PDF'), 'Sheet.pdf', '', Date.now() + 20000);
       assert.deepStrictEqual(got.info, WANT); assert.strictEqual(got.contacts.length, 4);
       assert.ok(/Never Earth Basics itself/.test(sent.system));
+      assert.strictEqual(sent.messages[0].content[0].type, 'document');
+      await fresh.readSheet(BOOK, 'Sheet.xlsx', '', Date.now() + 20000);
+      assert.strictEqual(sent.messages[0].content[0].type, 'text');
+      assert.ok(/B14=Avenue G & 30th St/.test(sent.messages[0].content[0].text));
     } finally { global.fetch = real; }
   });
 

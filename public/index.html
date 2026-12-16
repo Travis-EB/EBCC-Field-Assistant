@@ -2789,7 +2789,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     <div id="aj-pane-contacts" style="display:none">
       <div class="ewt-section">
         <div class="aj-tasks-sum"><h3 style="margin:0">Job contacts</h3><span class="aj-tjs" id="aj-con-count"></span></div>
-        <div class="ewt-hint">Tap a number to call, an email to write. The job's foreman is always first. Contacts on the project information sheet — a PDF in the job book's Project Information folder — are copied here automatically.</div>
+        <div class="ewt-hint">Tap a number to call, an email to write. The job's foreman is always first. Contacts on the project information sheet — a PDF or Excel file in the job book's Project Information folder — are copied here automatically.</div>
         <div id="aj-con-scan"></div>
         <div id="aj-con-list"></div>
         <div style="margin-top:10px"><button type="button" class="btn" id="aj-con-edit" style="display:none">Edit contacts</button></div>
@@ -8839,6 +8839,8 @@ function jbLoadProjects() {
 }
 
 let jbSort = 'code';
+// Files the server can read as a project information sheet (api/shared/sheetContacts.js isReadable)
+const JB_SHEET_RE = /\.(pdf|xlsx|xlsm)$/i;
 
 let jbSearchQuery = '';
 let jbStateFilter = 'all';
@@ -9275,8 +9277,8 @@ function jbMoveFile(name, from, to) {
     .then(out => {
       if (!out.ok || !out.j.ok) { alert((out.j && out.j.error) || 'Could not move ' + name); return; }
       jbLoadFiles(jbCurrentCode);
-      // A PDF sorted into Project Information: its contacts go to the job's hub.
-      if (to === 'Project Information' && /\.pdf$/i.test(name)) jbContactsFromSheet(jbCurrentCode);
+      // A sheet sorted into Project Information: its contacts go to the job's hub.
+      if (to === 'Project Information' && JB_SHEET_RE.test(name)) jbContactsFromSheet(jbCurrentCode);
     })
     .catch(() => alert('Could not move ' + name + ' — check your connection.'));
 }
@@ -9636,7 +9638,7 @@ async function jbUploadFiles(code, fileList, opts) {
         if (!c.ok || !cj || !cj.ok) throw 0;
       }
       existing.add(String(upName).toLowerCase());
-      if (targetFolder === 'Project Information' && /\.pdf$/i.test(upName)) sheetPdfs++;
+      if (targetFolder === 'Project Information' && JB_SHEET_RE.test(upName)) sheetPdfs++;
     } catch (e) {
       failed++;
       alert('Upload failed for ' + upName + (navigator.onLine ? '.' : ' — check your connection.'));
@@ -9650,7 +9652,7 @@ async function jbUploadFiles(code, fileList, opts) {
     setTimeout(() => { if (status.textContent === 'Saved ✓') status.textContent = ''; }, 2500);
   }
   if (opts.done) opts.done(); else jbLoadFiles(code);
-  // A PDF dropped straight into Project Information: its contacts go to the job's hub.
+  // A sheet dropped straight into Project Information: its contacts go to the job's hub.
   if (sheetPdfs) jbContactsFromSheet(code);
   return { saved: saved, failed: failed, skipped: skipped };
 }
@@ -10290,7 +10292,7 @@ jbLoadProjects().then(() => {
 
 // === Extra Work Ticket + Load Count: pick the project, and what its job already knows fills in ===
 // The contractor and the job's address, city and state come off the project information
-// sheet: the server reads the PDF in the job book's Project Information folder once
+// sheet: the server reads the file in the job book's Project Information folder once
 // (/api/project-contacts) and keeps them on the project as `info`. A job whose sheet has
 // not been read for them yet is read when somebody picks it here. The Customer on a
 // ticket is the contractor. PO# is never filled in, only cleared when a ticket changes jobs.
@@ -10388,7 +10390,7 @@ async function pfLookup(k, code, seq) {
   }
   end(failed ? 'The project information sheet could not be read.'
     : c.j.reading ? 'The project information sheet is being read right now. Pick the project again in a minute, or carry on.'
-    : c.j.files === 0 ? 'There is no project information sheet (PDF) in this job’s Project Information folder.' : '');
+    : c.j.files === 0 ? 'There is no project information sheet (PDF or Excel) in this job’s Project Information folder.' : '');
 }
 Object.keys(PF).forEach(k => {
   const f = PF[k];
@@ -12597,9 +12599,9 @@ function ajPhotosUpload(code, fileList) {
   });
 }
 // ---- Contacts from the project information sheet ----
-// A PDF in the job book's Project Information folder is read once by the server
+// A PDF or Excel file in the job book's Project Information folder is read once by the server
 // (/api/project-contacts) and the contacts on it are merged into the job's hub.
-// The app sets that off when a PDF lands in the folder (Job Books) and when the
+// The app sets that off when one lands in the folder (Job Books) and when the
 // Contacts tab is opened, which is how sheets already in a job book get read.
 const AJ_SCAN = {};   // code -> { running, at, msg, tone }
 function ajScanPost(body) {
@@ -12654,7 +12656,7 @@ function ajContactsAuto(code) {
   if (!code || !navigator.onLine || (s && (s.running || Date.now() - (s.at || 0) < 120000))) return;
   ajScanContacts(code);
 }
-// Job Books: a PDF has just landed in the Project Information folder.
+// Job Books: a sheet has just landed in the Project Information folder.
 function jbContactsFromSheet(code) {
   const st = document.getElementById('jb-upstatus');
   ajScanContacts(code, { say: (msg, tone) => {
@@ -12976,7 +12978,7 @@ function ajRenderContacts() {
   const fmCard = fm ? card({ role: 'Foreman', name: fm.name, company: 'Earth Basics' + (fm.title && !/foreman/i.test(fm.title) ? ' · ' + fm.title : ''), phone: fm.phone, email: fm.email,
     note: fm.phone ? '' : (admin ? 'No cell on file — put ' + fm.name + ' on the operator list (ABC Operator Program tab) with a cell number.' : '') }) : '';
   list.innerHTML = n ? fmCard + cs.map(card).join('')
-    : '<div class="empty">' + (admin ? 'No contacts yet — tap Edit contacts, or put the project information sheet (PDF) in the job book’s Project Information folder.' : 'No contacts posted yet.') + '</div>';
+    : '<div class="empty">' + (admin ? 'No contacts yet — tap Edit contacts, or put the project information sheet (PDF or Excel) in the job book’s Project Information folder.' : 'No contacts posted yet.') + '</div>';
   // What the sheet reader is doing, and which files it has read.
   const s = AJ_SCAN[p.code] || {};
   document.getElementById('aj-con-scan').innerHTML = s.msg ? '<div class="aj-scan' + (s.tone ? ' is-' + s.tone : '') + '" role="status">' + escHTML(s.msg) + '</div>' : '';

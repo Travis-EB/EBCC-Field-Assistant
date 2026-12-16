@@ -1,11 +1,11 @@
 // POST /api/project-contacts — copies the contacts on a job's project
 // information sheet into the Contacts of the job's hub.
 //
-// A PDF in the job book's "Project Information" folder is read once (by Claude,
+// A PDF or Excel file in the job book's "Project Information" folder is read once (by Claude,
 // see shared/sheetContacts.js) and what it lists is merged into the contacts on
 // the job's board doc. What it says about the project itself — contractor, job
 // address, city, state — goes on the project record (project.info), which fills in
-// an Extra Work Ticket or Load Count. The app calls this when a PDF lands in that
+// an Extra Work Ticket or Load Count. The app calls this when a file lands in that
 // folder, when somebody opens the hub's Contacts tab, and when a job with no details
 // yet is picked on one of those forms, so sheets that were already in a job book get
 // read the first time anyone looks. Any signed-in user can set it
@@ -14,7 +14,7 @@
 //
 //   { code, mode:'check' }              -> { ok, pending:[{name,size}], sources, info, files, reading }
 //        what is waiting to be read; reads nothing, costs nothing. info = the project's
-//        details so far (or null), files = how many PDFs are in the folder, reading =
+//        details so far (or null), files = how many files there could be read, reading =
 //        somebody else's read is running right now
 //   { code, mode:'read', name }         -> { ok, read:{name,found,added,updated}, board, info, pending:<n left> }
 //        reads that one file if it is waiting  (or { ok:false, error, name, pending } when the read fails)
@@ -36,10 +36,12 @@ async function listSheets(container, code) {
   const files = [];
   for await (const blob of container.listBlobsFlat({ prefix })) {
     const name = blob.name.slice(prefix.length);
-    if (!name || name.includes('/') || !sheet.isPdf(name)) continue;
+    if (!name || name.includes('/') || !sheet.isReadable(name)) continue;
     files.push({ name, size: blob.properties.contentLength || 0, lastModified: blob.properties.lastModified ? new Date(blob.properties.lastModified).toISOString() : '' });
   }
-  return files.sort((a, b) => String(b.lastModified).localeCompare(String(a.lastModified)) || a.name.localeCompare(b.name));
+  // the information sheet itself before anything else filed there, newest first
+  const rank = sheet.fileRank;
+  return files.sort((a, b) => (rank(a) === rank(b) ? a.name.localeCompare(b.name) : rank(a) < rank(b) ? 1 : -1));
 }
 const sourcesOf = (doc) => (doc && Array.isArray(doc.contactSources) ? doc.contactSources : []);
 const pendingOf = (files, doc, now) => files.filter((f) => sheet.isPending(sourcesOf(doc).find((s) => s.key === sheet.sourceKey(f)), now));
@@ -138,7 +140,7 @@ module.exports = async function (context, req) {
       let note = '';
       // A long document: only its first pages are sent. A PDF the splitter cannot
       // open goes as it is — the reader copes with more than the splitter does.
-      try {
+      if (sheet.isPdf(file.name)) try {
         const pdf = await geotech.openPdf(bytes, 9000);
         try {
           if (pdf.pages > sheet.MAX_PAGES) {
@@ -161,7 +163,7 @@ module.exports = async function (context, req) {
     const now = new Date().toISOString();
     // The project's details first: were the entry below marked read and this then failed, they would be lost.
     let after = p;
-    if (sheet.hasInfo(info)) after = (await updateProject(records, p.code, (x) => sheet.mergeInfo(x, info, file.lastModified))) || p;
+    if (sheet.hasInfo(info)) after = (await updateProject(records, p.code, (x) => sheet.mergeInfo(x, info, sheet.fileRank(file)))) || p;
     let result = { added: 0, updated: 0 };
     const doc = await updateBoard(records, p.code, (d) => {
       if (prior) {   // contacts untouched; only whether the details have been taken changes
