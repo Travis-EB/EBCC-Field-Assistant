@@ -36,7 +36,7 @@ const task = (id, phase, done) => ({ id, text: id, phase, assignee: null, due: '
   await h.records.items.upsert({ id: 'board:' + C, ownerId: '__shared__', type: 'project_board', code: C, tasks: [task('c1', '2nd move')], notes: '', minutes: [], contacts: [], summary: { open: 1, done: 0, updatedAt: '' }, updatedAt: '' });
 
   console.log('schedule kinds');
-  await ok('machines, people and materials are kept, each with only its own fields; scope items go to the Scope tab instead', async () => {
+  await ok('machines, people and materials are kept, each with only its own fields; scope items go to the job\'s action items instead', async () => {
     const r = await post('projects', hand, { mode: 'setSchedule', code: A, schedule: [
       { id: 'm1', kind: 'machine', name: 'Scraper: CAT657', qty: 3, amount: 'ignored', start: '2026-12-10', end: '2026-12-20', note: '' },
       { id: 'p1', kind: 'person', name: 'Sam Operator', qty: 5, linkId: 'm1', start: '2026-12-10', end: '', note: '' },
@@ -58,9 +58,10 @@ const task = (id, phase, done) => ({ id, text: id, phase, assignee: null, due: '
     const list = await h.call('projects', hand, {});
     const p = list.body.projects.find((x) => x.code === A);
     assert.strictEqual(p.schedule.length, 5);
-    const notes = (await board(A)).scopeNotes;
-    assert.deepStrictEqual(notes.map((n) => n.date + ' ' + n.text), ['2026-12-10 Mass grading — 45,000 CY (was on the schedule 2026-12-10 to 2027-01-15)', '2027-01-16 Fine grade (was on the schedule 2027-01-16 onward)']);
+    const scope = (await board(A)).tasks.filter((t) => t.phase === 'Scope');
+    assert.deepStrictEqual(scope.map((n) => n.date + ' ' + n.text), ['2026-12-10 Mass grading — 45,000 CY (was on the schedule 2026-12-10 to 2027-01-15)', '2027-01-16 Fine grade (was on the schedule 2027-01-16 onward)']);
     assert.strictEqual(p.schedule.find((e) => e.id === 't1').amount, '400 tons');
+    for (const t of scope) assert.strictEqual((await post('project-board', admin, { mode: 'deleteTask', code: A, id: t.id })).status, 200);   // the counts below are the checklists'
   });
   await ok('a nameless material is refused', async () => {
     const r = await post('projects', hand, { mode: 'setSchedule', code: A, schedule: [{ id: 't9', kind: 'material', name: ' ', start: '2026-12-10' }] });

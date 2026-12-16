@@ -30,15 +30,18 @@
 //                setContacts {contacts[]}
 //   any user   : toggleTask {id, done}   (records who / when)
 //   admins and the job's schedule editors :
-//                upsertScope {note:{id?, date, text}} · deleteScope {id} — the dated
-//                notes on the Scope tab (a new note can arrive with note.files);
-//                attachFile / detachFile {target:'scope', id, file} — its attachments
+//                add, change and delete scope items: upsertTask {task:{phase:'Scope', …}},
+//                deleteTask. Everyone checks them off and attaches files to them, like
+//                any other action item.
+//   older copies of the app, from when scope was dated notes on a tab of its own :
+//                upsertScope {note:{id?, date, text, files?}} · deleteScope {id} ·
+//                attachFile / detachFile {target:'scope'} — the same, on scope items
 // An attachment is a pointer to a file in this job's job book, checked to be there
 // when it is attached. The file itself is never touched from here.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { readDoc, findProject } = require('../shared/projects');
-const { BOARD_PHASES } = require('../shared/boardTemplates');
-const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, followMoveDates, upgradeChecklists, addTemplate, SCOPE_CAP, SCOPE_TEXT, moveScopeEntries, sameFile, cleanFile, cleanFiles, attachFile } = require('../shared/board');
+const { BOARD_PHASES, SCOPE_PHASE } = require('../shared/boardTemplates');
+const { DOC_PK, TASK_CAP, boardId, who, newId, emptyBoard, publicBoard, recompute, setMove, followMoveDates, upgradeChecklists, addTemplate, SCOPE_TEXT, isScopeItem, foldScope, moveScopeEntries, sameFile, cleanFile, cleanFiles, attachFile } = require('../shared/board');
 const blob = require('../shared/blob');
 const { moveByDates, canSchedule } = require('../shared/schedule');
 const { readOps, findOp } = require('../shared/operators');
@@ -47,14 +50,15 @@ const { LEN: CONTACT_LEN, CONTACT_CAP } = require('../shared/sheetContacts');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// taskText: long enough for the longest checklist item (240), so editing one never cuts it short.
-const CAP = { tasks: TASK_CAP, taskText: 300, minutes: 100, contacts: CONTACT_CAP, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
-const SCOPE_MODES = new Set(['upsertScope', 'deleteScope']);
+// taskText: long enough for the longest scope item, so editing one never cuts it short.
+const CAP = { tasks: TASK_CAP, taskText: SCOPE_TEXT, minutes: 100, contacts: CONTACT_CAP, notes: 16000, minutesBody: 6000, bytes: 1.4 * 1024 * 1024 };
 const FILE_MODES = new Set(['attachFile', 'detachFile']);
 const ADMIN_MODES = new Set(['addTemplate', 'setMove', 'setNotes', 'upsertMinutes', 'deleteMinutes', 'setContacts']);
 // An action item belongs to whoever added it: they, and admins, may change or delete it.
 const mine = (t, me) => !!(t && t.createdBy && t.createdBy.email && t.createdBy.email === me.email);
 const NOT_YOURS = 'Only an admin or the person who added this action item can change it.';
+// A scope item belongs to the job: admins and the job's schedule editors (`sched`).
+const NOT_SCOPE = 'Only admins and this job\'s schedule editors can add or change scope items.';
 
 const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 
@@ -66,8 +70,19 @@ function cleanAssignee(a) {
 }
 
 // Returns { error, status } on a bad request, otherwise { added? }.
-function apply(doc, body, me, now, admin, lists) {
-  const mode = String(body.mode || '');
+function apply(doc, body, me, now, admin, lists, sched) {
+  let mode = String(body.mode || '');
+  const locked = (t) => (isScopeItem(t) ? (sched ? '' : NOT_SCOPE) : (admin || mine(t, me) ? '' : NOT_YOURS));   // why this person may not change it
+  if (mode === 'upsertScope') {
+    // From an older copy of the app: a scope note is a scope item now.
+    const n = body.note && typeof body.note === 'object' ? body.note : {};
+    if (!DATE_RE.test(str(n.date, 10))) return { error: 'Pick a date.', status: 400 };
+    const was = n.id ? doc.tasks.find((x) => x.id === String(n.id)) : null;
+    if (n.id && !was) return { error: 'That note is no longer there.', status: 404 };
+    body = { task: { id: n.id, text: n.text, date: n.date, files: n.files, phase: SCOPE_PHASE, assignee: was && was.assignee, due: was && was.due } };
+    mode = 'upsertTask';
+  }
+  if (mode === 'deleteScope') mode = 'deleteTask';
   if (mode === 'upsertTask') {
     const t = body.task && typeof body.task === 'object' ? body.task : {};
     const text = str(t.text, CAP.taskText);
@@ -75,25 +90,28 @@ function apply(doc, body, me, now, admin, lists) {
     const due = str(t.due, 10);
     if (due && !DATE_RE.test(due)) return { error: 'Bad due date.', status: 400 };
     const phase = BOARD_PHASES.includes(t.phase) ? t.phase : 'General';
+    if (phase === SCOPE_PHASE && !sched) return { error: NOT_SCOPE, status: 403 };
+    const date = DATE_RE.test(str(t.date, 10)) ? str(t.date, 10) : '';   // scope items: the day it was written
     const assignee = cleanAssignee(t.assignee);
     const cur = t.id ? doc.tasks.find((x) => x.id === String(t.id)) : null;
     if (cur) {
-      if (!admin && !mine(cur, me)) return { error: NOT_YOURS, status: 403 };
+      if (locked(cur)) return { error: locked(cur), status: 403 };
       Object.assign(cur, { text, phase, assignee, due, updatedAt: now });
+      if (date) cur.date = date;
     } else {
       if (doc.tasks.length >= CAP.tasks) return { error: 'Too many action items (max ' + CAP.tasks + ').', status: 400 };
       const fresh = { id: newId(), text, phase, assignee, due, done: false, doneBy: null, doneAt: '', createdBy: who(me), createdAt: now, updatedAt: now };
+      if (date) fresh.date = date;
       cleanFiles(t.files).forEach((f) => attachFile(fresh, f, me, now));
       doc.tasks.push(fresh);
     }
     return {};
   }
   if (FILE_MODES.has(mode)) {
-    const scope = body.target === 'scope';
-    if (!scope && body.target !== 'task') return { error: 'Unknown target.', status: 400 };
+    if (body.target !== 'task' && body.target !== 'scope') return { error: 'Unknown target.', status: 400 };
     const id = str(body.id, 40);
-    const item = (scope ? (doc.scopeNotes || []) : doc.tasks).find((x) => x.id === id);
-    if (!item) return { error: scope ? 'That note is no longer there.' : 'Action item not found.', status: 404 };
+    const item = doc.tasks.find((x) => x.id === id);
+    if (!item) return { error: 'Action item not found.', status: 404 };
     const file = cleanFile(body.file);
     if (!file) return { error: 'Pick a file.', status: 400 };
     if (mode === 'attachFile') {
@@ -101,12 +119,12 @@ function apply(doc, body, me, now, admin, lists) {
       if (r.error) return r;
     } else {
       const cur = (item.files || []).find((x) => sameFile(x, file));
-      // Off an action item: admins, whoever attached it, whoever added the item.
-      if (cur && !scope && !admin && !mine(item, me) && !(cur.by && cur.by.email === me.email)) return { error: 'Only an admin, the person who attached this file, or the person who added the item can take it off.', status: 403 };
+      // Whoever attached it, and whoever may change the item it is on.
+      if (cur && locked(item) && !(cur.by && cur.by.email === me.email)) return { error: 'Only an admin, the person who attached this file, or the person who added the item can take it off.', status: 403 };
       item.files = (item.files || []).filter((x) => !sameFile(x, file));
       if (!item.files.length) delete item.files;
     }
-    if (!scope) item.updatedAt = now;
+    item.updatedAt = now;
     return {};
   }
   if (mode === 'addTemplate') {
@@ -125,7 +143,7 @@ function apply(doc, body, me, now, admin, lists) {
   if (mode === 'deleteTask') {
     const id = str(body.id, 40);
     const cur = doc.tasks.find((x) => x.id === id);
-    if (cur && !admin && !mine(cur, me)) return { error: NOT_YOURS, status: 403 };
+    if (cur && locked(cur)) return { error: locked(cur), status: 403 };
     doc.tasks = doc.tasks.filter((x) => x.id !== id);
     return {};
   }
@@ -161,29 +179,6 @@ function apply(doc, body, me, now, admin, lists) {
   if (mode === 'deleteMinutes') {
     const id = str(body.id, 40);
     doc.minutes = doc.minutes.filter((x) => x.id !== id);
-    return {};
-  }
-  if (mode === 'upsertScope') {
-    const n = body.note && typeof body.note === 'object' ? body.note : {};
-    const date = str(n.date, 10);
-    if (!DATE_RE.test(date)) return { error: 'Pick a date.', status: 400 };
-    const text = str(n.text, SCOPE_TEXT);
-    if (!text) return { error: 'Write the note first.', status: 400 };
-    if (!Array.isArray(doc.scopeNotes)) doc.scopeNotes = [];
-    const cur = n.id ? doc.scopeNotes.find((x) => x.id === String(n.id)) : null;
-    if (cur) Object.assign(cur, { date, text, editedBy: who(me), editedAt: now });
-    else {
-      if (n.id) return { error: 'That note is no longer there.', status: 404 };
-      if (doc.scopeNotes.length >= SCOPE_CAP) return { error: 'Too many scope notes (max ' + SCOPE_CAP + ') — delete old ones first.', status: 400 };
-      const fresh = { id: newId(), date, text, by: who(me), at: now };
-      cleanFiles(n.files).forEach((f) => attachFile(fresh, f, me, now));
-      doc.scopeNotes.push(fresh);
-    }
-    return {};
-  }
-  if (mode === 'deleteScope') {
-    const id = str(body.id, 40);
-    doc.scopeNotes = (doc.scopeNotes || []).filter((x) => x.id !== id);
     return {};
   }
   if (mode === 'setContacts') {
@@ -233,7 +228,7 @@ module.exports = async function (context, req) {
       const projects = await readDoc(records);
       const p = findProject(projects, code);
       if (!p) return json(context, 404, { error: 'Project not found.' });
-      // Scope items still on this job's schedule become Scope notes before the board is read.
+      // Scope entries still on this job's schedule become scope items before the board is read.
       try { await moveScopeEntries(records, p); } catch (e) { context.log.warn('project-board scope move: ' + (e.message || e)); }
       let doc = null;
       // A board still carrying a checklist that has since been replaced is brought up
@@ -248,9 +243,10 @@ module.exports = async function (context, req) {
         if (fresh) { if (dated < 2) break; doc = emptyBoard(p.code); }   // entering the 2nd / 3rd move puts its checklist on
         if (!Array.isArray(doc.tasks)) doc.tasks = [];
         const now = new Date().toISOString();
+        const folded = foldScope(doc, now);   // notes from the old Scope tab
         const upgraded = upgradeChecklists(doc, now, lists);
         const moved = followMoveDates(doc, p, now, lists);
-        if (!upgraded && !moved) { if (fresh) doc = null; break; }
+        if (!folded && !upgraded && !moved) { if (fresh) doc = null; break; }
         try {
           if (fresh) await records.items.create(doc);
           else await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
@@ -282,7 +278,6 @@ module.exports = async function (context, req) {
       const projects = await readDoc(records);
       const p = findProject(projects, code);
       if (!p) return json(context, 404, { error: 'Project not found.' });
-      if ((SCOPE_MODES.has(mode) || (FILE_MODES.has(mode) && body.target === 'scope')) && !isAdmin(me) && !canSchedule(me, p)) return json(context, 403, { error: 'Only admins and this job\'s schedule editors can change scope notes.' });
       // A file being attached has to be in this job's job book. (If storage cannot be
       // asked, the attachment is let through rather than refused.)
       const attaching = mode === 'attachFile' ? [cleanFile(body.file)]
@@ -303,7 +298,9 @@ module.exports = async function (context, req) {
         const fresh = !doc;
         if (fresh) doc = emptyBoard(p.code);
         const now = new Date().toISOString();
-        const res = apply(doc, body, me, now, isAdmin(me), lists);
+        if (!Array.isArray(doc.tasks)) doc.tasks = [];
+        foldScope(doc, now);   // first, so a note being changed is found as the item it has become
+        const res = apply(doc, body, me, now, isAdmin(me), lists, isAdmin(me) || canSchedule(me, p));
         if (res.error) return json(context, res.status || 400, { error: res.error });
         // After the change, so an old checklist item somebody has just ticked counts as acted on and stays.
         upgradeChecklists(doc, now, lists);

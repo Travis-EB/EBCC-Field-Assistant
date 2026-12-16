@@ -1,4 +1,4 @@
-// End-to-end checks of files attached to action items and scope notes, against
+// End-to-end checks of files attached to action items and scope items, against
 // in-memory storage.
 // Run: node dev/api-tests/attachments.test.js api
 const assert = require('assert');
@@ -85,28 +85,27 @@ const names = (item) => (item.files || []).map((f) => (f.folder ? f.folder + '/'
     assert.strictEqual((await post(hand, { mode: 'attachFile', code: A, target: 'task', id: t.id, file: { folder: 'Contract', name: 'Doc 3.pdf' } })).status, 200, 'one already on it is not an eleventh');
   });
 
-  console.log('scope notes');
-  let note;
-  await ok('admins and the job\'s schedule editors attach to scope notes; nobody else', async () => {
-    let r = await post(ed, { mode: 'upsertScope', code: A, note: { date: '2026-12-12', text: 'Stay off the west side.', files: [PLAN] } });
+  console.log('scope items');
+  let item;
+  const scopeOf = (b) => b.tasks.filter((x) => x.phase === 'Scope');
+  await ok('one can arrive with files; anyone attaches more, like on any action item', async () => {
+    let r = await post(ed, { mode: 'upsertTask', code: A, task: { phase: 'Scope', text: 'Lime the west side.', files: [PLAN] } });
     assert.strictEqual(r.status, 200);
-    note = r.body.board.scopeNotes[0];
-    assert.deepStrictEqual(names(note), ['Plans/Grading plan.pdf']); assert.strictEqual(note.files[0].by.name, ed.name);
-    assert.strictEqual((await post(hand, { mode: 'attachFile', code: A, target: 'scope', id: note.id, file: LOOSE })).status, 403);
-    assert.strictEqual((await post(hand, { mode: 'detachFile', code: A, target: 'scope', id: note.id, file: PLAN })).status, 403);
-    r = await post(admin, { mode: 'attachFile', code: A, target: 'scope', id: note.id, file: LOOSE });
-    assert.deepStrictEqual(names(r.body.board.scopeNotes[0]), ['Plans/Grading plan.pdf', 'Lime ticket.jpg']);
-    const nb = (await post(admin, { mode: 'upsertScope', code: B, note: { date: '2026-12-12', text: 'CA note' } })).body.board.scopeNotes[0];
-    assert.strictEqual((await post(ed, { mode: 'attachFile', code: B, target: 'scope', id: nb.id, file: { folder: 'Plans', name: 'Other job.pdf' } })).status, 403, 'a Texas editor on a California job');
+    item = scopeOf(r.body.board)[0];
+    assert.deepStrictEqual(names(item), ['Plans/Grading plan.pdf']); assert.strictEqual(item.files[0].by.name, ed.name);
+    r = await post(hand, { mode: 'attachFile', code: A, target: 'task', id: item.id, file: LOOSE });
+    assert.deepStrictEqual(names(scopeOf(r.body.board)[0]), ['Plans/Grading plan.pdf', 'Lime ticket.jpg']);
     assert.strictEqual((await post(ed, { mode: 'attachFile', code: A, target: 'scope', id: 'gone', file: PLAN })).status, 404);
+    assert.strictEqual((await post(ed, { mode: 'upsertTask', code: A, task: { phase: 'Scope', text: 'Bad', files: [{ name: 'Nope.pdf' }] } })).status, 404);
   });
-  await ok('editing the note keeps its files; an editor takes one off; everyone sees them', async () => {
-    let r = await post(ed, { mode: 'upsertScope', code: A, note: { id: note.id, date: '2026-12-13', text: 'Stay off the west side until steel is up.' } });
-    assert.strictEqual(names(r.body.board.scopeNotes[0]).length, 2);
-    r = await post(ed, { mode: 'detachFile', code: A, target: 'scope', id: note.id, file: PLAN });
-    assert.strictEqual(r.status, 200, 'an editor, though the admin attached the other one');
-    assert.deepStrictEqual(names((await board(A)).scopeNotes[0]), ['Lime ticket.jpg']);
-    assert.strictEqual((await post(ed, { mode: 'upsertScope', code: A, note: { date: '2026-12-12', text: 'Bad', files: [{ name: 'Nope.pdf' }] } })).status, 404);
+  await ok('editing keeps them; a file comes off for whoever attached it and the job\'s schedule editors', async () => {
+    let r = await post(ed, { mode: 'upsertTask', code: A, task: { id: item.id, phase: 'Scope', text: 'Lime the west side first.' } });
+    assert.strictEqual(names(scopeOf(r.body.board)[0]).length, 2);
+    assert.strictEqual((await post(hand, { mode: 'detachFile', code: A, target: 'task', id: item.id, file: PLAN })).status, 403);
+    assert.strictEqual((await post(hand, { mode: 'detachFile', code: A, target: 'task', id: item.id, file: LOOSE })).status, 200);
+    r = await post(ed, { mode: 'detachFile', code: A, target: 'scope', id: item.id, file: PLAN });   // as an older copy of the app asks
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(names(scopeOf(await board(A))[0]), []);
   });
 
   console.log(process.exitCode ? '\nFAILED' : '\n' + passed + ' checks passed');

@@ -383,7 +383,7 @@ body.tv-mode .aj-legend { font-size: 14px; }
 .aj-task input[type="checkbox"] { width: 22px; height: 22px; margin: 1px 0 0; flex-shrink: 0; accent-color: var(--orange); }
 .aj-task-body { min-width: 0; flex: 1; }
 .aj-task-body[data-aj-task-edit] { cursor: pointer; }
-.aj-task-text { font-weight: 600; font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.aj-task-text { white-space: pre-wrap; font-weight: 600; font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; }
 .aj-task.is-done .aj-task-text { text-decoration: line-through; color: var(--gray); font-weight: 500; }
 .aj-task-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--gray); margin-top: 3px; }
 .aj-chip { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--light-gray); color: var(--dark); font-weight: 600; font-size: 11.5px; }
@@ -438,7 +438,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
    is all there is under the tab row. */
 #aj-detail:not([data-aj-on="schedule"]) .aj-foreman-row,
 #aj-detail:not([data-aj-on="schedule"]) #aj-admin-foot { display: none !important; }
-/* Files attached to an action item or a scope note, and the picker that attaches them */
+/* Files attached to an action item, and the picker that attaches them */
 .aj-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .aj-file { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); overflow: hidden; }
 .aj-file button { font: inherit; border: 0; background: none; color: var(--dark); cursor: pointer; margin: 0; }
@@ -512,11 +512,13 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-bar.is-person.rt-A, .aj-bar.is-person.rt-B, .aj-bar.is-person.rt-C { background: var(--rt); color: var(--rt-ink); }
 .aj-trow.is-person.rt-A .aj-dot, .aj-trow.is-person.rt-B .aj-dot, .aj-trow.is-person.rt-C .aj-dot { background: var(--rt); }
 .aj-rt { display: inline-block; min-width: 9px; padding: 0 4px; margin-left: 6px; border-radius: 5px; background: var(--rt); color: var(--rt-ink); font-size: 10.5px; font-weight: 800; line-height: 16px; text-align: center; vertical-align: 1px; }
-/* Scope tab: dated notes of site knowledge */
-.aj-scnote { padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid var(--orange); border-radius: 10px; margin-bottom: 8px; background: var(--card, #fff); }
-.aj-scnote.can-edit { cursor: pointer; }
-.aj-scnote .aj-glabel { margin: 0; }
-.aj-scnote-text { font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; margin: 3px 0 4px; }
+/* Scope/Action Items: the scope items first, then the checklist */
+.aj-band { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin: 18px 0 4px; padding-bottom: 6px; border-bottom: 2px solid var(--border); }
+.aj-band.is-scope { border-bottom-color: var(--orange); }
+.aj-band > div { flex: 1 1 150px; min-width: 0; line-height: 1.3; }
+.aj-band b { display: block; font-size: 15px; }
+.aj-band span { font-size: 12.5px; color: var(--gray); }
+.aj-task.is-scope { border-left: 4px solid var(--orange); padding-left: 8px; }
 /* ABC Personnel Program tab */
 .abc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 8px; }
 .abc-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; background: var(--card, #fff); min-width: 0; }
@@ -2583,7 +2585,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <h3 style="margin:0;flex:1">Schedule assistant</h3>
       <button type="button" class="btn aj-mini" id="aj-ai-close">Close</button>
     </div>
-    <div class="ewt-hint">Say or type who and what is going to a job — for example “Put two 657 scrapers, a D6 and a water truck on Prosper Retail starting Monday for three weeks. Gabriel Arriaga runs the D6.” Materials and scope items work too — “lime, 400 tons, the week of the 14th” or “mass grading through the end of January”. Check what it understood, then add it to the schedule.</div>
+    <div class="ewt-hint">Say or type who and what is going to a job — for example “Put two 657 scrapers, a D6 and a water truck on Prosper Retail starting Monday for three weeks. Gabriel Arriaga runs the D6.” Materials work too — “lime, 400 tons, the week of the 14th”. Check what it understood, then add it to the schedule.</div>
     <div class="aj-ai-row">
       <textarea id="aj-ai-text" rows="3" placeholder="Who and what is going where, and when — machines, people, materials…" autocomplete="off"></textarea>
       <button type="button" class="btn aj-ai-mic" id="aj-ai-mic" title="Talk instead of typing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg><span>Talk</span></button>
@@ -2651,11 +2653,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     </div>
     <div class="adm-cats" id="aj-tabs" role="tablist">
       <button type="button" role="tab" class="adm-cat on" data-aj-tab="schedule">Schedule</button>
-      <button type="button" role="tab" class="adm-cat" data-aj-tab="tasks">Action Items <b id="aj-tab-open"></b></button>
+      <button type="button" role="tab" class="adm-cat" data-aj-tab="tasks">Scope/Action Items <b id="aj-tab-open"></b></button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="minutes">Minutes</button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="contacts">Contacts</button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="safety">Safety</button>
-      <button type="button" role="tab" class="adm-cat" data-aj-tab="scope">Scope <b id="aj-tab-scope"></b></button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="photos">Photos</button>
       <button type="button" role="tab" class="adm-cat" data-aj-tab="map">Map</button>
     </div>
@@ -2743,8 +2744,12 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       </div>
       <div class="ewt-section aj-form" id="aj-tform" style="display:none">
         <h3 id="aj-tform-title">Add an action item</h3>
-        <input type="text" id="aj-tform-text" placeholder="What needs to happen" autocomplete="off">
-        <div class="aj-dates" style="grid-template-columns:1fr">
+        <div class="seg" id="aj-tform-kind" style="display:none">
+          <button type="button" data-aj-tkind="scope">Scope action item</button>
+          <button type="button" data-aj-tkind="item" class="on">Action item</button>
+        </div>
+        <textarea id="aj-tform-text" rows="2" maxlength="1000" placeholder="What needs to happen" autocomplete="off"></textarea>
+        <div class="aj-dates" id="aj-tform-phase-row" style="grid-template-columns:1fr">
           <label>Section<select id="aj-tform-phase" aria-label="Section"></select></label>
         </div>
         <div class="aj-dates">
@@ -2832,30 +2837,6 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
         <div id="aj-saf-list"><div class="empty">Loading…</div></div>
       </div>
     </div>
-    <div id="aj-pane-scope" style="display:none">
-      <div class="ewt-section">
-        <div class="aj-tasks-sum"><h3 style="margin:0">Scope notes</h3><span class="aj-tjs" id="aj-sc-count"></span></div>
-        <div class="ewt-hint">What the next person on this job needs to know about the site and the work — where to stay off, what not to grade, what was agreed. Dated, newest first.</div>
-        <div id="aj-sc-list" style="margin-top:10px"><div class="empty">Loading…</div></div>
-      </div>
-      <div class="ewt-section aj-form" id="aj-scform" style="display:none">
-        <h3 id="aj-scform-title">Add a scope note</h3>
-        <div class="aj-dates" style="grid-template-columns:1fr">
-          <label>Date<input type="date" id="aj-scform-date"></label>
-        </div>
-        <textarea id="aj-scform-text" rows="4" maxlength="1000" placeholder="e.g. Stay off the west side — don't fine grade the crane path"></textarea>
-        <div id="aj-scform-att" style="margin:0 0 10px">
-          <button type="button" class="aj-link aj-clip-text" id="aj-scform-attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Attach a file</button>
-          <div id="aj-scform-files"></div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-primary" id="aj-scform-save">Add note</button>
-          <button class="btn" id="aj-scform-cancel" style="display:none">Cancel</button>
-          <button class="btn" id="aj-scform-delete" style="display:none;margin-left:auto;color:var(--red);border-color:var(--red)">Delete</button>
-        </div>
-        <div id="aj-scform-msg" style="font-size:12.5px;font-weight:600;color:var(--red);min-height:16px;margin-top:6px"></div>
-      </div>
-    </div>
     <div id="aj-pane-photos" style="display:none">
       <div class="ewt-section">
         <div class="aj-tasks-sum">
@@ -2882,7 +2863,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
         <div id="aj-phv-msg" style="font-size:12.5px;font-weight:600;color:var(--gray);min-height:16px"></div>
       </div>
     </div>
-    <!-- Attach a file to an action item or a scope note: one from the job book, or one uploaded into it -->
+    <!-- Attach a file to an action item: one from the job book, or one uploaded into it -->
     <div class="aj-phv" id="aj-att" style="display:none" role="dialog" aria-modal="true" aria-label="Attach a file">
       <div class="aj-phv-box aj-att-box">
         <div class="aj-phv-top"><div id="aj-att-title">Attach a file</div><button type="button" class="btn aj-mini" id="aj-att-close">Done</button></div>
@@ -9343,8 +9324,7 @@ function jbOpenProject(code, folder) {
       '<div style="font-size:12.5px;color:var(--gray)">' + escHTML(p.code) + '</div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto">' +
         '<button class="btn" id="jb-map-btn" style="flex-shrink:0" title="Site map from the KMZ / KML files in Takeoffs, with the geotech borings">Map</button>' +
-        '<button class="btn" id="jb-scope-btn" style="flex-shrink:0" title="Dated notes about the site and the work — where to stay off, what was agreed">Scope</button>' +
-        '<button class="btn" id="jb-hub-btn" style="flex-shrink:0" title="Action items, notes, schedule and more for this job">Project hub</button>' +
+        '<button class="btn" id="jb-hub-btn" style="flex-shrink:0" title="Scope and action items, notes, schedule and more for this job">Project hub</button>' +
         (window.EBCC_IS_ADMIN ? '<button class="btn" id="jb-archive-project" style="flex-shrink:0" title="' + (p.archived ? 'Put this job back on the project list and in the project searches' : 'Park a finished job: it moves to Deactivated projects and out of the project searches. Everything is kept.') + '">' + (p.archived ? 'Reactivate' : 'Deactivate') + '</button>' : '') +
         (window.EBCC_IS_ADMIN ? '<button class="btn" id="jb-delete-project" style="flex-shrink:0;color:var(--red);border-color:var(--red)">Delete project</button>' : '') +
       '</div>' +
@@ -9387,10 +9367,6 @@ function jbOpenProject(code, folder) {
   window.scrollTo(0, 0);
   document.getElementById('jb-hub-btn').onclick = () => {
     ajOpen(code, '', { origin: 'jobbooks', tab: 'tasks' });
-    document.querySelector('.tab[data-tab="activejobs"]').click();
-  };
-  document.getElementById('jb-scope-btn').onclick = () => {
-    ajOpen(code, '', { origin: 'jobbooks', tab: 'scope' });
     document.querySelector('.tab[data-tab="activejobs"]').click();
   };
   document.getElementById('jb-map-btn').onclick = () => {
@@ -11227,6 +11203,7 @@ let ajOrigin = '';          // 'jobbooks' when opened from a Job Book — Back r
 let ajTaskFilter = 'all';   // all | mine | open | done
 let ajTformId = null;       // action item loaded into the form (null = adding)
 let ajTformPhase = 'General';
+let ajTformScope = false;   // the form is on a scope action item
 const AJ_BOARDS = {};       // code -> board doc
 const AJ_BOARD_AT = {};     // code -> ms fetched
 // Must match api/shared/boardTemplates.js — the server inserts, the client previews.
@@ -11281,7 +11258,10 @@ const BOARD_START = {
   ],
 };
 const BOARD_START_N = Object.keys(BOARD_START).reduce((n, k) => n + BOARD_START[k].length, 0);
-const BOARD_PHASES = Object.keys(BOARD_START).concat(['1st move', '2nd move', '3rd move', 'General']);
+// 'Scope' = the job's scope items, what needs to be done: always at the top of the list.
+// The checklist sections after it are the QC on how it gets done.
+const BOARD_SCOPE = 'Scope';
+const BOARD_PHASES = [BOARD_SCOPE].concat(Object.keys(BOARD_START), ['1st move', '2nd move', '3rd move', 'General']);
 // A job is in one move at a time (1, 2 or 3). Each section belongs to a move: the
 // job start-up sections and '1st move' to the first, '2nd move' and '3rd move' to
 // their own; 'General' and anything else to none, so they always show. Action Items
@@ -11595,7 +11575,7 @@ function ajFillPeople(selected, keep) {
 
 // What goes on a job's schedule. Machines carry a unit count, people can be linked
 // to a machine, materials carry a free-text amount ("400 tons"). (Scope items were a
-// kind until 2026-12; they are dated notes on the job's Scope tab now, and the server
+// kind until 2026-12; they are scope items on the job's action items now, and the server
 // moves any that are left.)
 // An entry with a kind this copy of the app has never heard of reads as a machine.
 const AJ_KIND = {
@@ -11671,7 +11651,7 @@ function ajPost(body) {
 // action items, the first time only. Returns true when items were just added.
 function ajActivateAsk(p) {
   return 'Put "' + p.name + '" on the schedule? It will show under Schedule for everyone, and stays there until its retention is billed.\n\n' +
-    'The first time a job goes on the schedule, the ' + BOARD_START_KEY + ' checklist (' + ajTplLen(p, BOARD_START_KEY) + ' items) is added to its Action Items.';
+    'The first time a job goes on the schedule, the ' + BOARD_START_KEY + ' checklist (' + ajTplLen(p, BOARD_START_KEY) + ' items) is added to its Scope/Action Items.';
 }
 function ajActivated(p, j) {
   p.active = true;
@@ -12004,7 +11984,7 @@ function ajOpen(code, entryId, opts) {
   ajCode = code; ajEditing = false; ajEditId = null; ajDay = ajToday();
   ajTab = opts.tab || (entryId ? 'schedule' : ajTab) || 'schedule';
   ajOrigin = opts.origin || '';
-  ajTaskFilter = 'all'; ajTformId = null; ajShowParked = false; ajScformReset(); ajPhotoViewClose();
+  ajTaskFilter = 'all'; ajTformReset(); ajShowParked = false; ajPhotoViewClose();
   document.getElementById('aj-move-status').textContent = '';
   document.getElementById('aj-home').style.display = 'none';
   document.getElementById('aj-detail').style.display = '';
@@ -12040,7 +12020,7 @@ function ajRenderPane() {
     const on = b.getAttribute('data-aj-tab') === ajTab;
     b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  ['schedule', 'tasks', 'minutes', 'contacts', 'safety', 'scope', 'photos', 'map'].forEach(k => {
+  ['schedule', 'tasks', 'minutes', 'contacts', 'safety', 'photos', 'map'].forEach(k => {
     const el = document.getElementById('aj-pane-' + k); if (el) el.style.display = k === ajTab ? '' : 'none';
   });
   document.getElementById('aj-edit-toggle').style.display = ajTab === 'schedule' && ajCanSchedule(p) ? '' : 'none';
@@ -12053,9 +12033,6 @@ function ajRenderPane() {
   if (ajTab === 'safety') ajRenderSafety();
   if (ajTab === 'photos') ajRenderPhotos();
   if (ajTab === 'contacts') ajRenderContacts();
-  const scopeN = b ? (b.scopeNotes || []).length : 0;
-  document.getElementById('aj-tab-scope').textContent = scopeN ? String(scopeN) : '';
-  if (ajTab === 'scope') ajRenderScope();
   if (ajTab === 'map' && typeof window.ajmRender === 'function') window.ajmRender(p.code);
 }
 
@@ -12086,7 +12063,7 @@ function ajRenderMove(p) {
     const on = parseInt(b.getAttribute('data-aj-move'), 10) === mv;
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.disabled = !admin || dated;
   });
-  document.getElementById('aj-move-hint').textContent = dated ? 'Follows the move dates.' : mv ? '' : 'Not set — give the job move dates, or pick the move it is in, and Action Items shows that checklist.';
+  document.getElementById('aj-move-hint').textContent = dated ? 'Follows the move dates.' : mv ? '' : 'Not set — give the job move dates, or pick the move it is in, and Scope/Action Items shows that checklist.';
 }
 function ajSetMove(mv) {
   const p = ajProj(); if (!p || !window.EBCC_IS_ADMIN || ajMoveByDates(p)) return;
@@ -12095,7 +12072,7 @@ function ajSetMove(mv) {
   const b = AJ_BOARDS[p.code];
   const away = b ? (b.tasks || []).filter(t => !ajTaskInView(t, mv)) : [];
   const awayOpen = away.filter(t => !t.done).length;
-  let ask = 'Put "' + p.name + '" in its ' + key + '?\n\nAction Items will show the ' + key + ' checklist.';
+  let ask = 'Put "' + p.name + '" in its ' + key + '?\n\nScope/Action Items will show the ' + key + ' checklist.';
   if (away.length) ask += ' The other moves\' sections (' + away.length + ' item' + (away.length === 1 ? '' : 's') + (awayOpen ? ', ' + awayOpen + ' still open' : ', all done') + ') fold away — nothing is deleted, and they are one tap from showing again.';
   // The 2nd / 3rd move checklist goes on once per job; the board remembers.
   if (mv > 1 && !(b && b.moveChecklistAt && b.moveChecklistAt[key])) ask += '\n\nThe ' + key + ' checklist (' + ajTplLen(p, key) + ' items) is added to it — any of them already on the list are skipped.';
@@ -12133,9 +12110,9 @@ function ajFillAssignees(selected) {
     '<option value="' + escAttr(u.email) + '"' + (u.email === cur ? ' selected' : '') + '>' + escHTML(u.name) + '</option>').join('');
 }
 function ajSetTformPhase(ph) {
-  ajTformPhase = BOARD_PHASES.includes(ph) ? ph : 'General';
+  ajTformPhase = BOARD_PHASES.includes(ph) && ph !== BOARD_SCOPE ? ph : 'General';
   const sel = document.getElementById('aj-tform-phase');
-  if (!sel.options.length) sel.innerHTML = BOARD_PHASES.map(x => '<option value="' + escAttr(x) + '">' + escHTML(x) + '</option>').join('');
+  if (!sel.options.length) sel.innerHTML = BOARD_PHASES.filter(x => x !== BOARD_SCOPE).map(x => '<option value="' + escAttr(x) + '">' + escHTML(x) + '</option>').join('');
   sel.value = ajTformPhase;
 }
 // Reminders card above the action items: the lead line always shows, the rest opens
@@ -12151,9 +12128,19 @@ function ajRenderReminders() {
     (ajRemindOpen ? '<div class="aj-remind-body">' + BOARD_REMINDERS.groups.map(g =>
       '<div><div class="aj-glabel">' + escHTML(g[0]) + '</div><ul class="aj-notes-ul">' + g[1].map(t => '<li>' + escHTML(t) + '</li>').join('') + '</ul></div>').join('') + '</div>' : '');
 }
+// Scope items (what needs to be done) are added and changed by admins and the job's
+// schedule editors; everyone checks them off. The form adds one or the other.
+function ajCanScope(p) { return !!p && (!!window.EBCC_IS_ADMIN || ajCanSchedule(p)); }
+function ajSetTformKind(scope) {
+  ajTformScope = !!scope && ajCanScope(ajProj());
+  document.querySelectorAll('#aj-tform-kind [data-aj-tkind]').forEach(b => { const on = (b.getAttribute('data-aj-tkind') === 'scope') === ajTformScope; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  document.getElementById('aj-tform-title').textContent = ajTformId ? (ajTformScope ? 'Edit scope action item' : 'Edit action item') : (ajTformScope ? 'Add a scope action item' : 'Add an action item');
+  document.getElementById('aj-tform-text').placeholder = ajTformScope ? 'What needs to be done — e.g. Lime the entire site, crane path included' : 'What needs to happen';
+  document.getElementById('aj-tform-phase-row').style.display = ajTformScope ? 'none' : '';
+}
 function ajTformReset() {
   ajTformId = null;
-  document.getElementById('aj-tform-title').textContent = 'Add an action item';
+  ajSetTformKind(false);
   document.getElementById('aj-tform-save').textContent = 'Add';
   document.getElementById('aj-tform-cancel').style.display = 'none';
   document.getElementById('aj-tform-delete').style.display = 'none';
@@ -12162,11 +12149,11 @@ function ajTformReset() {
   ajFillAssignees('');
   ajSetTformPhase('General');
   document.getElementById('aj-tform-msg').textContent = '';
-  ajTformFiles.length = 0; ajFormFilesDraw('tform');
+  ajTformFiles.length = 0; ajFormFilesDraw();
 }
 function ajTformLoad(t) {
   ajTformId = t.id;
-  document.getElementById('aj-tform-title').textContent = 'Edit action item';
+  ajSetTformKind(t.phase === BOARD_SCOPE);
   document.getElementById('aj-tform-save').textContent = 'Save changes';
   document.getElementById('aj-tform-cancel').style.display = '';
   document.getElementById('aj-tform-delete').style.display = '';
@@ -12175,7 +12162,7 @@ function ajTformLoad(t) {
   ajFillAssignees(t.assignee ? t.assignee.email : '');
   ajSetTformPhase(t.phase);
   document.getElementById('aj-tform-msg').textContent = '';
-  ajFormFilesDraw('tform');
+  ajFormFilesDraw();
   document.getElementById('aj-tform').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function ajRenderTasks() {
@@ -12183,7 +12170,9 @@ function ajRenderTasks() {
   const admin = !!window.EBCC_IS_ADMIN;
   const head = document.getElementById('aj-tasks-head'), list = document.getElementById('aj-tasks-list');
   const b = AJ_BOARDS[p.code];
+  const canScope = ajCanScope(p);
   document.getElementById('aj-tform').style.display = '';   // anyone can add an action item
+  document.getElementById('aj-tform-kind').style.display = canScope ? '' : 'none';
   if (!document.getElementById('aj-tform-phase').options.length) ajSetTformPhase(ajTformPhase);   // first draw fills the section picker
   ajRenderReminders();
   if (!b) { head.innerHTML = ''; list.innerHTML = '<div class="empty">Loading…</div>'; return; }
@@ -12200,7 +12189,7 @@ function ajRenderTasks() {
     open: tasks.length - doneN, done: doneN,
   };
   head.innerHTML =
-    '<div class="aj-tasks-sum"><h3 style="margin:0">Action items</h3>' + (mv ? '<span class="aj-chip is-me">' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + '</span>' : '') +
+    '<div class="aj-tasks-sum"><h3 style="margin:0">Scope/Action items</h3>' + (mv ? '<span class="aj-chip is-me">' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + '</span>' : '') +
       '<span class="aj-tjs">' + (tasks.length ? doneN + ' of ' + tasks.length + ' done' : 'Nothing here yet') + '</span></div>' +
     '<div class="adm-cats" style="margin:8px 0 10px">' + [['all', 'All'], ['mine', 'Mine'], ['open', 'Open'], ['done', 'Done']].map(x =>
       '<button type="button" class="adm-cat' + (ajTaskFilter === x[0] ? ' on' : '') + '" data-aj-tf="' + x[0] + '">' + x[1] + ' <b>' + counts[x[0]] + '</b></button>').join('') + '</div>' +
@@ -12211,8 +12200,10 @@ function ajRenderTasks() {
   const shown = tasks.filter(t => ajTaskFilter === 'mine' ? (t.assignee && t.assignee.email === me) : ajTaskFilter === 'open' ? !t.done : ajTaskFilter === 'done' ? t.done : true);
   const row = t => {
     const overdue = !t.done && t.due && t.due < today;
-    const own = admin || (t.createdBy && t.createdBy.email && t.createdBy.email === me);   // may change the item, and clear its attachments
-    return '<div class="aj-task' + (t.done ? ' is-done' : '') + '" data-aj-task-row="' + escAttr(t.id) + '">' +
+    const sc = t.phase === BOARD_SCOPE;
+    const own = sc ? canScope : admin || (t.createdBy && t.createdBy.email && t.createdBy.email === me);   // may change the item, and clear its attachments
+    const by = sc ? (t.src === 'schedule' ? 'from the schedule' : t.createdBy && t.createdBy.name ? 'added by ' + t.createdBy.name : '') : '';
+    return '<div class="aj-task' + (t.done ? ' is-done' : '') + (sc ? ' is-scope' : '') + '" data-aj-task-row="' + escAttr(t.id) + '">' +
       '<input type="checkbox" data-aj-task="' + escAttr(t.id) + '"' + (t.done ? ' checked' : '') + ' aria-label="Done">' +
       '<div class="aj-task-body"' + (own ? ' data-aj-task-edit="' + escAttr(t.id) + '" title="Tap to edit"' : '') + '>' +
         '<div class="aj-task-text">' + escHTML(t.text) + '</div>' +
@@ -12220,6 +12211,7 @@ function ajRenderTasks() {
           (t.assignee ? '<span class="aj-chip' + (t.assignee.email === me ? ' is-me' : '') + '">' + escHTML(t.assignee.name) + '</span>' : '') +
           (t.due ? '<span' + (overdue ? ' class="is-overdue"' : '') + '>' + (overdue ? 'overdue · ' : 'due ') + ajFmt(t.due) + '</span>' : '') +
           (t.done && t.doneBy ? '<span>done by ' + escHTML(t.doneBy.name) + (t.doneAt ? ' · ' + ajFmt(String(t.doneAt).slice(0, 10)) : '') + '</span>' : '') +
+          (by ? '<span>' + escHTML(by) + (t.date ? ' · ' + ajFmt(t.date) : '') + '</span>' : '') +
         '</div>' +
         ajFilesHtml(t.files, 'task', t.id, f => own || !!(f.by && f.by.email && f.by.email === me)) +
       '</div>' +
@@ -12229,13 +12221,26 @@ function ajRenderTasks() {
   // Known sections in their set order; anything filed under a section this copy of
   // the app has never heard of still shows, after them.
   const extra = shown.map(t => t.phase).filter((ph, i, a) => !BOARD_PHASES.includes(ph) && a.indexOf(ph) === i);
-  const byPhase = BOARD_PHASES.concat(extra).map(ph => {
-    const xs = shown.filter(t => t.phase === ph).sort((a, b) => (a.done - b.done) || (a.due || '9').localeCompare(b.due || '9') || String(a.createdAt).localeCompare(String(b.createdAt)));
+  const inPhase = ph => shown.filter(t => t.phase === ph).sort((a, b) => (a.done - b.done) || (a.due || '9').localeCompare(b.due || '9') || String(a.createdAt).localeCompare(String(b.createdAt)));
+  const band = (cls, name, sub, btn) => '<div class="aj-band' + cls + '"><div><b>' + name + '</b> <span>' + sub + '</span></div>' + (btn || '') + '</div>';
+  const section = ph => {
+    const xs = inPhase(ph);
     if (!xs.length) return '';
     const open = xs.filter(t => !t.done).length;
     const other = mv && boardMoveOfPhase(ph) && boardMoveOfPhase(ph) !== mv;
     return '<div class="aj-glabel">' + escHTML(ph) + ' (' + (open ? open + ' open' : 'all done') + ')' + (other ? ' <i>· not this move</i>' : '') + '</div>' + xs.map(row).join('');
-  }).join('');
+  };
+  // Scope on top: what needs to be done. The checklist under it is the QC on how.
+  const scope = inPhase(BOARD_SCOPE), scopeOpen = tasks.filter(t => t.phase === BOARD_SCOPE && !t.done).length;   // open ones are counted whatever the filter shows
+  const scopeHtml = scope.length || (canScope && ajTaskFilter === 'all')
+    ? band(' is-scope', 'Scope', 'What needs to be done' + (scope.length ? ' · ' + (scopeOpen ? scopeOpen + ' open' : 'all done') : ''), canScope ? '<button type="button" class="btn aj-mini" id="aj-scope-add">+ Add scope item</button>' : '') +
+      (scope.map(row).join('') || '<div class="empty" style="margin:8px 0">No scope items yet.</div>')
+    : '';
+  const checks = BOARD_PHASES.filter(ph => ph !== BOARD_SCOPE && ph !== 'General').map(section).join('');
+  const general = inPhase('General'), generalOpen = tasks.filter(t => t.phase === 'General' && !t.done).length;
+  const other = extra.map(section).join('');   // a section this copy of the app has never heard of
+  const restHtml = (checks ? band('', 'Checklist', 'QC — how it should be done') + checks : '') + other +
+    (general.length ? band('', 'General', 'Other action items · ' + (generalOpen ? generalOpen + ' open' : 'all done')) + general.map(row).join('') : '');
   // What is folded away, by checklist, with how much of it is still open.
   let fold = '';
   if (parked.length) {
@@ -12246,7 +12251,7 @@ function ajRenderTasks() {
       parked.length + ' item' + (parked.length === 1 ? '' : 's') + ', ' + (pOpen ? '<b>' + pOpen + ' still open</b>' : 'all done') + '.</span>' +
       '<button type="button" class="btn aj-mini" id="aj-parked-toggle" aria-expanded="' + (ajShowParked ? 'true' : 'false') + '">' + (ajShowParked ? 'Fold away' : 'Show') + '</button></div>';
   }
-  list.innerHTML = (byPhase || '<div class="empty">' + (tasks.length ? 'Nothing matches that filter.' : parked.length ? 'Nothing on the ' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + ' list yet.' : (admin ? 'Add an action item below, or start from a checklist.' : 'No action items yet — add one below.')) + '</div>') + fold;
+  list.innerHTML = scopeHtml + (shown.length ? restHtml : '<div class="empty">' + (tasks.length ? 'Nothing matches that filter.' : parked.length ? 'Nothing on the ' + escHTML(BOARD_MOVE_KEYS[mv - 1]) + ' list yet.' : (admin ? 'Add an action item below, or start from a checklist.' : 'No action items yet — add one below.')) + '</div>') + fold;
   // notes
   document.getElementById('aj-notes-view').innerHTML = admin ? '' : ajNotesHtml(b.notes);
   document.getElementById('aj-notes-view').style.display = admin ? 'none' : '';
@@ -12782,7 +12787,7 @@ function jbContactsFromSheet(code) {
   } });
 }
 
-// ---- Attachments: job-book files hung on an action item or a scope note ----
+// ---- Attachments: job-book files hung on an action item ----
 // item.files = [{ folder, name, by, at }] — pointers to files in this job's job book.
 // The picker (#aj-att) attaches a file that is already in the job book, or uploads one
 // into it first and attaches that. Taking an attachment off never deletes the file.
@@ -12823,8 +12828,8 @@ function ajSameFile(a, b) {
 }
 // The name the job book will store a file under (the server cleans names the same way).
 function ajSafeFileName(s) { return String(s || '').replace(/[\\/:*?"<>|#%&{}$!'@+\x60=]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120).trim(); }
-// The attachments under a note or an item. kind 'task' | 'scope' = saved on that item
-// (id); 'tform' | 'scform' = waiting in the form of one that is still being written.
+// The attachments under an item. kind 'task' = saved on that item (id); 'tform' =
+// waiting in the form of one that is still being written.
 function ajFilesHtml(files, kind, id, canRm) {
   if (!files || !files.length) return '';
   return '<div class="aj-files">' + files.map(f =>
@@ -12938,10 +12943,10 @@ async function ajAttUpload(fileList) {
   }
   ajJobFiles(o.code, true).then(() => { if (ajAtt === o) ajAttRender(); });
 }
-// Attaching to a note or an item that is already saved: straight to the server.
+// Attaching to an item that is already saved: straight to the server.
 function ajAttSaved(kind, id) {
   const p = ajProj(); if (!p) return;
-  const find = () => { const b = AJ_BOARDS[p.code] || {}; return ((kind === 'scope' ? b.scopeNotes : b.tasks) || []).find(x => x.id === id); };
+  const find = () => { const b = AJ_BOARDS[p.code] || {}; return (b.tasks || []).find(x => x.id === id); };
   const it = find(); if (!it) return;
   ajAttOpen({
     code: p.code, title: 'Attach a file to: ' + (it.text.length > 70 ? it.text.slice(0, 70) + '…' : it.text),
@@ -12954,7 +12959,7 @@ function ajAttSaved(kind, id) {
   });
 }
 // Attaching to one that is still being written: the files wait with the form and go up with it.
-const ajScformFiles = [], ajTformFiles = [];
+const ajTformFiles = [];
 function ajAttPending(list, title, redraw) {
   const p = ajProj(); if (!p) return;
   ajAttOpen({
@@ -12969,12 +12974,11 @@ function ajAttPending(list, title, redraw) {
   });
 }
 // The form's own strip: shown while adding. (One already saved carries its files on its row.)
-function ajFormFilesDraw(which) {
-  const sc = which === 'scform', list = sc ? ajScformFiles : ajTformFiles;
-  document.getElementById('aj-' + which + '-att').style.display = (sc ? ajScformId : ajTformId) ? 'none' : '';
-  document.getElementById('aj-' + which + '-files').innerHTML = ajFilesHtml(list, which, '', () => true);
+function ajFormFilesDraw() {
+  document.getElementById('aj-tform-att').style.display = ajTformId ? 'none' : '';
+  document.getElementById('aj-tform-files').innerHTML = ajFilesHtml(ajTformFiles, 'tform', '', () => true);
 }
-// A tap on an attachment or a paperclip in the Action Items and Scope panes. True when it was one.
+// A tap on an attachment or a paperclip in the Scope/Action Items pane. True when it was one.
 function ajAttachClick(e) {
   const p = ajProj(); if (!p || !e.target.closest) return false;
   const chip = e.target.closest('.aj-file');
@@ -12982,11 +12986,10 @@ function ajAttachClick(e) {
     const kind = chip.getAttribute('data-aj-file-kind'), id = chip.getAttribute('data-aj-file-id');
     const f = { folder: chip.getAttribute('data-aj-file-folder') || '', name: chip.getAttribute('data-aj-file-name') };
     if (!e.target.closest('[data-aj-file-rm]')) { ajFileOpen(p.code, f); return true; }
-    if (kind === 'scform' || kind === 'tform') {
-      const list = kind === 'scform' ? ajScformFiles : ajTformFiles;
-      const i = list.findIndex(x => ajSameFile(x, f)); if (i >= 0) list.splice(i, 1);
-      ajFormFilesDraw(kind);
-    } else if (confirm('Take "' + f.name + '" off this ' + (kind === 'scope' ? 'note' : 'item') + '? The file stays in the job book.')) {
+    if (kind === 'tform') {
+      const i = ajTformFiles.findIndex(x => ajSameFile(x, f)); if (i >= 0) ajTformFiles.splice(i, 1);
+      ajFormFilesDraw();
+    } else if (confirm('Take "' + f.name + '" off this item? The file stays in the job book.')) {
       ajBoardPost({ mode: 'detachFile', code: p.code, target: kind, id: id, file: f }).then(out => {
         if (!out.ok) { alert((out.j && out.j.error) || 'Could not take it off — check your connection.'); return; }
         ajAdoptBoard(p.code, out.j.board); ajRenderPane();
@@ -12996,64 +12999,8 @@ function ajAttachClick(e) {
   }
   const clip = e.target.closest('[data-aj-attach]');
   if (clip) { ajAttSaved(clip.getAttribute('data-aj-attach'), clip.getAttribute('data-aj-attach-id')); return true; }
-  if (e.target.closest('#aj-scform-attach')) { ajAttPending(ajScformFiles, 'Attach a file to the new scope note', () => ajFormFilesDraw('scform')); return true; }
-  if (e.target.closest('#aj-tform-attach')) { ajAttPending(ajTformFiles, 'Attach a file to the new action item', () => ajFormFilesDraw('tform')); return true; }
+  if (e.target.closest('#aj-tform-attach')) { ajAttPending(ajTformFiles, 'Attach a file to the new action item', () => ajFormFilesDraw()); return true; }
   return false;
-}
-
-// ---- Scope: dated notes of site knowledge, newest first ----
-// ("Stay off the west side, don't fine grade the crane path.") Everyone reads them;
-// admins and the job's schedule editors add and change them. They live on the job's
-// board (scopeNotes). Scope used to be a kind of schedule entry — the server turns
-// any such entry into a note here.
-function ajCanScope(p) { return !!window.EBCC_IS_ADMIN || ajCanSchedule(p); }
-let ajScformId = null;
-function ajScopeNotes(b) {
-  return ((b && b.scopeNotes) || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)) || String(y.at || '').localeCompare(String(x.at || '')));
-}
-function ajScformReset() {
-  ajScformId = null;
-  document.getElementById('aj-scform-title').textContent = 'Add a scope note';
-  document.getElementById('aj-scform-save').textContent = 'Add note';
-  document.getElementById('aj-scform-cancel').style.display = 'none';
-  document.getElementById('aj-scform-delete').style.display = 'none';
-  document.getElementById('aj-scform-date').value = ajToday();
-  document.getElementById('aj-scform-text').value = '';
-  document.getElementById('aj-scform-msg').textContent = '';
-  ajScformFiles.length = 0; ajFormFilesDraw('scform');
-}
-function ajScformLoad(n) {
-  ajScformId = n.id;
-  document.getElementById('aj-scform-title').textContent = 'Edit scope note';
-  document.getElementById('aj-scform-save').textContent = 'Save changes';
-  document.getElementById('aj-scform-cancel').style.display = '';
-  document.getElementById('aj-scform-delete').style.display = '';
-  document.getElementById('aj-scform-date').value = n.date;
-  document.getElementById('aj-scform-text').value = n.text;
-  document.getElementById('aj-scform-msg').textContent = '';
-  ajFormFilesDraw('scform');
-  document.getElementById('aj-scform').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-function ajRenderScope() {
-  const p = ajProj(); if (!p) return;
-  const can = ajCanScope(p);
-  const list = document.getElementById('aj-sc-list');
-  const b = AJ_BOARDS[p.code];
-  document.getElementById('aj-scform').style.display = can ? '' : 'none';
-  if (can && !ajScformId && !document.getElementById('aj-scform-date').value) document.getElementById('aj-scform-date').value = ajToday();
-  if (!b) { list.innerHTML = '<div class="empty">Loading…</div>'; document.getElementById('aj-sc-count').textContent = ''; return; }
-  const notes = ajScopeNotes(b);
-  document.getElementById('aj-sc-count').textContent = notes.length ? notes.length + ' note' + (notes.length === 1 ? '' : 's') : 'None yet';
-  const day = d => ajParse(d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-  list.innerHTML = notes.length ? notes.map(n =>
-    '<div class="aj-scnote' + (can ? ' can-edit' : '') + '"' + (can ? ' data-aj-sc-edit="' + escAttr(n.id) + '" role="button" tabindex="0" title="Tap to edit"' : '') + '>' +
-      '<div class="aj-glabel">' + escHTML(day(n.date)) + '</div>' +
-      '<div class="aj-scnote-text">' + escHTML(n.text) + '</div>' +
-      ajFilesHtml(n.files, 'scope', n.id, () => can) +
-      '<div class="aj-tjs">' + escHTML((n.src === 'schedule' ? 'Moved from the schedule' : (n.by && n.by.name) || '') + (n.editedBy ? ' · edited by ' + n.editedBy.name : '')) + '</div>' +
-      (can ? '<button type="button" class="aj-link aj-clip-text" data-aj-attach="scope" data-aj-attach-id="' + escAttr(n.id) + '" style="margin-top:6px">' + AJ_CLIP + 'Attach a file</button>' : '') +
-    '</div>').join('')
-    : '<div class="empty">' + (can ? 'No scope notes yet — add the first one below.' : 'No scope notes yet.') + '</div>';
 }
 
 // ---- Contacts ----
@@ -13694,6 +13641,15 @@ function ajSaveSchedule(next) {
     }
     if (e.target.id === 'aj-parked-toggle') { ajShowParked = !ajShowParked; ajRenderTasks(); return; }
     if (e.target.id === 'aj-tpl-open2') { ajTplOpen(ajTplState(p)); return; }
+    const tk = e.target.closest('[data-aj-tkind]');
+    if (tk) { ajSetTformKind(tk.getAttribute('data-aj-tkind') === 'scope'); return; }
+    if (e.target.id === 'aj-scope-add') {
+      if (ajTformId) ajTformReset();
+      ajSetTformKind(true);
+      document.getElementById('aj-tform').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('aj-tform-text').focus({ preventScroll: true });
+      return;
+    }
     if (e.target.id === 'aj-tform-cancel') { ajTformReset(); return; }
     if (e.target.id === 'aj-tform-delete') {
       const t = (AJ_BOARDS[p.code].tasks || []).find(x => x.id === ajTformId); if (!t) return;
@@ -13706,16 +13662,20 @@ function ajSaveSchedule(next) {
     }
     if (e.target.id === 'aj-tform-save') {
       const msg = document.getElementById('aj-tform-msg');
-      const text = document.getElementById('aj-tform-text').value.replace(/\s+/g, ' ').trim();
+      const scope = ajTformScope, raw = document.getElementById('aj-tform-text').value;
+      const text = scope ? raw.trim() : raw.replace(/\s+/g, ' ').trim();   // a scope item may run to several lines
       if (!text) { msg.textContent = 'Type the action item first.'; document.getElementById('aj-tform-text').focus(); return; }
       const email = document.getElementById('aj-tform-assignee').value;
       const u = (AJ_DIRECTORY || []).find(x => x.email === email);
-      const task = { id: ajTformId || '', text: text, phase: ajTformPhase, assignee: u ? { email: u.email, name: u.name } : null, due: document.getElementById('aj-tform-due').value || '' };
-      if (!ajTformId && ajTformFiles.length) task.files = ajTformFiles.slice();
+      const task = { id: ajTformId || '', text: text, phase: scope ? BOARD_SCOPE : ajTformPhase, assignee: u ? { email: u.email, name: u.name } : null, due: document.getElementById('aj-tform-due').value || '' };
+      const adding = !ajTformId;
+      if (adding && scope) task.date = ajToday();
+      if (adding && ajTformFiles.length) task.files = ajTformFiles.slice();
       msg.textContent = '';
       ajBoardPost({ mode: 'upsertTask', code: p.code, task: task }).then(out => {
         if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save.'; return; }
-        ajTformReset(); ajAdoptBoard(p.code, out.j.board);
+        ajTformReset(); if (adding && scope) ajSetTformKind(true);   // scope items tend to come several at a time
+        ajAdoptBoard(p.code, out.j.board);
         if (ajMove(p) && !ajTaskInView(task, ajMove(p))) ajShowParked = true;   // filed under another move — don't let it vanish
         ajRenderPane();
       });
@@ -13835,42 +13795,6 @@ function ajSaveSchedule(next) {
   document.getElementById('aj-att-q').addEventListener('input', ajAttRender);
   document.getElementById('aj-att-input').addEventListener('change', e => { const fl = Array.from(e.target.files || []); e.target.value = ''; ajAttUpload(fl); });
   document.getElementById('aj-saf-refresh').addEventListener('click', () => { if (ajCode) { ajLoadSafety(ajCode, true); ajRenderSafety(); } });
-  // Scope pane
-  const scPane = document.getElementById('aj-pane-scope');
-  const scOpen = e => {
-    const p = ajProj(); const row = e.target.closest('[data-aj-sc-edit]');
-    if (!p || !row || !ajCanScope(p)) return false;
-    const n = ((AJ_BOARDS[p.code] || {}).scopeNotes || []).find(x => x.id === row.getAttribute('data-aj-sc-edit'));
-    if (n) ajScformLoad(n);
-    return true;
-  };
-  scPane.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-aj-sc-edit]')) { e.preventDefault(); scOpen(e); } });
-  scPane.addEventListener('click', e => {
-    const p = ajProj(); if (!p) return;
-    if (ajAttachClick(e)) return;
-    if (scOpen(e)) return;
-    if (e.target.id === 'aj-scform-cancel') { ajScformReset(); return; }
-    const msg = document.getElementById('aj-scform-msg');
-    if (e.target.id === 'aj-scform-delete') {
-      if (!ajScformId || !confirm('Delete this scope note for everyone?')) return;
-      ajBoardPost({ mode: 'deleteScope', code: p.code, id: ajScformId }).then(out => {
-        if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not delete.'; return; }
-        ajScformReset(); ajAdoptBoard(p.code, out.j.board); ajRenderPane();
-      });
-      return;
-    }
-    if (e.target.id === 'aj-scform-save') {
-      const note = { id: ajScformId || '', date: document.getElementById('aj-scform-date').value, text: document.getElementById('aj-scform-text').value.trim() };
-      if (!ajScformId && ajScformFiles.length) note.files = ajScformFiles.slice();
-      if (!note.date) { msg.textContent = 'Pick the date.'; return; }
-      if (!note.text) { msg.textContent = 'Write the note first.'; document.getElementById('aj-scform-text').focus(); return; }
-      msg.textContent = '';
-      ajBoardPost({ mode: 'upsertScope', code: p.code, note: note }).then(out => {
-        if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save — check your connection.'; return; }
-        ajScformReset(); ajAdoptBoard(p.code, out.j.board); ajRenderPane();
-      });
-    }
-  });
   // Contacts pane
   const conPane = document.getElementById('aj-pane-contacts');
   conPane.addEventListener('click', e => {

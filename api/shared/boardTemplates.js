@@ -84,7 +84,10 @@ const START_CHECKLIST = {
 };
 const START_PHASES = Object.keys(START_CHECKLIST);
 
-const BOARD_PHASES = START_PHASES.concat(['1st move', '2nd move', '3rd move', 'General']);
+// 'Scope' holds the job's scope items — what needs to be done. The checklist sections
+// after it are the QC on how it gets done. Scope belongs to no move, so it always shows.
+const SCOPE_PHASE = 'Scope';
+const BOARD_PHASES = [SCOPE_PHASE].concat(START_PHASES, ['1st move', '2nd move', '3rd move', 'General']);
 
 // A job is in one move at a time (1, 2 or 3). Each checklist section belongs to a
 // move: the job start-up sections and '1st move' to the first, '2nd move' and
@@ -105,4 +108,4 @@ function templateItems(key) {
   return items ? items.map((text) => ({ phase: key, text })) : null;
 }
 
-module.exports = { BOARD_TEMPLATES, SECOND_MOVE_OLD, BOARD_PHASES, START_KEY, START_CHECKLIST, START_PHASES, MOVE_KEYS, moveOfPhase, templateItems };
+module.exports = { BOARD_TEMPLATES, SECOND_MOVE_OLD, SCOPE_PHASE, BOARD_PHASES, START_KEY, START_CHECKLIST, START_PHASES, MOVE_KEYS, moveOfPhase, templateItems };

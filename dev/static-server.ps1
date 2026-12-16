@@ -89,19 +89,20 @@ $boardJson = '{"id":"board:26-292-03","type":"project_board","code":"26-292-03",
   '{"id":"c4","role":"Saw cut","name":"","company":"Precision Cutting","phone":"469.555.0120","email":"","note":""}' +
   '],"summary":{"open":3,"done":3,"updatedAt":"' + $dm1 + 'T14:00:00Z"},"updatedAt":"' + $dm1 + 'T14:00:00Z"}'
 $script:board = $boardJson | ConvertFrom-Json
-$script:board | Add-Member -NotePropertyName scopeNotes -NotePropertyValue @(
-  [pscustomobject]@{ id = 'sn1'; date = $dm1; text = 'Stay off the west side - the crane path is staked. Don''t fine grade it until the steel is up.'; by = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; at = ($dm1 + 'T15:00:00Z') },
-  [pscustomobject]@{ id = 'sn2'; date = $dm3; text = 'Mass grading - 45,000 CY (was on the schedule ' + $dm3 + ' onward)'; by = [pscustomobject]@{ email = ''; name = 'Schedule' }; at = ($dm3 + 'T15:00:00Z'); src = 'schedule' }
+# Scope items: what needs to be done, in the 'Scope' section of the action items
+$script:board.tasks = @($script:board.tasks) + @(
+  [pscustomobject]@{ id = 'sn1'; text = 'Lime the west side - crane path included. Finish it before the steel goes up.'; phase = 'Scope'; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; date = $dm1; createdBy = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; createdAt = ($dm1 + 'T15:00:00Z'); updatedAt = ($dm1 + 'T15:00:00Z') },
+  [pscustomobject]@{ id = 'sn2'; text = 'Mass grading - 45,000 CY (was on the schedule ' + $dm3 + ' onward)'; phase = 'Scope'; assignee = $null; due = ''; done = $false; doneBy = $null; doneAt = ''; date = $dm3; createdBy = [pscustomobject]@{ email = ''; name = 'Schedule' }; createdAt = ($dm3 + 'T15:00:00Z'); updatedAt = ($dm3 + 'T15:00:00Z'); src = 'schedule' }
 )
-# Attachments (files from the job book hung on an action item or a scope note): two samples,
+# Attachments (files from the job book hung on an action item): two samples,
 # the files uploaded through the picker in this session, and the helpers the board modes use.
 $attMaria = [pscustomobject]@{ email = 'maria.lopez@earthbasics.net'; name = 'Maria Lopez' }
-($script:board.scopeNotes | Where-Object { $_.id -eq 'sn1' }) | Add-Member -NotePropertyName files -NotePropertyValue @([pscustomobject]@{ folder = 'Plans'; name = 'Site Takeoff.kmz'; by = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; at = ($dm1 + 'T15:00:00Z') })
+($script:board.tasks | Where-Object { $_.id -eq 'sn1' }) | Add-Member -NotePropertyName files -NotePropertyValue @([pscustomobject]@{ folder = 'Plans'; name = 'Site Takeoff.kmz'; by = [pscustomobject]@{ email = 'brian@earthbasics.net'; name = 'Brian Colin' }; at = ($dm1 + 'T15:00:00Z') })
 ($script:board.tasks | Where-Object { $_.id -eq 't4' }) | Add-Member -NotePropertyName files -NotePropertyValue @([pscustomobject]@{ folder = 'Geotech'; name = 'Soils Report.pdf'; by = $attMaria; at = ($dm1 + 'T16:00:00Z') })
 $script:extraFiles = [ordered]@{}
 $script:filesMode = 'ok'
 function Extra-Files-Json { $o = ''; foreach ($k in $script:extraFiles.Keys) { $v = $script:extraFiles[$k]; $o += ',{"name":' + (ConvertTo-Json $k -Compress) + ',"folder":' + (ConvertTo-Json ([string]$v.folder) -Compress) + ',"size":' + $v.size + ',"lastModified":"' + $v.at + '","contentType":"application/octet-stream"}' }; return $o }
-function Board-Item($target, $id) { if ($target -eq 'scope') { return ($script:board.scopeNotes | Where-Object { $_.id -eq $id } | Select-Object -First 1) }; return ($script:board.tasks | Where-Object { $_.id -eq $id } | Select-Object -First 1) }
+function Board-Item($target, $id) { return ($script:board.tasks | Where-Object { $_.id -eq $id } | Select-Object -First 1) }
 function Att-List($item) { if ($item -and $item.PSObject.Properties['files']) { return @($item.files) }; return @() }
 function Att-Add($item, $f, $me, $now) {
   $cur = @(Att-List $item)
@@ -425,6 +426,7 @@ while ($listener.IsListening) {
             if ($cur) { $cur.text = $t.text; $cur.phase = $t.phase; $cur.assignee = $t.assignee; $cur.due = $t.due; $cur.updatedAt = $now }
             else {
               $nt = [pscustomobject]@{ id = (New-BoardId); text = $t.text; phase = $t.phase; assignee = $t.assignee; due = $t.due; done = $false; doneBy = $null; doneAt = ''; createdBy = $me; createdAt = $now; updatedAt = $now }
+              if ($t.PSObject.Properties['date']) { $nt | Add-Member -NotePropertyName date -NotePropertyValue $t.date }
               if ($t.PSObject.Properties['files']) { foreach ($af in @($t.files)) { Att-Add $nt $af $me $now } }
               $script:board.tasks = @($script:board.tasks) + $nt
             }
@@ -467,17 +469,6 @@ while ($listener.IsListening) {
             else { $script:board.minutes = @($script:board.minutes) + [pscustomobject]@{ id = (New-BoardId); kind = $e.kind; date = $e.date; title = $e.title; body = $e.body; createdBy = $me; createdAt = $now; updatedAt = $now } }
           }
           'deleteMinutes' { $script:board.minutes = @($script:board.minutes | Where-Object { $_.id -ne $b.id }) }
-          'upsertScope' {
-            if (-not $script:board.PSObject.Properties['scopeNotes']) { $script:board | Add-Member -NotePropertyName scopeNotes -NotePropertyValue @() -Force }
-            $n = $b.note; $cur = $null; if ($n.id) { $cur = $script:board.scopeNotes | Where-Object { $_.id -eq $n.id } }
-            if ($cur) { $cur.date = $n.date; $cur.text = $n.text; $cur | Add-Member -NotePropertyName editedBy -NotePropertyValue $me -Force }
-            else {
-              $nn = [pscustomobject]@{ id = (New-BoardId); date = $n.date; text = $n.text; by = $me; at = $now }
-              if ($n.PSObject.Properties['files']) { foreach ($af in @($n.files)) { Att-Add $nn $af $me $now } }
-              $script:board.scopeNotes = @($script:board.scopeNotes) + $nn
-            }
-          }
-          'deleteScope' { $script:board.scopeNotes = @($script:board.scopeNotes | Where-Object { $_.id -ne $b.id }) }
           'setContacts' {
             # like the server: contacts that arrived after the form was opened (not in base) are kept
             $keep = @(); if ($b.PSObject.Properties['base']) { $keep = @($script:board.contacts | Where-Object { $cid = $_.id; (@($b.base) -notcontains $cid) -and (@($b.contacts | Where-Object { $_.id -eq $cid }).Count -eq 0) }) }

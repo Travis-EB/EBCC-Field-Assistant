@@ -37,7 +37,7 @@ const { movesOf, movesSaved, cleanMoves, spanOf, moveByDates, canSchedule, NOT_E
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 // What can go on a job's schedule. Anything else is read as a machine (the only
 // other kind there was before materials). Scope items were a kind until 2026-12:
-// they are dated notes on the job's Scope tab now (shared/board.js). A schedule
+// they are on the job's Scope/Action Items list now (shared/board.js). A schedule
 // never holds one any more — those already saved are moved across as the project
 // list is read, and one sent by an older copy of the app is turned into a note.
 const SCHEDULE_KINDS = ['machine', 'person', 'material'];
@@ -121,7 +121,7 @@ module.exports = async function (context, req) {
         const { resources } = await records.items.query(q, { partitionKey: DOC_PK }).fetchAll();
         resources.forEach((b) => { if (b && b.code) boards[String(b.code).toLowerCase()] = b.summary || null; });
       } catch (e) { context.log.warn('projects board join: ' + (e.message || e)); }
-      // Scope items still sitting on a schedule become Scope notes (a few jobs per request;
+      // Scope items still sitting on a schedule go to the job's action items (a few jobs per request;
       // the rest on the next). Whether or not that worked, the list never shows one.
       let moved = 0;
       for (const p of (doc.data || [])) {
@@ -340,7 +340,7 @@ module.exports = async function (context, req) {
         const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
         const raw = Array.isArray(body && body.schedule) ? body.schedule.slice(0, 300) : [];
         const schedule = [];
-        const scopeIn = [];   // scope items from an older copy of the app: they go to the Scope tab instead
+        const scopeIn = [];   // scope items from an older copy of the app: they go to its action items instead
         for (const it of raw) {
           if (!it || typeof it !== 'object') continue;
           const start = String(it.start || '');
