@@ -451,6 +451,27 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-clip svg { width: 17px; height: 17px; }
 .aj-link.aj-clip-text { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .aj-att-box { width: min(560px, 100%); }
+/* Attachments on an Extra Work Ticket, and the site photo picker */
+.ewt-att-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ewt-att-btns .btn { cursor: pointer; }
+.ewt-att-msg { font-size: 12.5px; font-weight: 600; color: var(--gray); line-height: 1.4; margin-top: 8px; }
+.ewt-att-msg:empty { display: none; }
+.ewt-att-msg.is-bad { color: var(--red); }
+.ewt-att-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--hairline); }
+.ewt-att-row:last-child { margin-bottom: 10px; }
+.ewt-att-thumb { width: 44px; height: 44px; border-radius: 8px; flex-shrink: 0; background: var(--light-gray); color: var(--gray); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ewt-att-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.ewt-att-thumb svg { width: 18px; height: 18px; }
+.ewt-att-main { flex: 1; min-width: 0; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--dark); text-align: left; cursor: pointer; }
+.ewt-att-main b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.ewt-att-main span { font-size: 12px; color: var(--gray); }
+.ewt-att-rm { flex-shrink: 0; width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 9px; background: none; color: var(--gray); font-size: 19px; line-height: 1; cursor: pointer; }
+.ewt-att-main .is-bad { color: var(--red); font-weight: 600; }
+.ewt-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 6px 0 12px; }
+.ewt-pick-ph { position: relative; aspect-ratio: 1; padding: 0; border: 3px solid transparent; border-radius: 10px; overflow: hidden; background: var(--light-gray); cursor: pointer; }
+.ewt-pick-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ewt-pick-ph.on { border-color: var(--orange); }
+.ewt-pick-ph.on::after { content: '\2713'; position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--orange); color: #fff; font-weight: 800; font-size: 15px; line-height: 24px; text-align: center; }
 .aj-match-box { width: min(440px, 100%); padding: 16px; }
 .aj-match-box h3 { margin: 0; font-size: 17px; }
 .aj-match-who { font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -3513,6 +3534,14 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 </section>
 
 
+<!-- The job's site photos, to pick from for an Extra Work Ticket -->
+<div class="aj-phv" id="ewt-pick" style="display:none" role="dialog" aria-modal="true" aria-label="Pick site photos">
+  <div class="aj-phv-box">
+    <div class="aj-phv-top"><div id="ewt-pick-title">Site photos</div><button type="button" class="btn btn-primary aj-mini" id="ewt-pick-close">Done</button></div>
+    <div id="ewt-pick-list"></div>
+  </div>
+</div>
+
 <section class="tab-content" id="tab-ewt">
 
 <div class="ewt-banner">
@@ -3575,6 +3604,18 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 <div class="ewt-section">
   <h3>Description of Work</h3>
   <textarea id="ewt-description" rows="5" placeholder="Describe the extra work performed…"></textarea>
+</div>
+
+<div class="ewt-section">
+  <h3>Attachments</h3>
+  <div class="ewt-hint">Photos and files that go out with the ticket. New photos are also filed in the job's Site Photos, and uploaded files in its job book.</div>
+  <div id="ewt-att-list"></div>
+  <div class="ewt-att-btns">
+    <label class="btn" id="ewt-att-new">New photos<input type="file" id="ewt-att-input" accept="image/*" multiple style="display:none"></label>
+    <button type="button" class="btn" id="ewt-att-photos">Site photos</button>
+    <button type="button" class="btn" id="ewt-att-files">Job book or other file</button>
+  </div>
+  <div id="ewt-att-msg" role="status" class="ewt-att-msg"></div>
 </div>
 
 <div class="ewt-section">
@@ -5327,6 +5368,7 @@ const EWT_LICENSE_NO = 'A692678';
 
 let ewtLabor = [{ desc:'', trade:'', reg:'', ot:'', sb:'' }];
 let ewtEquipment = [];
+let ewtFiles = [];   // attachments: [{ project, folder, name, size }] — files in a job book
 let ewtMaterials = [{ desc:'', qty:'', unit:'' }];
 
 // Units of measure common to dirt work / materials / trucking
@@ -5533,6 +5575,7 @@ document.getElementById('ewt-reset-btn').addEventListener('click', () => {
   ewtRenderLabor();
   ewtRenderEquipment();
   ewtRenderMaterials();
+  ewtFiles = []; ewtAttSay(''); ewtAttDraw();
   if (window.pfReady) pfShowJob('ewt', true);
 });
 
@@ -5554,6 +5597,7 @@ function ewtCollect() {
     acceptedBy: (window.ewtSignaturePad && window.ewtSignaturePad.isEmpty && window.ewtSignaturePad.isEmpty()) ? '' : (window.ewtSignaturePad ? window.ewtSignaturePad.getDataURL() : ''),
     printName: document.getElementById('ewt-print-name').value.trim(),
     title: document.getElementById('ewt-title').value.trim(),
+    attachments: ewtFiles.slice(),
   };
 }
 
@@ -5588,7 +5632,7 @@ function ewtRenderDrafts() {
     const when = d.savedAt ? new Date(d.savedAt).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     return '<div class="equipment-card" style="grid-template-areas:none;grid-template-columns:1fr auto;align-items:center">' +
       '<div style="min-width:0;grid-area:auto"><div class="name" style="word-break:break-word">' + escHTML(label) + '</div>' +
-      '<div class="rate">Saved ' + escHTML(when) + (t.date ? ' · ticket date ' + escHTML(t.date) : '') + (t.acceptedBy ? ' · signed' : '') + '</div></div>' +
+      '<div class="rate">Saved ' + escHTML(when) + (t.date ? ' · ticket date ' + escHTML(t.date) : '') + (t.acceptedBy ? ' · signed' : '') + ((t.attachments || []).length ? ' · ' + t.attachments.length + ' attached' : '') + '</div></div>' +
       '<div style="display:flex;gap:6px;align-items:center">' +
         '<button class="btn" data-ewt-draft-load="' + escAttr(d.id) + '">Load</button>' +
         '<button class="remove-btn" title="Delete draft" data-ewt-draft-del="' + escAttr(d.id) + '">&times;</button>' +
@@ -5610,6 +5654,8 @@ function ewtLoadDraft(t) {
     ? t.materials.map(r => Object.assign({ desc: '', qty: '', unit: '' }, r))
     : [{ desc: '', qty: '', unit: '' }];
   ewtRenderLabor(); ewtRenderEquipment(); ewtRenderMaterials();
+  ewtFiles = (Array.isArray(t.attachments) ? t.attachments : []).filter(f => f && f.project && f.name).map(f => Object.assign({ folder: '' }, f));
+  ewtAttSay(''); ewtAttDraw();
   if (window.ewtSignaturePad) {
     try {
       window.ewtSignaturePad.clear();
@@ -5620,7 +5666,7 @@ function ewtLoadDraft(t) {
 }
 document.getElementById('ewt-save-draft-btn').addEventListener('click', () => {
   const t = ewtCollect();  // includes the signature when one has been collected
-  if (!t.ticketNo && !t.customer && !t.jobNum && !t.description && !t.acceptedBy && !t.labor.length && !t.equipment.length && !t.materials.length) {
+  if (!t.ticketNo && !t.customer && !t.jobNum && !t.description && !t.acceptedBy && !t.labor.length && !t.equipment.length && !t.materials.length && !t.attachments.length) {
     alert('Nothing to save yet — fill in part of the ticket first.');
     return;
   }
@@ -5745,6 +5791,12 @@ document.getElementById('ewt-email-btn').addEventListener('click', async () => {
     alert('Check at least one recipient box (or add an email) before sending.');
     return;
   }
+  if (ewtAttBusy) { alert('Your photos are still uploading. Send the ticket when they are done.'); return; }
+  const sendBtn = document.getElementById('ewt-email-btn');
+  if (sendBtn.disabled) return;
+  const job = pfProject(t.jobNum), strays = t.attachments.filter(f => !job || f.project !== job.code);
+  if (strays.length && !confirm('These attachments are from another job, not the one on this ticket:\n' + strays.map(f => f.name + ' (' + f.project + ')').join('\n') + '\n\nSend them anyway?')) return;
+  const sending = on => { sendBtn.disabled = on; sendBtn.textContent = on ? 'Sending…' : 'Email Ticket'; };
 
   // Build the actual PDF so it can travel WITH the email (mailto: can't attach files).
   let pdf = null;
@@ -5763,6 +5815,7 @@ document.getElementById('ewt-email-btn').addEventListener('click', async () => {
   // 1) Best path: the server emails it from YOUR mailbox — recipients pre-filled,
   //    subject EWT-<date>, PDF attached, and the ticket recorded for the admin.
   if (pdf) {
+    sending(true);
     try {
       const res = await fetch('/api/send-ewt', {
         method: 'POST',
@@ -5779,16 +5832,25 @@ document.getElementById('ewt-email-btn').addEventListener('click', async () => {
             po: t.po, jobNum: t.jobNum, phase: t.phase,
             description: t.description, printName: t.printName, title: t.title,
             labor: t.labor, equipment: t.equipment, materials: t.materials,
-            signed: !!t.acceptedBy,
+            signed: !!t.acceptedBy, attachments: t.attachments.map(f => ({ project: f.project, folder: f.folder, name: f.name })),
           },
         }),
       });
       const out = await res.json().catch(() => null);
       if (res.ok && out && out.ok) {
-        alert('Sent ' + fname + ' to:\n' + recipients.join('\n'));
+        const n = (out.attached || 0) + (out.linked || []).length, links = (out.linked || []).length;
+        alert('Sent ' + fname + (n ? ' and ' + n + ' attachment' + (n === 1 ? '' : 's') : '') + ' to:\n' + recipients.join('\n') +
+          (links ? '\n\nToo big to attach, so ' + (links === 1 ? 'this one is a download link' : 'these are download links') + ' in the email:\n' + out.linked.join('\n') : ''));
         return;
       }
+      if (out && out.reason === 'attachment-missing') {
+        alert('Not sent. ' + (out.missing.length === 1 ? 'This attachment is' : 'These attachments are') + ' no longer in the job book:\n' + out.missing.join('\n') + '\n\nTake ' + (out.missing.length === 1 ? 'it' : 'them') + ' off the ticket, or attach ' + (out.missing.length === 1 ? 'it' : 'them') + ' again, then send.');
+        return;
+      }
+      if (out && out.reason === 'attachments-unreadable') { alert('Not sent. The attachments could not be read just now. Try again in a minute.'); return; }
     } catch (e) { /* offline or server unavailable — fall back below */ }
+    finally { sending(false); }
+    if (t.attachments.length && !confirm('The app could not send this ticket.\n\nYou can send the PDF from this device instead, but the ' + t.attachments.length + ' attachment' + (t.attachments.length === 1 ? '' : 's') + ' will not go with it. Go ahead without ' + (t.attachments.length === 1 ? 'it' : 'them') + '?')) return;
   }
 
   // 2) Fallback: device share sheet with the PDF attached (recipients added by hand).
@@ -10379,6 +10441,7 @@ function pfShowJob(k, fresh) {
   if (fresh || !f.job) f.job = v;
   const inp = document.getElementById(k + '-proj-combo');
   if (fresh || document.activeElement !== inp) f.combo.set(pfProject(v));
+  if (k === 'ewt') ewtAttDraw();
 }
 // typed = the job number was typed into Job #, rather than the project picked from the list:
 // then only blanks are filled, unless the form was on another job before.
@@ -10388,6 +10451,7 @@ function pfPick(k, p, typed) {
   f.job = p.code;
   const seq = f.seq = (f.seq || 0) + 1;
   pfPut(f.jobEl, p.code);
+  if (k === 'ewt') { ewtAttSay(''); ewtAttDraw(); }
   if (typed) f.combo.set(p);
   Object.keys(f.fields).forEach(n => {
     const id = f.fields[n], cur = document.getElementById(id).value.trim();
@@ -10486,6 +10550,114 @@ function pfLookup(k, code, seq) {
     else pfNote(k, st === 'look' ? 'Looking for the project information sheet…' : 'Reading the project information sheet. This can take half a minute, and only happens once per sheet. You can keep going.', 'busy');
   }).then(why => { fill(); end(why); });
 }
+// === Attachments on an Extra Work Ticket ===
+// ewtFiles points at files in the job's job book, which is where everything attached is
+// kept: new photos go into its Site Photos first (stamped and on the job map, like photos
+// added on the job's Photos tab), and outside files into the job book through the same
+// picker action items use. The server puts them in the email (api/shared/ticketFiles.js).
+const EWT_ATT_MAX = 20;
+const EWT_ATT_FIT = 2.5 * 1024 * 1024;   // about what one email carries next to the ticket PDF
+let ewtAttBusy = false;
+function ewtAttSay(msg, bad) { const el = document.getElementById('ewt-att-msg'); el.textContent = msg || ''; el.className = 'ewt-att-msg' + (bad ? ' is-bad' : ''); }
+function ewtAttHas(f, code) { return ewtFiles.some(x => x.project === code && ajSameFile(x, f)); }
+// Attaches one file. Returns what is wrong, or ''.
+function ewtAttAdd(code, f) {
+  if (ewtAttHas(f, code)) return '';
+  if (ewtFiles.length >= EWT_ATT_MAX) return 'That is the most files one ticket can carry (' + EWT_ATT_MAX + ').';
+  const known = [].concat((AJ_JBFILES[code] || {}).files || [], (AJ_PHOTOS[code] || {}).files || []).find(x => ajSameFile(x, f));
+  ewtFiles.push({ project: code, folder: f.folder || '', name: f.name, size: (known && known.size) || 0 });
+  ewtAttDraw();
+  return '';
+}
+function ewtAttDraw() {
+  const list = document.getElementById('ewt-att-list');
+  const now = pfProject(document.getElementById('ewt-job-num').value);
+  const photo = f => f.folder === AJ_PHOTO_FOLDER ? ajPhotoList(f.project).find(x => x.name === f.name) : null;
+  list.innerHTML = ewtFiles.map((f, i) => {
+    const ph = photo(f), other = !now || now.code !== f.project;
+    return '<div class="ewt-att-row"><div class="ewt-att-thumb">' + (ph && ph.url ? '<img src="' + escAttr(ph.url) + '" alt="">' : AJ_CLIP) + '</div>' +
+      '<button type="button" class="ewt-att-main" data-ewt-att-open="' + i + '" title="Open"><b>' + escHTML(ph ? (ph.note || 'Photo') + (ph.when ? ' · ' + ph.when : '') : f.name) + '</b>' +
+        '<span>' + escHTML([jbFolderLabel(f.folder || ''), f.size ? jbFmtSize(f.size) : ''].filter(Boolean).join(' · ')) + '</span>' +
+        (other ? ' <span class="is-bad">From another job: ' + escHTML(f.project) + '</span>' : '') + '</button>' +
+      '<button type="button" class="ewt-att-rm" data-ewt-att-rm="' + i + '" title="Take it off the ticket" aria-label="Take it off the ticket">&times;</button></div>';
+  }).join('') + (ewtFiles.reduce((n, f) => n + (f.size || 0), 0) > EWT_ATT_FIT ? '<div class="ewt-hint">This is more than one email can carry, so the biggest files will go as download links in the email. The links work for 30 days and need no sign-in.</div>' : '');
+  // a draft opened on another day: its photos' pictures and captions are not here yet
+  new Set(ewtFiles.filter(f => f.folder === AJ_PHOTO_FOLDER && !AJ_PHOTOS[f.project]).map(f => f.project)).forEach(c => ajLoadPhotos(c).then(ewtAttDraw));
+}
+// The project on the ticket; says so when there is none, as files need a job book to be in.
+function ewtAttJob() {
+  const p = pfProject(document.getElementById('ewt-job-num').value);
+  if (p) { ewtAttSay(''); return p; }
+  ewtAttSay('Pick the project at the top of the ticket first. Attachments are kept with the job.', true);
+  return null;
+}
+async function ewtAttNewPhotos(files) {
+  const p = ewtAttJob(); if (!p || !files.length || ewtAttBusy) return;
+  const room = EWT_ATT_MAX - ewtFiles.length;
+  if (files.length > room) { ewtAttSay(room > 0 ? 'Only ' + room + ' more will fit on this ticket. Pick fewer photos.' : 'This ticket already carries the most files it can (' + EWT_ATT_MAX + ').', true); return; }
+  ewtAttBusy = true; ewtAttSay('');
+  const st = document.getElementById('ewt-att-msg');
+  let saved = [];
+  try { saved = await ajPhotosUpload(p.code, files, { status: st }); } catch (e) {}
+  ewtAttBusy = false;
+  saved.forEach(name => ewtAttAdd(p.code, { folder: AJ_PHOTO_FOLDER, name: name }));
+  if (saved.length < files.length) ewtAttSay((files.length - saved.length) + ' of ' + files.length + ' photo' + (files.length === 1 ? '' : 's') + ' could not be read or saved. Try ' + (files.length - saved.length === 1 ? 'it' : 'those') + ' again.', true);
+  else ewtAttSay('');
+}
+// The site photo picker: the job's photos by day, newest first. A tap attaches one, another takes it off.
+let ewtPickCode = '';
+function ewtPickDraw() {
+  const box = document.getElementById('ewt-pick-list'), c = AJ_PHOTOS[ewtPickCode];
+  const n = ewtFiles.filter(f => f.project === ewtPickCode && f.folder === AJ_PHOTO_FOLDER).length;
+  document.getElementById('ewt-pick-title').textContent = 'Site photos' + (n ? ' · ' + n + ' on this ticket' : ': tap the ones to attach');
+  if (!c || c.loading) { box.innerHTML = '<div class="empty">Loading…</div>'; return; }
+  const all = ajPhotoList(ewtPickCode);
+  if (!all.length) { box.innerHTML = '<div class="empty">' + (c.error ? 'The photos could not be loaded. Check your connection and try again.' : 'This job has no site photos yet. Use New photos to take or add some.') + '</div>'; return; }
+  const days = []; all.forEach(x => { if (!days.includes(x.day)) days.push(x.day); });
+  box.innerHTML = days.map(d => '<div class="aj-glabel">' + escHTML(d ? ajFmt(d, true) : 'No date') + '</div><div class="ewt-pick-grid">' + all.filter(x => x.day === d).map(x => {
+    const on = ewtAttHas({ folder: AJ_PHOTO_FOLDER, name: x.name }, ewtPickCode);
+    return '<button type="button" class="ewt-pick-ph' + (on ? ' on' : '') + '" data-ewt-pick="' + escAttr(x.name) + '" aria-pressed="' + on + '" aria-label="' + escAttr((x.note || 'Photo') + ' ' + x.when) + '" title="' + escAttr([x.note, x.when].filter(Boolean).join(' · ')) + '"><img src="' + escAttr(x.url) + '" alt="" loading="lazy"></button>';
+  }).join('') + '</div>').join('');
+}
+function ewtPickClose() { ewtPickCode = ''; document.getElementById('ewt-pick').style.display = 'none'; }
+(function () {
+  const pick = document.getElementById('ewt-pick'), input = document.getElementById('ewt-att-input');
+  document.body.appendChild(pick);
+  document.body.appendChild(document.getElementById('aj-att'));   // the file picker sat inside the Schedule tab, out of sight from this one
+  document.getElementById('ewt-att-new').addEventListener('click', e => { if (e.target !== input && (ewtAttBusy || !ewtAttJob())) e.preventDefault(); });
+  input.addEventListener('change', () => { const fl = Array.from(input.files || []); input.value = ''; ewtAttNewPhotos(fl); });
+  document.getElementById('ewt-att-photos').addEventListener('click', () => {
+    const p = ewtAttJob(); if (!p) return;
+    ewtPickCode = p.code; pick.style.display = '';
+    const loading = ajLoadPhotos(p.code); ewtPickDraw(); loading.then(() => { if (ewtPickCode === p.code) ewtPickDraw(); });
+  });
+  document.getElementById('ewt-att-files').addEventListener('click', () => {
+    const p = ewtAttJob(); if (!p) return;
+    ajAttOpen({
+      code: p.code, title: 'Attach to this ticket',
+      skip: f => f.folder === AJ_PHOTO_FOLDER,   // those are picked by sight, under Site photos
+      has: f => ewtAttHas(f, p.code),
+      pick: f => { const why = ewtAttAdd(p.code, f); return Promise.resolve({ ok: !why, error: why }); },
+    });
+  });
+  pick.addEventListener('click', e => {
+    if (e.target === pick || e.target.id === 'ewt-pick-close') { ewtPickClose(); return; }
+    const b = e.target.closest('[data-ewt-pick]'); if (!b) return;
+    const f = { folder: AJ_PHOTO_FOLDER, name: b.getAttribute('data-ewt-pick') };
+    if (ewtAttHas(f, ewtPickCode)) { ewtFiles = ewtFiles.filter(x => !(x.project === ewtPickCode && ajSameFile(x, f))); ewtAttDraw(); }
+    else { const why = ewtAttAdd(ewtPickCode, f); if (why) { alert(why); return; } }
+    const on = ewtAttHas(f, ewtPickCode); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const n = ewtFiles.filter(x => x.project === ewtPickCode && x.folder === AJ_PHOTO_FOLDER).length;
+    document.getElementById('ewt-pick-title').textContent = 'Site photos' + (n ? ' · ' + n + ' on this ticket' : ': tap the ones to attach');
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ewtPickCode) ewtPickClose(); });
+  document.getElementById('ewt-att-list').addEventListener('click', e => {
+    const rm = e.target.closest('[data-ewt-att-rm]'), op = e.target.closest('[data-ewt-att-open]');
+    if (rm) { ewtFiles.splice(+rm.getAttribute('data-ewt-att-rm'), 1); ewtAttDraw(); }
+    else if (op) { const f = ewtFiles[+op.getAttribute('data-ewt-att-open')]; if (f) ajFileOpen(f.project, f); }
+  });
+})();
+
 Object.keys(PF).forEach(k => {
   const f = PF[k];
   f.job = document.getElementById(f.jobEl).value.trim();
@@ -10495,7 +10667,7 @@ Object.keys(PF).forEach(k => {
   document.getElementById(f.jobEl).addEventListener('input', () => {
     if (pfBusy) return;
     const p = pfProject(document.getElementById(f.jobEl).value);
-    if (p) pfPick(k, p, true); else { f.combo.set(null); f.seq = (f.seq || 0) + 1; pfNote(k, ''); }
+    if (p) pfPick(k, p, true); else { f.combo.set(null); f.seq = (f.seq || 0) + 1; pfNote(k, ''); if (k === 'ewt') ewtAttDraw(); }
   });
 });
 window.pfReady = true;
@@ -12717,10 +12889,12 @@ async function ajUploadOriginal(code, file, name) {
 // stamped copy under the job's Site Photos folder, named by the day it was taken;
 // save the original beside it; then put its record on the photo log. A photo with
 // GPS in it lands on the job map by itself.
-function ajPhotosUpload(code, fileList) {
+// opts.status = where to say how it is going (default: the Photos tab). Resolves to the
+// names of the photos saved.
+function ajPhotosUpload(code, fileList, opts) {
   const files = Array.from(fileList || []).filter(f => f && ((f.type && f.type.indexOf('image/') === 0) || AJ_PHOTO_RE.test(f.name || '')));
-  const st = document.getElementById('aj-ph-status');
-  if (!files.length) { st.textContent = 'No images picked.'; return Promise.resolve(); }
+  const st = (opts && opts.status) || document.getElementById('aj-ph-status'), saved = [];
+  if (!files.length) { st.textContent = 'No images picked.'; return Promise.resolve(saved); }
   const stamp = Date.now();
   let done = 0, failed = 0, placed = 0, noOrig = 0;
   const one = (file, i) => ajPhotoExif(file).then(exif => {
@@ -12733,7 +12907,7 @@ function ajPhotosUpload(code, fileList) {
         body: JSON.stringify({ project: code, name: name, folder: AJ_PHOTO_FOLDER, contentType: 'image/jpeg', data: dataUrl.slice(dataUrl.indexOf(',') + 1) }) })
         .then(r => r.json().then(j => { if (!(r.ok && j && j.ok)) throw new Error((j && j.error) || 'upload'); }))
     ).then(() => {
-      done++;
+      done++; saved.push(name);
       if (exif.lat != null) placed++;
       return ajUploadOriginal(code, file, origName);
     }).then(kept => {
@@ -12749,7 +12923,7 @@ function ajPhotosUpload(code, fileList) {
     st.textContent = (failed ? (done + ' saved, ' + failed + ' could not be read or saved — try those again.') : done + ' photo' + (done === 1 ? '' : 's') + ' saved, stamped with the date and time.') +
       (noOrig ? ' ' + noOrig + ' original' + (noOrig === 1 ? '' : 's') + ' could not be kept (the stamped cop' + (noOrig === 1 ? 'y is' : 'ies are') + ' saved).' : '') +
       (done ? ' ' + (placed === done ? (done === 1 ? 'It is' : 'All are') + ' on the job map from the photo\'s GPS.' : placed ? placed + ' went on the job map from their GPS; open the others to place them.' : 'No GPS in ' + (done === 1 ? 'it' : 'them') + ' — open a photo to place it on the job map.') : '');
-    return ajLoadPhotos(code, true).then(() => { ajPhotosChanged(code); if (typeof jbLoadProjects === 'function') jbLoadProjects(); });
+    return ajLoadPhotos(code, true).then(() => { ajPhotosChanged(code); if (typeof jbLoadProjects === 'function') jbLoadProjects(); return saved; });
   });
 }
 // ---- Contacts from the project information sheet ----
@@ -12885,7 +13059,8 @@ function ajFileOpen(code, f) {
     alert('"' + f.name + '" could not be opened — it may have been deleted from this job\'s job book.');
   });
 }
-// The picker. ajAtt = { code, title, has(f), pick(f) -> Promise<{ ok, error }> }
+// The picker. ajAtt = { code, title, has(f), pick(f) -> Promise<{ ok, error }>, skip(f)? }
+// (skip = leave a file off the list). Action items and Extra Work Tickets use it.
 let ajAtt = null;
 function ajAttOpen(o) {
   ajAtt = o;
@@ -12922,7 +13097,7 @@ function ajAttRender() {
   const q = document.getElementById('aj-att-q').value.trim().toLowerCase();
   // The job book's folders in their usual order, then anything else, then Unsorted.
   const rank = id => { const i = JB_FOLDERS.findIndex(x => x.id === id); return id === '' ? 999 : i < 0 ? 998 : i; };
-  const files = c.files.filter(f => !q || (f.name + ' ' + jbFolderLabel(f.folder || '')).toLowerCase().includes(q))
+  const files = c.files.filter(f => !(o.skip && o.skip(f))).filter(f => !q || (f.name + ' ' + jbFolderLabel(f.folder || '')).toLowerCase().includes(q))
     .sort((a, b) => rank(a.folder || '') - rank(b.folder || '') || String(a.folder || '').localeCompare(String(b.folder || '')) || String(a.name).localeCompare(String(b.name)));
   list.innerHTML = files.length ? files.map(f =>
     '<div class="aj-att-row"><div>' +

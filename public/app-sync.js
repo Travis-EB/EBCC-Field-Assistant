@@ -875,6 +875,7 @@
         po: t.po || '', jobNum: t.jobNum || '', phase: t.phase || '',
         description: t.description || '', printName: t.printName || '', title: t.title || '',
         labor: t.labor || [], equipment: t.equipment || [], materials: t.materials || [],
+        attachments: (t.attachments || []).map(function (f) { return { project: f.project, folder: f.folder || '', name: f.name }; }),   // files in a job book
         signed: !!t.acceptedBy,   // the signature image itself is inside the PDF
         pdf: d.pdf || ''
       };
@@ -1460,9 +1461,19 @@
         ((x.pdf || x.pdfBlob)
           ? ' <button type="button" data-ewt-pdf="' + i + '" style="margin-left:6px;padding:2px 10px;border-radius:99px;border:none;background:var(--soft,#f4f5f7);color:var(--ink,#23272e);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer">Open PDF</button>'
           : ' <button type="button" data-ewt-rebuild="' + i + '" title="The original PDF was lost before it reached storage — rebuild it from the ticket data (signature not included)" style="margin-left:6px;padding:2px 10px;border-radius:99px;border:1px dashed var(--border,#e9ebee);background:transparent;color:var(--gray,#8b919b);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer">Rebuild PDF</button>') +
-        '<br><span style="color:var(--gray)">' + esc((x.description || '').slice(0, 140)) + '</span></div>';
+        '<br><span style="color:var(--gray)">' + esc((x.description || '').slice(0, 140)) + '</span>' +
+        ((x.attachments || []).length ? '<div class="aj-files">' + x.attachments.map(function (f, n) {
+          return '<span class="aj-file"><button type="button" class="aj-file-open" data-ewt-file="' + i + ':' + n + '" title="Open"><span>' + esc(f.name) + '</span></button></span>';
+        }).join('') + '</div>' : '') + '</div>';
     }).join('');
   }
+  // A ticket's attachment, opened from its job book (admin drill-down)
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-ewt-file]') : null;
+    if (!b) return;
+    var at = b.getAttribute('data-ewt-file').split(':'), rec = ADMIN_EWT_CACHE[+at[0]], f = rec && (rec.attachments || [])[+at[1]];
+    if (f) window.ajFileOpen(f.project, f);
+  });
   function openPdfBytes(bytes) {
     var blob = new Blob([bytes], { type: 'application/pdf' });
     window.open(URL.createObjectURL(blob), '_blank');

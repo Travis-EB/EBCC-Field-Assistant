@@ -308,7 +308,12 @@ while ($listener.IsListening) {
         $ticketCounter++
         $json = '{"number":' + $ticketCounter + '}'
       } elseif ($path -eq '/api/send-ewt') {
-        $json = '{"ok":true,"sent":true}'
+        # like the server: attached, with one named *big* going as a link and one named *gone* stopping it
+        $re = New-Object IO.StreamReader($req.InputStream); $eb = ($re.ReadToEnd() | ConvertFrom-Json); $re.Close()
+        $script:lastEwt = $eb.ticket
+        $ea = @(); if ($eb.ticket.PSObject.Properties['attachments']) { $ea = @($eb.ticket.attachments | Where-Object { $_ }) }
+        $big = @($ea | Where-Object { $_.name -like '*big*' } | ForEach-Object { '"' + $_.name + '"' }); $gone = @($ea | Where-Object { $_.name -like '*gone*' } | ForEach-Object { '"' + $_.name + '"' })
+        $json = if ($gone.Count) { '{"ok":false,"reason":"attachment-missing","missing":[' + ($gone -join ',') + ']}' } else { '{"ok":true,"sent":true,"attached":' + ($ea.Count - $big.Count) + ',"linked":[' + ($big -join ',') + ']}' }
       } elseif ($path -eq '/api/send-production') {
         $json = '{"ok":true,"sent":true,"recipients":["travis@earthbasics.net"],"archived":true}'
       } elseif ($path -eq '/api/send-jha') {

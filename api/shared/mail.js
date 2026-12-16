@@ -7,8 +7,9 @@
 const TENANT_ID = process.env.AAD_TENANT_ID || 'f95ee318-b7d4-49aa-b795-b188b614caca';
 
 // One primary attachment (fileName/pdfB64/contentType) plus optional extra
-// `attachments`: [{ name, contentType, b64 }] — e.g. ticket photos.
-async function sendGraphMail(context, { fromEmail, subject, text, recipients, fileName, pdfB64, contentType, attachments }) {
+// `attachments`: [{ name, contentType, b64 }] — e.g. ticket photos. `html` instead of
+// `text` sends an HTML body.
+async function sendGraphMail(context, { fromEmail, subject, text, html, recipients, fileName, pdfB64, contentType, attachments }) {
   const files = (Array.isArray(attachments) ? attachments : []).filter((a) => a && a.b64);
   if (pdfB64) files.unshift({ name: fileName, contentType: contentType || 'application/pdf', b64: pdfB64 });
   const clientId = process.env.AAD_CLIENT_ID;
@@ -42,7 +43,7 @@ async function sendGraphMail(context, { fromEmail, subject, text, recipients, fi
       body: JSON.stringify({
         message: {
           subject: subject,
-          body: { contentType: 'Text', content: text },
+          body: html ? { contentType: 'HTML', content: html } : { contentType: 'Text', content: text },
           toRecipients: recipients.map((r) => ({ emailAddress: { address: r } })),
           attachments: files.map((a) => ({
             '@odata.type': '#microsoft.graph.fileAttachment',
