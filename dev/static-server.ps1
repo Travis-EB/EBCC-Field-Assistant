@@ -479,6 +479,9 @@ while ($listener.IsListening) {
         }
         Board-Recompute
         $extra = ''; if ($added -ne $null) { $extra = ',"added":' + $added }
+        # who was emailed about a scope item (api/shared/notify.js); nothing is really sent here
+        if ($b.mode -eq 'toggleTask' -and $b.done -and (Board-Item 'task' $b.id).phase -eq 'Scope') { $extra += ',"told":{"kind":"done","to":["Brian Colin","Jason Bowers","Nick Cowles"],"ok":true}' }
+        if ($b.mode -eq 'upsertTask' -and $b.task.phase -eq 'Scope' -and $b.task.assignee) { $extra += ',"told":{"kind":"assigned","to":[' + (ConvertTo-Json ([string]$b.task.assignee.name)) + '],"ok":' + $(if ($b.task.text -like '*bounce*') { 'false' } else { 'true' }) + '}' }
         $json = '{"ok":true,"board":' + (Board-Json) + $extra + '}'
         if ($own) { $script:startBoards[[string]$b.code] = $script:board; $script:board = $mainBoard }
       } elseif ($path -eq '/api/project-contacts') {

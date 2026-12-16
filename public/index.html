@@ -519,6 +519,9 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-band > div { flex: 1 1 150px; min-width: 0; line-height: 1.3; }
 .aj-band b { display: block; font-size: 15px; }
 .aj-band span { font-size: 12.5px; color: var(--gray); }
+.aj-told { font-size: 12.5px; font-weight: 600; color: var(--green); margin: 8px 0; }
+.aj-told:empty { display: none; }
+.aj-told.is-bad { color: var(--red); }
 .aj-task.is-scope { border-left: 4px solid var(--orange); padding-left: 8px; }
 /* ABC Personnel Program tab */
 .abc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 8px; }
@@ -2745,6 +2748,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <div class="ewt-section aj-remind" id="aj-remind"></div>
       <div class="ewt-section">
         <div id="aj-tasks-head"></div>
+        <div id="aj-told" class="aj-told" role="status"></div>
         <div id="aj-tasks-list"></div>
       </div>
       <div class="ewt-section aj-form" id="aj-tform" style="display:none">
@@ -2761,6 +2765,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
           <label>Assigned to<select id="aj-tform-assignee"><option value="">— unassigned —</option></select></label>
           <label>Due <small>(optional)</small><input type="date" id="aj-tform-due"></label>
         </div>
+        <div id="aj-tform-tells" class="aj-tjs" style="display:none;white-space:normal;margin:0 0 10px">The person you assign gets an email. The job's project managers get one when it is checked off.</div>
         <div id="aj-tform-att" style="margin:0 0 10px">
           <button type="button" class="aj-link aj-clip-text" id="aj-tform-attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Attach a file</button>
           <div id="aj-tform-files"></div>
@@ -8839,6 +8844,27 @@ if (!lcState.meta.date) {
 })();
 
 // === Job Books: shared projects + files (visible to every signed-in user) ===
+// A link to a job (/?job=26-161-03, as in the scope item emails) opens its Scope/Action
+// Items once the projects are in. Remembered for a few minutes, so it still works when
+// the person has to sign in first.
+const JOB_LINK_KEY = 'ebcc_open_job';
+try {
+  const job = new URLSearchParams(location.search).get('job');
+  if (job) {
+    localStorage.setItem(JOB_LINK_KEY, JSON.stringify({ code: job.slice(0, 40), at: Date.now() }));
+    history.replaceState(null, '', location.pathname);
+  }
+} catch (e) {}
+function openLinkedJob() {
+  let link = null;
+  try { link = JSON.parse(localStorage.getItem(JOB_LINK_KEY) || 'null'); localStorage.removeItem(JOB_LINK_KEY); } catch (e) {}
+  if (!link || !(Date.now() - link.at < 15 * 60 * 1000)) return;
+  const p = (window.EBCC_PROJECTS || []).find(x => String(x.code).toLowerCase() === String(link.code).toLowerCase());
+  const tab = document.querySelector('.tab[data-tab="activejobs"]');
+  if (!p || !tab) return;
+  tab.click();
+  ajOpen(p.code, '', { tab: 'tasks' });
+}
 window.EBCC_PROJECTS = [];
 // Deleted projects (admins only). Deleting never destroys anything: the record and
 // every file are kept and "Restore" puts the project back.
@@ -8851,6 +8877,7 @@ function jbLoadProjects() {
   return fetch('/api/projects').then(r => r.ok ? r.json() : null).then(res => {
     if (!res || !res.projects) return;
     window.EBCC_PROJECTS = res.projects;
+    setTimeout(openLinkedJob, 0);
     window.EBCC_DELETED = Array.isArray(res.deleted) ? res.deleted : [];
     jbRenderList();
     if (typeof applyJobFuel === 'function') applyJobFuel();
@@ -11991,7 +12018,7 @@ function ajOpen(code, entryId, opts) {
   ajCode = code; ajEditing = false; ajEditId = null; ajDay = ajToday();
   ajTab = opts.tab || (entryId ? 'schedule' : ajTab) || 'schedule';
   ajOrigin = opts.origin || '';
-  ajTaskFilter = 'all'; ajTformReset(); ajShowParked = false; ajPhotoViewClose();
+  ajTaskFilter = 'all'; ajTformReset(); ajTold(null); ajShowParked = false; ajPhotoViewClose();
   document.getElementById('aj-move-status').textContent = '';
   document.getElementById('aj-home').style.display = 'none';
   document.getElementById('aj-detail').style.display = '';
@@ -12144,6 +12171,7 @@ function ajSetTformKind(scope) {
   document.getElementById('aj-tform-title').textContent = ajTformId ? (ajTformScope ? 'Edit scope action item' : 'Edit action item') : (ajTformScope ? 'Add a scope action item' : 'Add an action item');
   document.getElementById('aj-tform-text').placeholder = ajTformScope ? 'What needs to be done — e.g. Lime the entire site, crane path included' : 'What needs to happen';
   document.getElementById('aj-tform-phase-row').style.display = ajTformScope ? 'none' : '';
+  document.getElementById('aj-tform-tells').style.display = ajTformScope ? '' : 'none';
 }
 function ajTformReset() {
   ajTformId = null;
@@ -13090,6 +13118,15 @@ function ajCformOpen() {
   document.getElementById('aj-cform').style.display = '';
   document.getElementById('aj-cform').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+// Who was emailed about a scope item that was just added, assigned or checked off.
+let ajToldTimer = 0;
+function ajTold(told) {
+  const el = document.getElementById('aj-told'); if (!el) return;
+  clearTimeout(ajToldTimer);
+  el.className = 'aj-told' + (told && !told.ok ? ' is-bad' : '');
+  el.textContent = !told ? '' : told.ok ? 'Emailed ' + told.to.join(', ') + '.' : 'Saved, but the email to ' + told.to.join(', ') + ' did not go out. Let them know yourself.';
+  if (told && told.ok) ajToldTimer = setTimeout(() => { el.textContent = ''; }, 8000);
+}
 function ajTaskToggle(id, done) {
   const p = ajProj(); const b = p && AJ_BOARDS[p.code]; if (!b) return;
   const t = (b.tasks || []).find(x => x.id === id); if (!t) return;
@@ -13097,7 +13134,7 @@ function ajTaskToggle(id, done) {
   t.done = done; t.doneBy = done ? { email: ajMeEmail(), name: (window.EBCC_ME && window.EBCC_ME.name) || 'you' } : null; t.doneAt = done ? new Date().toISOString() : '';
   ajRenderPane();
   ajBoardPost({ mode: 'toggleTask', code: p.code, id: id, done: done }).then(out => {
-    if (out.ok) { ajAdoptBoard(p.code, out.j.board); ajRenderPane(); return; }
+    if (out.ok) { ajAdoptBoard(p.code, out.j.board); ajRenderPane(); if (ajCode === p.code) ajTold(out.j.told); return; }
     Object.assign(t, prev); ajRenderPane();
     alert((out.j && out.j.error) || 'Could not save — check your connection.');
   });
@@ -13685,6 +13722,10 @@ function ajSaveSchedule(next) {
         ajAdoptBoard(p.code, out.j.board);
         if (ajMove(p) && !ajTaskInView(task, ajMove(p))) ajShowParked = true;   // filed under another move — don't let it vanish
         ajRenderPane();
+        if (ajCode === p.code) {
+          ajTold(out.j.told);
+          if (out.j.told) document.getElementById('aj-told').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
       });
       return;
     }

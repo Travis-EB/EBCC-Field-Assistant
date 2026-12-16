@@ -46,6 +46,7 @@ const blob = require('../shared/blob');
 const { moveByDates, canSchedule } = require('../shared/schedule');
 const { readOps, findOp } = require('../shared/operators');
 const { listsOf } = require('../shared/checklists');
+const { newsOf, tell } = require('../shared/notify');
 const { LEN: CONTACT_LEN, CONTACT_CAP } = require('../shared/sheetContacts');
 
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -69,7 +70,8 @@ function cleanAssignee(a) {
   return { email, name: str(a.name, 80) || email };
 }
 
-// Returns { error, status } on a bad request, otherwise { added? }.
+// Returns { error, status } on a bad request, otherwise { added?, news? }. news = something
+// about a scope item other people are told of once it is saved (shared/notify.js).
 function apply(doc, body, me, now, admin, lists, sched) {
   let mode = String(body.mode || '');
   const locked = (t) => (isScopeItem(t) ? (sched ? '' : NOT_SCOPE) : (admin || mine(t, me) ? '' : NOT_YOURS));   // why this person may not change it
@@ -96,16 +98,18 @@ function apply(doc, body, me, now, admin, lists, sched) {
     const cur = t.id ? doc.tasks.find((x) => x.id === String(t.id)) : null;
     if (cur) {
       if (locked(cur)) return { error: locked(cur), status: 403 };
+      const before = Object.assign({}, cur);
       Object.assign(cur, { text, phase, assignee, due, updatedAt: now });
       if (date) cur.date = date;
+      return { news: newsOf(before, cur, now) };
     } else {
       if (doc.tasks.length >= CAP.tasks) return { error: 'Too many action items (max ' + CAP.tasks + ').', status: 400 };
       const fresh = { id: newId(), text, phase, assignee, due, done: false, doneBy: null, doneAt: '', createdBy: who(me), createdAt: now, updatedAt: now };
       if (date) fresh.date = date;
       cleanFiles(t.files).forEach((f) => attachFile(fresh, f, me, now));
       doc.tasks.push(fresh);
+      return { news: newsOf(null, fresh, now) };
     }
-    return {};
   }
   if (FILE_MODES.has(mode)) {
     if (body.target !== 'task' && body.target !== 'scope') return { error: 'Unknown target.', status: 400 };
@@ -151,9 +155,11 @@ function apply(doc, body, me, now, admin, lists, sched) {
     const id = str(body.id, 40);
     const t = doc.tasks.find((x) => x.id === id);
     if (!t) return { error: 'Action item not found.', status: 404 };
-    const done = !!body.done;
+    const done = !!body.done, before = Object.assign({}, t);
     t.done = done; t.doneBy = done ? who(me) : null; t.doneAt = done ? now : ''; t.updatedAt = now;
-    return {};
+    const news = done ? newsOf(before, t, now) : null;
+    if (news) t.doneToldAt = now;
+    return { news };
   }
   if (mode === 'setNotes') {
     doc.notes = str(body.notes, CAP.notes);
@@ -219,7 +225,7 @@ module.exports = async function (context, req) {
   if (me.role === 'disabled') return json(context, 403, { error: 'Account disabled.' });
 
   const method = (req.method || 'GET').toUpperCase();
-  const { records } = await getContainers();
+  const { records, users } = await getContainers();
 
   try {
     if (method === 'GET') {
@@ -312,6 +318,7 @@ module.exports = async function (context, req) {
           else await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
           const out = { ok: true, board: publicBoard(doc) };
           if (res.added != null) out.added = res.added;
+          if (res.news) { const told = await tell(context, users, res.news, p, me); if (told) out.told = told; }
           return json(context, 200, out);
         } catch (e) {
           if (e.code !== 412 && e.code !== 409) throw e; // raced another writer — retry
