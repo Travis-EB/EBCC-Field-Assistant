@@ -51,7 +51,7 @@ function planProjects(doc, rows) {
     // The same number twice in Clue is one job: the open entry counts, then the latest.
     list.sort((a, b) => (b.open - a.open) || b.at.localeCompare(a.at));
     const j = list[0], p = here.get(key);
-    if (new Set(list.filter((x) => x.open).map((x) => plain(x.name))).size > 1) out.twice.push({ code: j.code, names: list.filter((x) => x.open).map((x) => x.name) });
+    if (!list.some((x) => x.yard) && new Set(list.filter((x) => x.open).map((x) => plain(x.name))).size > 1) out.twice.push({ code: j.code, names: list.filter((x) => x.open).map((x) => x.name) });
     if (p) {
       let same = true;
       if (!j.open) { if (!p.archived) out.closedHere.push({ code: p.code, name: p.name }); }
@@ -59,7 +59,7 @@ function planProjects(doc, rows) {
       if (!p.state && j.state) { out.states.push({ code: p.code, name: p.name, state: j.state }); same = false; }
       if (same) out.same++;
     } else if (!j.open) out.left.closed++;
-    else if (j.yard) out.left.yards++;
+    else if (list.some((x) => x.yard)) out.left.yards++;
     else if (gone.has(key)) out.deleted.push({ code: j.code, name: j.name });
     else out.add.push({ code: j.code, name: j.name, state: j.state });
   });

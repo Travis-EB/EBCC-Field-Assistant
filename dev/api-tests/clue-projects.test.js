@@ -52,6 +52,7 @@ const codes = (xs) => xs.map((x) => x.code);
   });
   await ok('one number under two names in Clue is one job, and pointed out', async () => {
     await set([]); clue = [job('26-500-03', 'Phase A'), job('26-500-03', 'Phase B', { lastUpdatedUTC: '2026-12-09' }), job('26-500-03', 'Closed C', { status: 'closed', lastUpdatedUTC: '2026-12-10' })];
+    clue.push(job('00-001-03', 'TX Shop', { type: 'Shop', lastUpdatedUTC: '2026-12-11' }), job('00-001-03', 'DO NOT USE'));   // a shop's number is nobody's job
     const c = (await look()).clue; assert.deepStrictEqual([c.add.map((x) => x.name), c.twice], [['Phase B'], [{ code: '26-500-03', names: ['Phase B', 'Phase A'] }]]);
   });
   await ok('when Clue or the list changed since the preview, nothing is saved and the new one comes back', async () => {
