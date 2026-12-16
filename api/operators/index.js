@@ -8,13 +8,15 @@
 //   { mode:'upsert', operator:{ id?, name, rating, state, title, phone, email, active } }
 //   { mode:'remove', id }
 //   { mode:'clue', dryRun:true }   what Clue's people would change (shared/cluePeople.js):
-//         { clue: {…}, sig }. Saves nothing.
+//         { clue: {…}, sig }. Saves nothing. clue.cells = the cell numbers it would put
+//         on app accounts (shared/accountCells.js), saved along with the rest.
 //   { mode:'clue', sig }           do it. When it would not come out as the preview with
 //         that sig showed, nothing is saved and the new preview comes back with stale:true.
 //         Clue itself is only ever read.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { DOC_ID, DOC_PK, CAP, readOps, emptyOps, cleanOp, publicOp, nameKey, newId } = require('../shared/operators');
 const { readPeople, applyPeople, signPlan } = require('../shared/cluePeople');
+const { planCells, saveCells } = require('../shared/accountCells');
 
 const byName = (a, b) => String(a.name).localeCompare(String(b.name));
 
@@ -26,7 +28,7 @@ module.exports = async function (context, req) {
   catch (e) { context.log.error('operators ensureUser', e); return json(context, 500, { error: 'Server error.' }); }
   if (me.role === 'disabled') return json(context, 403, { error: 'Account disabled.' });
 
-  const { records } = await getContainers();
+  const { records, users } = await getContainers();
   const method = (req.method || 'GET').toUpperCase();
   const admin = isAdmin(me);
   const listOut = (doc) => ({
@@ -44,11 +46,12 @@ module.exports = async function (context, req) {
     if (!body || typeof body !== 'object') return json(context, 400, { error: 'Bad request.' });
     const mode = String(body.mode || '');
 
-    let people = null;
+    let people = null, cells = null;
     if (mode === 'clue') {
       const res = await readPeople();
       if (res.error) { context.log.warn('operators clue: ' + res.error); return json(context, 503, { error: res.error }); }
       people = res.users;
+      cells = planCells((await users.items.query('SELECT * FROM c').fetchAll()).resources, people);
     }
 
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -77,7 +80,7 @@ module.exports = async function (context, req) {
         if (!doc.data.some((x) => x.id === id)) return json(context, 404, { error: 'Not on the list.' });
         doc.data = doc.data.filter((x) => x.id !== id);
       } else if (mode === 'clue') {
-        out.clue = applyPeople(doc, people, now, me.email);
+        out.clue = Object.assign(applyPeople(doc, people, now, me.email), { cells });
         out.sig = signPlan(out.clue, doc);
         if (body.dryRun || String(body.sig || '') !== out.sig) {
           if (body.dryRun) out.dryRun = true; else out.stale = true;
@@ -90,6 +93,7 @@ module.exports = async function (context, req) {
       try {
         if (fresh) await records.items.create(doc);
         else await records.item(DOC_ID, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
+        if (mode === 'clue') await saveCells(users, cells, now);
         return json(context, 200, Object.assign(out, listOut(doc)));
       } catch (e) {
         if (e.code !== 412 && e.code !== 409) throw e;   // raced another writer — retry

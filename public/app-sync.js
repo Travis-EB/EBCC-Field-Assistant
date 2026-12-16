@@ -996,6 +996,14 @@
       return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
     }).join('') + '</select>';
   }
+  // Which states this person is a project manager for.
+  var ADM_PM = [['', 'No'], ['TX', 'Texas'], ['CA', 'California'], ['TX,CA', 'Texas + California']];
+  function admStates(a) { return (a || []).slice().sort().reverse().join(','); }   // 'TX,CA' | 'TX' | 'CA' | ''
+  function admPmSelect(u) {
+    return '<select data-pm-for="' + esc(u.id) + '" aria-label="Project manager">' + ADM_PM.map(function (o) {
+      return '<option value="' + o[0] + '"' + (admStates(u.pm) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>';
+  }
   function admRoleSelect(u) {
     return '<select data-role-for="' + esc(u.id) + '" aria-label="Role">' + ['admin', 'user', 'disabled'].map(function (r) {
       return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r + '</option>';
@@ -1090,12 +1098,14 @@
         chip('EWT', c.ewt_records) + chip('JHA', c.jha_records) + chip('Incidents', c.incident_reports) + chip('Tailgate talks', c.toolbox_records) +
         chip('Spreads', (c.cpy_posts || 0) + (c.flat_posts || 0)) +
         chip('Calcs', (c.lime_posts || 0) + (c.flexbase_posts || 0));
-      var badge = u.role === 'admin' ? '<span class="adm-badge">Admin</span>' : (u.role === 'disabled' ? '<span class="adm-badge off">Disabled</span>' : '');
+      var badge = u.role === 'admin' ? '<span class="adm-badge">Admin</span>' : (u.role === 'disabled' ? '<span class="adm-badge off">Disabled</span>' : '') +
+        ((u.pm || []).length ? '<span class="adm-badge">PM ' + esc(admStates(u.pm).replace(',', ' + ')) + '</span>' : '');
       return '<div class="adm-user-card' + (u.role === 'disabled' ? ' is-off' : '') + '" role="button" tabindex="0" data-view-for="' + esc(u.id) + '">' +
         '<div class="adm-avatar' + (admActiveToday(u) ? ' live' : '') + '">' + esc(admInitials(u)) + '</div>' +
         '<div style="min-width:0">' +
           '<div class="adm-user-name">' + esc(u.name || u.email) + badge + '</div>' +
           '<div class="adm-user-email">' + esc(u.email) + '</div>' +
+          (u.role === 'disabled' ? '' : '<div class="adm-user-email">' + (u.phone ? esc(u.phone) : 'No cell number') + '</div>') +
           (chips ? '<div class="adm-chips">' + chips + '</div>' : '') +
           '<div class="adm-last">' + (chips ? '' : 'No records yet · ') + (admActiveToday(u) ? 'Active today · ' : 'Last active ') + esc(admLast(u)) + '</div>' +
         '</div>' +
@@ -1189,7 +1199,9 @@
               '<div class="adm-last" style="margin-top:3px">Last active ' + esc(admLast(u)) + '</div>' +
             '</div>' +
             '<div class="adm-actions"><label class="adm-role-label">Role</label>' + admRoleSelect(u) +
-              '<label class="adm-role-label" title="Whose job schedules this person can change: move dates, machines, people and materials">Edits schedules</label>' + admSchedSelect(u) + '</div>' +
+              '<label class="adm-role-label" title="Whose job schedules this person can change: move dates, machines, people and materials">Edits schedules</label>' + admSchedSelect(u) +
+              '<label class="adm-role-label" title="The state whose jobs this person is a project manager for">Project manager</label>' + admPmSelect(u) +
+              '<label class="adm-role-label" for="adm-cell">Cell</label><input type="tel" id="adm-cell" class="adm-cell" autocomplete="off" placeholder="None" value="' + esc(u.phone || '') + '">' + '</div>' +
           '</div>' +
           '<div class="adm-cats" role="tablist">' + cats.map(function (c) {
             return '<button type="button" role="tab" class="adm-cat' + (c.n ? '' : ' is-empty') + '" data-adm-cat="' + c.id + '">' + esc(c.label) + ' <b data-n="' + c.n + '">' + c.n + '</b></button>';
@@ -1220,6 +1232,27 @@
             if (out.error) { alert(out.error); schedSel.value = prevSched; } else { u.sched = (out.user && out.user.sched) || next; }
           })
           .catch(function () { alert('Could not change schedule editing — try again.'); schedSel.value = prevSched; });
+      });
+
+      var pmSel = box.querySelector('select[data-pm-for]');
+      pmSel.addEventListener('change', function () {
+        var was = admStates(u.pm), next = pmSel.value ? pmSel.value.split(',') : [];
+        apiFetch('/api/users', { method: 'PATCH', body: { userId: userId, pm: next } })
+          .then(function (r) { return r.json(); })
+          .then(function (out) {
+            if (out.error) { alert(out.error); pmSel.value = was; } else { u.pm = (out.user && out.user.pm) || next; }
+          })
+          .catch(function () { alert('Could not change project manager — try again.'); pmSel.value = was; });
+      });
+      var cellBox = document.getElementById('adm-cell');
+      cellBox.addEventListener('change', function () {
+        apiFetch('/api/users', { method: 'PATCH', body: { userId: userId, phone: cellBox.value } })
+          .then(function (r) { return r.json(); })
+          .then(function (out) {
+            if (out.error) { alert(out.error); cellBox.value = u.phone || ''; return; }
+            u.phone = (out.user && out.user.phone) || ''; cellBox.value = u.phone;
+          })
+          .catch(function () { alert('Could not save the cell number — try again.'); cellBox.value = u.phone || ''; });
       });
 
       var showCat = function (id) {

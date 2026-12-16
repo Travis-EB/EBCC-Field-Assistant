@@ -1,12 +1,16 @@
 // /api/users — ADMIN ONLY, except GET ?scope=directory (any signed-in user):
 // a names-and-emails list of active accounts, used to pick a job's foreman.
 // GET   -> list all users (id, email, name, role, lastActiveAt, counts).
+//          Each with phone + phoneSrc (cell number: 'clue' or 'manual') and pm.
 // PATCH -> { userId, role } where role in { admin, user, disabled }, and / or
+//          { userId, pm: ['TX','CA'] } — the states this person is a project manager for, and / or
+//          { userId, phone } — their cell ('' clears it), and / or
 //          { userId, sched: ['TX','CA'] } — the states whose schedules the user may
 //          change ([] = view only). Schedule editing is its own permission, not part
 //          of admin; an account nobody has set uses the default list in shared/schedule.js.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json, realName, contactName } = require('../shared/auth');
 const { schedStates, cleanStates } = require('../shared/schedule');
+const { cleanCell } = require('../shared/accountCells');
 
 const VALID_ROLES = new Set(['admin', 'user', 'disabled']);
 
@@ -50,7 +54,7 @@ module.exports = async function (context, req) {
         try { await users.items.upsert(u); } catch (e) { context.log.warn('name heal failed for ' + u.email, e); }
       }
       const out = resources.map((u) => ({
-        id: u.id, email: u.email, name: u.name, role: u.role, sched: schedStates(u),
+        id: u.id, email: u.email, name: u.name, role: u.role, sched: schedStates(u), pm: cleanStates(u.pm), phone: u.phone || '', phoneSrc: u.phoneSrc || '',
         createdAt: u.createdAt, lastActiveAt: u.lastActiveAt, counts: u.counts,
       }));
       out.sort((a, b) => (b.lastActiveAt || '').localeCompare(a.lastActiveAt || ''));
@@ -62,9 +66,13 @@ module.exports = async function (context, req) {
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch (_) { body = null; } }
       const hasRole = !!body && VALID_ROLES.has(body.role);
       const hasSched = !!body && Array.isArray(body.sched);
-      if (!body || !body.userId || (!hasRole && !hasSched) || (body.role != null && !hasRole)) {
-        return json(context, 400, { error: 'Body must be { userId, role } with a valid role, or { userId, sched }.' });
+      const hasPm = !!body && Array.isArray(body.pm);
+      const hasPhone = !!body && typeof body.phone === 'string';
+      if (!body || !body.userId || (!hasRole && !hasSched && !hasPm && !hasPhone) || (body.role != null && !hasRole)) {
+        return json(context, 400, { error: 'Body must be { userId, role } with a valid role, or { userId, sched }, { userId, pm } or { userId, phone }.' });
       }
+      const cell = hasPhone ? cleanCell(body.phone) : '';
+      if (hasPhone && body.phone.trim() && !cell) return json(context, 400, { error: 'Enter a ten-digit cell number, like (214) 555-0100.' });
       if (hasRole && body.userId === me.id && body.role !== 'admin') {
         return json(context, 400, { error: 'You cannot remove your own admin access.' });
       }
@@ -75,8 +83,10 @@ module.exports = async function (context, req) {
       } catch (e) { if (e.code === 404) return json(context, 404, { error: 'User not found.' }); throw e; }
       if (hasRole) target.role = body.role;
       if (hasSched) target.sched = cleanStates(body.sched);
+      if (hasPm) target.pm = cleanStates(body.pm);
+      if (hasPhone) { target.phone = cell; target.phoneSrc = cell ? 'manual' : ''; target.phoneAt = new Date().toISOString(); }
       const { resource } = await users.items.upsert(target);
-      return json(context, 200, { ok: true, user: { id: resource.id, role: resource.role, sched: schedStates(resource) } });
+      return json(context, 200, { ok: true, user: { id: resource.id, role: resource.role, sched: schedStates(resource), pm: cleanStates(resource.pm), phone: resource.phone || '', phoneSrc: resource.phoneSrc || '' } });
     }
 
     return json(context, 405, { error: 'Method not allowed.' });
