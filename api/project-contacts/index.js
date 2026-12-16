@@ -3,15 +3,20 @@
 //
 // A PDF in the job book's "Project Information" folder is read once (by Claude,
 // see shared/sheetContacts.js) and what it lists is merged into the contacts on
-// the job's board doc. The app calls this when a PDF lands in that folder and
-// when somebody opens the hub's Contacts tab, so sheets that were already in a
-// job book get read the first time anyone looks. Any signed-in user can set it
+// the job's board doc. What it says about the project itself — contractor, job
+// address, city, state — goes on the project record (project.info), which fills in
+// an Extra Work Ticket or Load Count. The app calls this when a PDF lands in that
+// folder, when somebody opens the hub's Contacts tab, and when a job with no details
+// yet is picked on one of those forms, so sheets that were already in a job book get
+// read the first time anyone looks. Any signed-in user can set it
 // off: the contacts come from the file, not from the caller, and a read only
 // ever adds to the list.
 //
-//   { code, mode:'check' }              -> { ok, pending:[{name,size}], sources }
-//        what is waiting to be read; reads nothing, costs nothing
-//   { code, mode:'read', name }         -> { ok, read:{name,found,added,updated}, board, pending:<n left> }
+//   { code, mode:'check' }              -> { ok, pending:[{name,size}], sources, info, files, reading }
+//        what is waiting to be read; reads nothing, costs nothing. info = the project's
+//        details so far (or null), files = how many PDFs are in the folder, reading =
+//        somebody else's read is running right now
+//   { code, mode:'read', name }         -> { ok, read:{name,found,added,updated}, board, info, pending:<n left> }
 //        reads that one file if it is waiting  (or { ok:false, error, name, pending } when the read fails)
 //   { code, mode:'read', name, force }  -> the same, even if it was read before (admin only)
 //
@@ -19,7 +24,7 @@
 // file name + size, so a file is paid for once however many people open the tab.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getJobBooksContainer, safeName, safeFileName } = require('../shared/blob');
-const { readDoc, findProject } = require('../shared/projects');
+const { readDoc, findProject, updateProject } = require('../shared/projects');
 const { DOC_PK, boardId, who, newId, emptyBoard, recompute, publicBoard } = require('../shared/board');
 const sheet = require('../shared/sheetContacts');
 const geotech = require('../shared/geotech');
@@ -88,13 +93,14 @@ module.exports = async function (context, req) {
     if (!p) return json(context, 404, { error: 'Project not found.' });
     let container;
     try { container = await getJobBooksContainer(); }
-    catch (e) { return json(context, 200, { ok: true, pending: mode === 'check' ? [] : 0, sources: [], reason: 'blob-not-configured' }); }
+    catch (e) { return json(context, 200, { ok: true, pending: mode === 'check' ? [] : 0, sources: [], info: sheet.publicInfo(p), files: 0, reason: 'blob-not-configured' }); }
     const files = await listSheets(container, p.code);
 
     if (mode === 'check') {
       const doc = await readBoard(records, p.code);
       const pending = process.env.ANTHROPIC_API_KEY ? pendingOf(files, doc, Date.now()) : [];
-      return json(context, 200, { ok: true, pending: pending.map((f) => ({ name: f.name, size: f.size })), sources: publicSources(doc) });
+      return json(context, 200, { ok: true, pending: pending.map((f) => ({ name: f.name, size: f.size })), sources: publicSources(doc),
+        info: sheet.publicInfo(p), files: files.length, reading: files.some((f) => sheet.isReading(sourcesOf(doc).find((s) => s.key === sheet.sourceKey(f)), Date.now())) });
     }
     if (mode !== 'read') return json(context, 400, { error: 'Unknown mode.' });
 
@@ -107,19 +113,25 @@ module.exports = async function (context, req) {
     const key = sheet.sourceKey(file);
 
     // ---- claim the file, so two people opening the tab at once pay for one read ----
-    let claimed = false, tries = 0;
+    // prior = the entry of a file whose contacts were filed before: this read is for the
+    // project's details only, unless an admin asked for the whole thing again
+    let claimed = false, tries = 0, infoTries = 0, prior = null;
     const before = await updateBoard(records, p.code, (doc) => {
       const cur = sourcesOf(doc).find((s) => s.key === key);
       claimed = force ? !sheet.isReading(cur, Date.now()) : sheet.isPending(cur, Date.now());
       if (!claimed) return false;
-      tries = force ? 1 : ((cur && cur.tries) || 0) + 1;
-      setSource(doc, { key, name: file.name, size: file.size, status: 'reading', at: new Date().toISOString(), by: who(me).name, tries });
+      prior = !force && sheet.contactsFiled(cur) ? cur : null;
+      tries = force ? 1 : prior ? cur.tries || 1 : ((cur && cur.tries) || 0) + 1;
+      infoTries = prior ? (cur.infoTries || 0) + 1 : 0;
+      const entry = { key, name: file.name, size: file.size, status: 'reading', at: new Date().toISOString(), by: who(me).name, tries };
+      if (prior) Object.assign(entry, { kept: true, infoTries, found: cur.found || 0, added: cur.added || 0, updated: cur.updated || 0 });
+      setSource(doc, entry);
     });
     const leftAfter = (doc) => pendingOf(files, doc, Date.now()).filter((f) => f.name !== file.name).length;
-    if (!claimed) return json(context, 200, { ok: true, read: null, board: publicBoard(before), pending: leftAfter(before) });
+    if (!claimed) return json(context, 200, { ok: true, read: null, board: publicBoard(before), info: sheet.publicInfo(p), pending: leftAfter(before) });
 
     // ---- read it ----
-    let found = null, error = '', final = false;
+    let found = null, info = null, error = '', final = false;
     try {
       if (file.size > sheet.MAX_BYTES) { final = true; throw new Error('the file is too big to be a contact sheet (over ' + Math.round(sheet.MAX_BYTES / 1024 / 1024) + ' MB)'); }
       let bytes = await container.getBlockBlobClient(safeName(p.code) + '/' + sheet.FOLDER + '/' + file.name).downloadToBuffer();
@@ -138,7 +150,8 @@ module.exports = async function (context, req) {
         if (e && e.code === 'PDF_PASSWORD') { final = true; throw new Error('the PDF needs a password to open'); }
         context.log.warn('project-contacts: page check skipped for ' + file.name + ': ' + (e.message || e));
       }
-      found = await sheet.readSheet(bytes, file.name, note, started + 38000);
+      const got = await sheet.readSheet(bytes, file.name, note, started + 38000);
+      found = got.contacts; info = got.info;
     } catch (e) {
       error = String((e && e.message) || e).slice(0, 200);
       context.log.warn('project-contacts read ' + p.code + ' / ' + file.name + ': ' + error);
@@ -146,18 +159,25 @@ module.exports = async function (context, req) {
 
     // ---- file the result ----
     const now = new Date().toISOString();
+    // The project's details first: were the entry below marked read and this then failed, they would be lost.
+    let after = p;
+    if (sheet.hasInfo(info)) after = (await updateProject(records, p.code, (x) => sheet.mergeInfo(x, info, file.lastModified))) || p;
     let result = { added: 0, updated: 0 };
     const doc = await updateBoard(records, p.code, (d) => {
-      if (found) {
+      if (prior) {   // contacts untouched; only whether the details have been taken changes
+        const entry = { key, name: file.name, size: file.size, status: 'done', at: prior.status === 'done' ? prior.at : now, by: prior.by || '', tries, infoTries: final ? 9 : infoTries, found: prior.found || 0, added: prior.added || 0, updated: prior.updated || 0 };
+        if (found) entry.info = true;
+        setSource(d, entry);
+      } else if (found) {
         result = sheet.mergeContacts(d, found, newId);
-        setSource(d, { key, name: file.name, size: file.size, status: 'done', at: now, by: who(me).name, tries, found: found.length, added: result.added, updated: result.updated });
+        setSource(d, { key, name: file.name, size: file.size, status: 'done', at: now, by: who(me).name, tries, found: found.length, added: result.added, updated: result.updated, info: true });
         if (result.added || result.updated) recompute(d, now);   // counts as an update to the job
       } else {
         setSource(d, { key, name: file.name, size: file.size, status: 'failed', at: now, by: who(me).name, tries: final ? 9 : tries, error });
       }
     });
-    if (!found) return json(context, 200, { ok: false, error: 'Could not read the contacts: ' + error + '.', name: file.name, board: publicBoard(doc), pending: leftAfter(doc) });
-    return json(context, 200, { ok: true, read: { name: file.name, found: found.length, added: result.added, updated: result.updated }, board: publicBoard(doc), pending: leftAfter(doc) });
+    if (!found) return json(context, 200, { ok: false, error: (prior ? 'Could not read the project information sheet: ' : 'Could not read the contacts: ') + error + '.', name: file.name, board: publicBoard(doc), info: sheet.publicInfo(after), pending: leftAfter(doc) });
+    return json(context, 200, { ok: true, read: { name: file.name, found: prior ? prior.found || 0 : found.length, added: result.added, updated: result.updated }, board: publicBoard(doc), info: sheet.publicInfo(after), pending: leftAfter(doc) });
   } catch (e) {
     context.log.error('project-contacts', e);
     return json(context, 500, { error: 'Server error.' });

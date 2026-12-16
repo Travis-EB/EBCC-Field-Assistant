@@ -506,8 +506,10 @@ while ($listener.IsListening) {
         # one sheet waiting; reading it takes a moment and adds five contacts, once.
         $rc = New-Object IO.StreamReader($req.InputStream); $cb = ($rc.ReadToEnd() | ConvertFrom-Json); $rc.Close()
         $sheetName = 'Project Information Sheet.pdf'
+        # what that sheet says about the project itself: fills in an Extra Work Ticket / Load Count
+        $sheetInfo = '{"contractor":"Harmonson Builders","address":"1200 Commerce Pkwy","city":"Prosper","state":"TX"}'
         $hasSrc = [bool]$script:board.PSObject.Properties['contactSources']
-        if ([string]$cb.code -ne '26-292-03') { $json = '{"ok":true,"pending":[],"sources":[]}' }
+        if ([string]$cb.code -ne '26-292-03') { $json = '{"ok":true,"pending":[],"sources":[],"info":null,"files":0,"reading":false}' }
         elseif ($cb.mode -eq 'read') {
           Start-Sleep -Milliseconds 1500
           $now = (Get-Date).ToUniversalTime().ToString('o'); $addedN = 0
@@ -523,10 +525,11 @@ while ($listener.IsListening) {
             if (-not $dup) { $sp | Add-Member -NotePropertyName id -NotePropertyValue (New-BoardId); $sp | Add-Member -NotePropertyName src -NotePropertyValue 'sheet'; $script:board.contacts = @($script:board.contacts) + $sp; $addedN++ }
           }
           $script:board | Add-Member -NotePropertyName contactSources -NotePropertyValue @([pscustomobject]@{ key = 'x'; name = $sheetName; size = 182000; status = 'done'; at = $now; by = 'Travis Pecoy'; found = 6; added = $addedN; updated = 0 }) -Force
-          $json = '{"ok":true,"read":{"name":"' + $sheetName + '","found":6,"added":' + $addedN + ',"updated":0},"pending":0,"board":' + (Board-Json) + '}'
+          $json = '{"ok":true,"read":{"name":"' + $sheetName + '","found":6,"added":' + $addedN + ',"updated":0},"pending":0,"info":' + $sheetInfo + ',"board":' + (Board-Json) + '}'
+          $script:projects.projects | Where-Object { $_.code -eq '26-292-03' } | ForEach-Object { $_ | Add-Member -NotePropertyName info -NotePropertyValue ($sheetInfo | ConvertFrom-Json) -Force }
         }
-        elseif ($hasSrc) { $json = '{"ok":true,"pending":[],"sources":[]}' }
-        else { $json = '{"ok":true,"pending":[{"name":"' + $sheetName + '","size":182000}],"sources":[]}' }
+        elseif ($hasSrc) { $json = '{"ok":true,"pending":[],"sources":[],"info":' + $sheetInfo + ',"files":1,"reading":false}' }
+        else { $json = '{"ok":true,"pending":[{"name":"' + $sheetName + '","size":182000}],"sources":[],"info":null,"files":1,"reading":false}' }
       } elseif ($path -eq '/api/projects' -and $req.HttpMethod -eq 'DELETE') {
         $json = '{"ok":true}'
       } elseif ($path -eq '/api/projects' -and $req.HttpMethod -eq 'POST') {

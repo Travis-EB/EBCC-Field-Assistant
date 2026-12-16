@@ -3519,6 +3519,11 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 
 <div class="ewt-section">
   <h3>Job Info</h3>
+  <div class="search-bar" style="margin:0 0 8px">
+    <input type="text" id="ewt-proj-combo" placeholder="Project — search name or job #…" aria-label="Project" autocomplete="off">
+    <div class="search-results" id="ewt-proj-results"></div>
+  </div>
+  <div class="aj-scan" id="ewt-proj-note" role="status" style="margin:0 0 10px" hidden></div>
   <div class="ewt-grid">
     <label>Ticket No <input type="text" id="ewt-ticket-no" placeholder="e.g. 20961" inputmode="numeric"></label>
     <label>Date <input type="date" id="ewt-date"></label>
@@ -3761,6 +3766,11 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 
 <div class="ewt-section">
   <h3>Day Info</h3>
+  <div class="search-bar" style="margin:0 0 8px">
+    <input type="text" id="lc-proj-combo" placeholder="Project — search name or job #…" aria-label="Project" autocomplete="off">
+    <div class="search-results" id="lc-proj-results"></div>
+  </div>
+  <div class="aj-scan" id="lc-proj-note" role="status" style="margin:0 0 10px" hidden></div>
   <div class="ewt-grid">
     <label>Source <input type="text" id="lc-source" autocomplete="off"></label>
     <label>Date <input type="date" id="lc-date"></label>
@@ -5526,6 +5536,7 @@ document.getElementById('ewt-reset-btn').addEventListener('click', () => {
   ewtRenderLabor();
   ewtRenderEquipment();
   ewtRenderMaterials();
+  if (window.pfReady) pfShowJob('ewt', true);
 });
 
 function ewtCollect() {
@@ -5593,6 +5604,7 @@ function ewtLoadDraft(t) {
   set('ewt-job-address', t.jobAddress); set('ewt-city', t.city); set('ewt-state', t.state);
   set('ewt-po', t.po); set('ewt-job-num', t.jobNum); set('ewt-phase', t.phase);
   set('ewt-description', t.description); set('ewt-print-name', t.printName); set('ewt-title', t.title);
+  if (window.pfReady) pfShowJob('ewt', true);
   ewtLabor = (t.labor && t.labor.length)
     ? t.labor.map(r => Object.assign({ desc: '', trade: '', reg: '', ot: '', sb: '' }, r))
     : [{ desc: '', trade: '', reg: '', ot: '', sb: '' }];
@@ -7936,6 +7948,7 @@ function lcRenderMeta() {
   document.getElementById('lc-checker').value        = lcState.meta.checker || '';
   document.getElementById('lc-contractor').value     = lcState.meta.contractor || '';
   document.getElementById('lc-job-num').value        = lcState.meta.jobNum || '';
+  if (window.pfReady) pfShowJob('lc', true);
 }
 
 [
@@ -8821,6 +8834,7 @@ function jbLoadProjects() {
     if (typeof ajRefresh === 'function') ajRefresh();
     const dl = document.getElementById('ewt-job-list');
     if (dl) dl.innerHTML = jbLiveProjects().map(p => '<option value="' + escAttr(p.code) + '">' + escHTML(p.name) + '</option>').join('');
+    if (window.pfReady) { pfShowJob('ewt'); pfShowJob('lc'); }
   }).catch(() => {});
 }
 
@@ -10273,6 +10287,123 @@ jbLoadProjects().then(() => {
     jbLoadProjects().then(applyJobFuel);
   });
 });
+
+// === Extra Work Ticket + Load Count: pick the project, and what its job already knows fills in ===
+// The contractor and the job's address, city and state come off the project information
+// sheet: the server reads the PDF in the job book's Project Information folder once
+// (/api/project-contacts) and keeps them on the project as `info`. A job whose sheet has
+// not been read for them yet is read when somebody picks it here. The Customer on a
+// ticket is the contractor. PO# is never filled in, only cleared when a ticket changes jobs.
+const PF = {
+  ewt: { jobEl: 'ewt-job-num', po: 'ewt-po', fields: { contractor: 'ewt-customer', address: 'ewt-job-address', city: 'ewt-city', state: 'ewt-state' }, words: { contractor: 'customer', address: 'job address', city: 'city', state: 'state' } },
+  lc: { jobEl: 'lc-job-num', fields: { contractor: 'lc-contractor' }, words: { contractor: 'contractor' } },
+};
+let pfBusy = false;   // this code is typing into the form, not the person
+function pfPut(id, v) {
+  const el = document.getElementById(id);
+  if (el.value === v) return;
+  el.value = v;
+  pfBusy = true;
+  try { el.dispatchEvent(new Event('input', { bubbles: true })); } finally { pfBusy = false; }   // the Load Count saves itself on input
+}
+function pfNote(k, msg, tone) {
+  const el = document.getElementById(k + '-proj-note');
+  el.className = 'aj-scan' + (tone ? ' is-' + tone : '');
+  el.textContent = msg; el.hidden = !msg;
+}
+function pfProject(code) {
+  const c = String(code || '').trim().toLowerCase();
+  return c ? (window.EBCC_PROJECTS || []).find(p => String(p.code).toLowerCase() === c) || null : null;
+}
+function pfAdoptInfo(code, info) { const p = pfProject(code); if (p && info) p.info = info; }
+// What the job knows. The state falls back to the one set on the project in Job Books.
+function pfDetails(p) {
+  const i = (p && p.info) || {};
+  return { contractor: i.contractor || '', address: i.address || '', city: i.city || '', state: i.state || (p && p.state) || '' };
+}
+const pfMissing = (k, p) => { const d = pfDetails(p); return Object.keys(PF[k].fields).filter(n => !d[n]); };
+// Puts the picker in step with the Job # on the form. fresh = the form now holds something
+// else altogether (a draft was loaded, or it was cleared).
+function pfShowJob(k, fresh) {
+  const f = PF[k], v = document.getElementById(f.jobEl).value.trim();
+  if (fresh) { f.seq = (f.seq || 0) + 1; pfNote(k, ''); }
+  if (fresh || !f.job) f.job = v;
+  const inp = document.getElementById(k + '-proj-combo');
+  if (fresh || document.activeElement !== inp) f.combo.set(pfProject(v));
+}
+// typed = the job number was typed into Job #, rather than the project picked from the list:
+// then only blanks are filled, unless the form was on another job before.
+function pfPick(k, p, typed) {
+  const f = PF[k], d = pfDetails(p);
+  const switched = !!f.job && f.job.toLowerCase() !== String(p.code).toLowerCase();
+  f.job = p.code;
+  const seq = f.seq = (f.seq || 0) + 1;
+  pfPut(f.jobEl, p.code);
+  if (typed) f.combo.set(p);
+  Object.keys(f.fields).forEach(n => {
+    const id = f.fields[n], cur = document.getElementById(id).value.trim();
+    if (d[n]) { if (!typed || switched || !cur || n === 'state') pfPut(id, d[n]); }
+    else if (switched) pfPut(id, '');   // the last job's customer must not stay on this one
+  });
+  if (switched && f.po) pfPut(f.po, '');   // nor its PO number
+  if (!pfMissing(k, p).length) { pfDone(k, p); return; }
+  pfLookup(k, p.code, seq);
+}
+function pfDone(k, p, why) {
+  const f = PF[k], miss = pfMissing(k, p).map(n => f.words[n]);
+  if (!miss.length) { pfNote(k, 'Filled in from the project information sheet. Check it before you send.', 'good'); return; }
+  const list = miss.length > 1 ? miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] : miss[0];
+  pfNote(k, (why || 'The project information sheet does not show everything.') + ' Fill in the ' + list + ' by hand.', '');
+}
+// The job has no details yet, or not all of them: see whether a sheet is waiting to be read.
+async function pfLookup(k, code, seq) {
+  const f = PF[k], here = () => f.seq === seq;
+  const ids = Object.keys(f.fields);
+  const was = {}; ids.forEach(n => { was[n] = document.getElementById(f.fields[n]).value; });
+  // Fills what has just been learned — but not a field somebody has typed in meanwhile.
+  const fill = () => {
+    if (!here()) return;
+    const d = pfDetails(pfProject(code));
+    ids.forEach(n => {
+      const el = document.getElementById(f.fields[n]);
+      if (!d[n] || el.value !== was[n] || document.activeElement === el) return;
+      pfPut(f.fields[n], d[n]); was[n] = d[n];
+    });
+  };
+  const end = (why) => { if (here()) pfDone(k, pfProject(code), why); };
+  if (!navigator.onLine) return end('You’re offline, so the project information sheet can’t be checked.');
+  pfNote(k, 'Looking for the project information sheet…', 'busy');
+  const c = await ajScanPost({ code: code, mode: 'check' });
+  if (!c.j || !c.j.ok) return end('The project information sheet could not be checked.');
+  pfAdoptInfo(code, c.j.info); fill();
+  let failed = false;
+  for (const file of (c.j.pending || []).slice(0, 3)) {   // newest first
+    if (!pfMissing(k, pfProject(code)).length) break;
+    if (here()) pfNote(k, 'Reading the project information sheet. This can take half a minute, and only happens once per sheet. You can keep going.', 'busy');
+    const j = (await ajScanPost({ code: code, mode: 'read', name: file.name })).j;
+    if (j && j.board) ajAdoptBoard(code, j.board);
+    if (j && j.info) pfAdoptInfo(code, j.info);
+    if (!j || !j.ok) failed = true;
+    fill();
+  }
+  end(failed ? 'The project information sheet could not be read.'
+    : c.j.reading ? 'The project information sheet is being read right now. Pick the project again in a minute, or carry on.'
+    : c.j.files === 0 ? 'There is no project information sheet (PDF) in this job’s Project Information folder.' : '');
+}
+Object.keys(PF).forEach(k => {
+  const f = PF[k];
+  f.job = document.getElementById(f.jobEl).value.trim();
+  f.combo = projCombo(k + '-proj-combo', k + '-proj-results', p => { if (p) pfPick(k, p); });
+  // Left without picking one: show the job the form is really on.
+  document.getElementById(k + '-proj-combo').addEventListener('blur', () => setTimeout(() => pfShowJob(k), 150));
+  document.getElementById(f.jobEl).addEventListener('input', () => {
+    if (pfBusy) return;
+    const p = pfProject(document.getElementById(f.jobEl).value);
+    if (p) pfPick(k, p, true); else { f.combo.set(null); f.seq = (f.seq || 0) + 1; pfNote(k, ''); }
+  });
+});
+window.pfReady = true;
+pfShowJob('ewt'); pfShowJob('lc');
 
 function jhaRenderList() {
   const list = document.getElementById('jha-list');
@@ -12502,6 +12633,7 @@ async function ajScanContacts(code, opts) {
       const out = await ajScanPost({ code: code, mode: 'read', name: name, force: !!opts.force });
       const j = out.j;
       if (j && j.board) ajAdoptBoard(code, j.board);
+      if (j && j.info) pfAdoptInfo(code, j.info);
       if (j && j.ok && j.read) { read++; last = name; added += j.read.added; updated += j.read.updated; found += j.read.found; }
       else if (!(j && j.ok)) failed = (j && j.error) || (navigator.onLine ? 'Could not read the contacts on “' + name + '”.' : 'You\'re offline — the sheet will be read next time.');
     }

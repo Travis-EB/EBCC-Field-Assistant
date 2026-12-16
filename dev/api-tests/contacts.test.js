@@ -1,5 +1,5 @@
 // End-to-end checks of copying a project information sheet's contacts into a
-// job's hub, against in-memory storage. The model call is replaced by a stand-in,
+// job's hub, and its project details (contractor, job address) onto the project, against in-memory storage. The model call is replaced by a stand-in,
 // so this spends nothing.
 // Run: node dev/api-tests/contacts.test.js api
 const assert = require('assert');
@@ -24,12 +24,13 @@ const pick = (c) => ({ role: c.role, name: c.name, company: c.company, phone: c.
 // ---- the stand-in for the model ----
 const calls = [];
 const answers = {};   // file name -> contacts | Error
+const details = {};   // file name -> what the sheet says about the project itself
 sheet.readSheet = async (pdf, fileName, note) => {
   calls.push({ fileName, note, bytes: pdf.length, pdf });
   await new Promise((r) => setTimeout(r, 30));
   const a = answers[fileName];
   if (a instanceof Error) throw a;
-  return sheet.cleanFound(a || []);
+  return { contacts: sheet.cleanFound(a || []), info: sheet.cleanInfo(details[fileName]) };
 };
 const SHEET1 = [
   { role: 'GC Superintendent', name: 'Dana Whitfield', company: 'Northgate Builders', phone: '(214) 555-0142', email: 'DWhitfield@northgate.example', note: 'Office 214-555-0100 · 400 Commerce St, Dallas TX' },
@@ -189,6 +190,91 @@ const SHEET1 = [
     assert.strictEqual(calls.length, n0);
     process.env.ANTHROPIC_API_KEY = 'test-key-not-real';
     assert.deepStrictEqual((await post('project-contacts', hand, { code: A, mode: 'check' })).body.pending.map((f) => f.name), ['Later.pdf']);
+  });
+
+  console.log('the project\'s own details');
+  const C = '26-800-03', D = '26-800-04';
+  const addJob = async (code) => { const d = (await h.records.item('projects', '__shared__').read()).resource; d.data.push({ code, name: 'JOB ' + code }); await h.records.items.upsert(d); };
+  const listed = async (code) => (await h.call('projects', hand, {})).body.projects.find((p) => p.code === code);
+  const PLACE = { contractor: 'Northgate Builders, Inc.', address: '1200 Commerce Pkwy', city: 'Prosper', state: 'Texas' };
+  const WANT = { contractor: 'Northgate Builders, Inc.', address: '1200 Commerce Pkwy', city: 'Prosper', state: 'TX' };
+  const four = (i) => i && { contractor: i.contractor, address: i.address, city: i.city, state: i.state };
+  await ok('one read takes the contacts and the details, and the project list carries them', async () => {
+    await addJob(C);
+    const none = (await post('project-contacts', hand, { code: C, mode: 'check' })).body;
+    assert.strictEqual(none.info, null); assert.strictEqual(none.files, 0); assert.strictEqual(none.reading, false);
+    await put(C, FOLDER, 'Sheet.pdf', await pdfOf(1));
+    answers['Sheet.pdf'] = SHEET1; details['Sheet.pdf'] = PLACE;
+    const n0 = calls.length;
+    const r = await post('project-contacts', hand, { code: C, mode: 'read', name: 'Sheet.pdf' });
+    assert.strictEqual(r.body.read.added, 4);
+    assert.deepStrictEqual(r.body.info, WANT);
+    assert.deepStrictEqual(four((await listed(C)).info), WANT);
+    const c = (await post('project-contacts', hand, { code: C, mode: 'check' })).body;
+    assert.deepStrictEqual(c.info, WANT); assert.strictEqual(c.files, 1); assert.strictEqual(c.pending.length, 0);
+    assert.strictEqual(calls.length, n0 + 1);
+  });
+  await ok('a newer sheet wins; blanks on it take nothing away; an older one only fills what is missing', async () => {
+    const p = {};
+    sheet.mergeInfo(p, sheet.cleanInfo({ contractor: 'First GC', address: '1 Old Rd', city: 'Dallas', state: 'TX' }), '2026-02-01T00:00:00.000Z');
+    sheet.mergeInfo(p, sheet.cleanInfo({ contractor: 'New GC' }), '2026-03-01T00:00:00.000Z');
+    assert.deepStrictEqual(sheet.publicInfo(p), { contractor: 'New GC', address: '1 Old Rd', city: 'Dallas', state: 'TX' });
+    sheet.mergeInfo(p, sheet.cleanInfo({ contractor: 'Older GC', address: '9 Older Rd', city: 'Plano', state: 'TX' }), '2026-01-01T00:00:00.000Z');
+    assert.deepStrictEqual(sheet.publicInfo(p), { contractor: 'New GC', address: '1 Old Rd', city: 'Dallas', state: 'TX' });
+    sheet.mergeInfo(p, sheet.cleanInfo({ address: 'SEC of Main & 1st', city: '', state: '' }), '2026-04-01T00:00:00.000Z');
+    assert.deepStrictEqual(sheet.publicInfo(p), { contractor: 'New GC', address: 'SEC of Main & 1st', city: '', state: '' }, 'a new street never sits beside the old city');
+  });
+  await ok('a sheet read before details were taken is read once more, for the details only', async () => {
+    await addJob(D);
+    await put(D, FOLDER, 'Old.pdf', await pdfOf(1));
+    answers['Old.pdf'] = SHEET1;
+    await post('project-contacts', hand, { code: D, mode: 'read', name: 'Old.pdf' });
+    // as it was left by the version before: no info mark — and an admin has since removed Dana
+    const id = require(path.join(apiDir, 'shared/board.js')).boardId(D);
+    const doc = (await h.records.item(id, '__shared__').read()).resource;
+    doc.contactSources.forEach((s) => { delete s.info; delete s.infoTries; });
+    doc.contacts = doc.contacts.filter((c) => c.name !== 'Dana Whitfield');
+    await h.records.items.upsert(doc);
+    assert.deepStrictEqual((await post('project-contacts', hand, { code: D, mode: 'check' })).body.pending.map((f) => f.name), ['Old.pdf']);
+    // the first try fails: the sheet still counts as read, and its contacts stay as they are
+    answers['Old.pdf'] = new Error('the AI took too long to answer');
+    const bad = (await post('project-contacts', hand, { code: D, mode: 'read', name: 'Old.pdf' })).body;
+    assert.strictEqual(bad.ok, false); assert.ok(/information sheet/.test(bad.error));
+    assert.deepStrictEqual(bad.board.contactSources.map((s) => [s.status, s.found]), [['done', 4]]);
+    answers['Old.pdf'] = SHEET1; details['Old.pdf'] = PLACE;
+    const r = (await post('project-contacts', hand, { code: D, mode: 'read', name: 'Old.pdf' })).body;
+    assert.deepStrictEqual(r.read, { name: 'Old.pdf', found: 4, added: 0, updated: 0 });
+    assert.deepStrictEqual(r.info, WANT);
+    assert.ok(!r.board.contacts.some((c) => c.name === 'Dana Whitfield'), 'somebody an admin removed does not come back');
+    assert.strictEqual((await post('project-contacts', hand, { code: D, mode: 'check' })).body.pending.length, 0);
+  });
+  await ok('that second read is given up on after two failures', async () => {
+    const S = (o) => Object.assign({ status: 'done', at: '2026-01-01T00:00:00.000Z', tries: 1 }, o);
+    const now = Date.now();
+    assert.strictEqual(sheet.isPending(S({}), now), true);
+    assert.strictEqual(sheet.isPending(S({ infoTries: 1 }), now), true);
+    assert.strictEqual(sheet.isPending(S({ infoTries: 2 }), now), false);
+    assert.strictEqual(sheet.isPending(S({ info: true }), now), false);
+    assert.strictEqual(sheet.isPending(S({ status: 'reading', kept: true, infoTries: 1, at: new Date(now).toISOString() }), now), false, 'being read now');
+    assert.strictEqual(sheet.isPending(S({ status: 'reading', kept: true, infoTries: 1 }), now), true, 'that read died');
+  });
+  await ok('Earth Basics is never the customer, and the state comes out as two letters', async () => {
+    assert.strictEqual(sheet.cleanInfo({ contractor: 'Earth Basics Contracting Corp.' }).contractor, '');
+    assert.deepStrictEqual(['Texas', 'CA', 'ca.', 'California', 'T.X.', ''].map((s) => sheet.cleanInfo({ state: s }).state), ['TX', 'CA', 'CA', 'CA', 'TX', '']);
+    assert.deepStrictEqual(sheet.cleanInfo(null), { contractor: '', address: '', city: '', state: '' });
+    assert.strictEqual(sheet.hasInfo(sheet.cleanInfo('nonsense')), false);
+  });
+  await ok('the request asks for both, and the answer is taken apart the same way', async () => {
+    assert.deepStrictEqual(sheet.SCHEMA.required, ['project', 'contacts']);
+    const real = global.fetch; let sent = null;
+    delete require.cache[require.resolve(path.join(apiDir, 'shared/sheetContacts.js'))];
+    const fresh = require(path.join(apiDir, 'shared/sheetContacts.js'));
+    global.fetch = async (u, o) => { sent = JSON.parse(o.body); return { status: 200, ok: true, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ project: PLACE, contacts: SHEET1 }) }] }) }; };
+    try {
+      const got = await fresh.readSheet(Buffer.from('%PDF'), 'Sheet.pdf', '', Date.now() + 20000);
+      assert.deepStrictEqual(got.info, WANT); assert.strictEqual(got.contacts.length, 4);
+      assert.ok(/Never Earth Basics itself/.test(sent.system));
+    } finally { global.fetch = real; }
   });
 
   console.log('what the model sends is cut to fit');
