@@ -536,7 +536,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .abc-import-out li { margin: 3px 0; overflow-wrap: anywhere; }
 /* A nav tab whose icon has not been picked yet: an empty slot the size of an icon. */
 .tab-noicon { width: 17px; height: 17px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
-.aj-legend i.rt-A, .aj-legend i.rt-B, .aj-legend i.rt-C, .aj-ai-ent .aj-dot.rt-A, .aj-ai-ent .aj-dot.rt-B, .aj-ai-ent .aj-dot.rt-C { background: var(--rt); }
+.aj-ai-ent .aj-dot.rt-A, .aj-ai-ent .aj-dot.rt-B, .aj-ai-ent .aj-dot.rt-C { background: var(--rt); }
 .aj-bar.clip-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .aj-bar.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; -webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent); }
 .aj-bar:hover, .aj-bar:focus-visible { filter: brightness(1.1); outline: none; }
@@ -2639,7 +2639,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <div class="aj-types" id="aj-types" role="group" aria-label="Equipment shown in the job bars" style="display:none"></div>
       <div id="aj-list"><div class="empty">Loading…</div></div>
       <button type="button" class="btn btn-primary" id="aj-tv-exit" style="display:none">Exit wall display</button>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
     </div>
   </div>
   <div id="aj-detail" style="display:none">
@@ -2693,7 +2693,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
         <div id="aj-dsum" class="aj-tjs" style="align-self:center"></div>
       </div>
       <div id="aj-dboard"></div>
-      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="rt-A"></i>A</span><span><i class="rt-B"></i>B</span><span><i class="rt-C"></i>C operator</span><span><i class="aj-mt"></i>materials</span><span id="aj-dhint">Tap a bar to edit it</span></div>
+      <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-mt"></i>materials</span><span id="aj-dhint">Tap a bar to edit it</span></div>
     </div>
     <div class="ewt-section aj-form" id="aj-editor" style="display:none">
       <h3 id="aj-form-title">Add to the schedule</h3>
