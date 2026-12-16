@@ -66,7 +66,7 @@ $projectsTpl = @'
 '@
 $script:projects = ([regex]::Replace($projectsTpl, '\{\{d([+-]\d+)\}\}', { param($m) (Get-Date).AddDays([int]$m.Groups[1].Value).ToString('yyyy-MM-dd') })) | ConvertFrom-Json
 # The operator list (see api/operators). Example people only; Gabriel on the sample schedule is deliberately not on it.
-$script:ops = '[{"id":"op1","name":"Maria Lopez","rating":"A","state":"TX","title":"Foreman","phone":"214-555-0101","email":"maria.lopez@earthbasics.net","src":"manual"},{"id":"op2","name":"Ben Carter","rating":"B","state":"TX","title":"Blade operator","phone":"","email":"","src":"manual"},{"id":"op3","name":"Sam Example","rating":"C","state":"CA","title":"Scraper operator","phone":"","email":"","src":"import"},{"id":"op4","name":"Robin Sample","rating":"A","state":"CA","title":"Blade operator","phone":"","email":"","src":"import"},{"id":"op5","name":"Jo Placeholder","rating":"","state":"","title":"Laborer","phone":"","email":"","src":"import"}]' | ConvertFrom-Json
+$script:ops = '[{"id":"op1","name":"Maria Lopez","rating":"A","state":"TX","title":"Foreman","phone":"214-555-0101","email":"maria.lopez@earthbasics.net","src":"manual"},{"id":"op2","name":"Ben Carter","rating":"B","state":"TX","title":"Blade operator","phone":"","email":"","src":"manual"},{"id":"op3","name":"Sam Example","rating":"C","state":"CA","title":"Scraper operator","phone":"","email":"","src":"import"},{"id":"op4","name":"Robin Sample","rating":"A","state":"CA","title":"Blade operator","phone":"","email":"","src":"import"},{"id":"op6","name":"Casey Mockup","rating":"A","state":"CA","title":"Grade Checker","phone":"","email":"","src":"clue"},{"id":"op7","name":"Drew Mockup","rating":"","state":"TX","title":"Grade Checker","phone":"","email":"","src":"clue"},{"id":"op5","name":"Jo Placeholder","rating":"","state":"","title":"Laborer","phone":"","email":"","src":"import"}]' | ConvertFrom-Json
 $script:opsImportedAt = ''
 function Ops-Json { return '"operators":' + (ConvertTo-Json -InputObject @($script:ops | Sort-Object name) -Depth 4 -Compress) + ',"updatedAt":"","importedAt":"' + $script:opsImportedAt + '","importedBy":"' + $(if ($script:opsImportedAt) { 'Travis Pecoy' } else { '' }) + '"' }
 # Mock per-job board (Active Jobs hub). Mutated in memory by POST /api/project-board.
@@ -259,12 +259,12 @@ while ($listener.IsListening) {
       $ab = [Text.Encoding]::UTF8.GetBytes('{"error":"Server error."}'); $res.StatusCode = 500; $res.ContentType = 'application/json'
       $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
-    # What the Clue connection test answers: GET /_clue?m=ok | missing | token | part
     # ?on=1: the app finds the sample job's information sheet waiting and reads it in the background
     if ($path -eq '/_warm') {
       $script:warm = ([string]$req.QueryString['on'] -eq '1')
       $b2 = [Text.Encoding]::UTF8.GetBytes('warm=' + $script:warm); $res.ContentType = 'text/plain'; $res.OutputStream.Write($b2, 0, $b2.Length); $res.Close(); continue
     }
+    # What "Get people from Clue" answers: GET /_clue?m=ok | stale | none | token
     if ($path -eq '/_clue') {
       $cm = [string]$req.QueryString['m']; if ($cm) { $script:clueMode = $cm }
       $ab = [Text.Encoding]::UTF8.GetBytes([string]$script:clueMode); $res.StatusCode = 200; $res.ContentType = 'text/plain'
@@ -383,13 +383,12 @@ while ($listener.IsListening) {
         $json = '{' + (Tpl-Json) + '}'
       } elseif ($path -eq '/api/operators' -and $req.HttpMethod -eq 'POST') {
         $ro = New-Object IO.StreamReader($req.InputStream); $ob = ($ro.ReadToEnd() | ConvertFrom-Json); $ro.Close()
-        $impJson = ''
         if ($ob.mode -eq 'clue') {
           # what the Clue people preview answers follows /_clue?m= : ok | stale | none | token (an error)
           $plan = '{"found":6,"added":[{"name":"Gale Example","title":"GPS Technician","state":"CA"},{"name":"Robin Sample","title":"Operator","state":"TX"}],"updated":[{"name":"Ben Carter","fields":["cell","state"],"as":"Ben Allen Carter"}],"off":[{"name":"Maria Lopez"}],"unchanged":2,"keptOff":["Sky Placeholder"],"unsure":[{"name":"Jo Test / Jo Q Test","why":"either could be Jo Test on the list"}],"titles":[{"title":"Operator","n":4,"take":true},{"title":"GPS Technician","n":2,"take":true},{"title":"Mechanic","n":9,"take":false},{"title":"","n":3,"take":false}]}'
           $none = '{"found":6,"added":[],"updated":[],"off":[],"unchanged":6,"keptOff":[],"unsure":[],"titles":[{"title":"Operator","n":6,"take":true}]}'
           $cc = 200; $ctype = 'application/json'
-          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check it with \"Test Clue connection\" in Manage Users."}' }
+          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
           elseif ($script:clueMode -eq 'none') { $cj = '{"ok":true,"dryRun":true,"sig":"s0","clue":' + $none + ',' + (Ops-Json) + '}' }
           elseif ($ob.PSObject.Properties['dryRun'] -and $ob.dryRun) { $cj = '{"ok":true,"dryRun":true,"sig":"s1","clue":' + $plan + ',' + (Ops-Json) + '}' }
           elseif ($script:clueMode -eq 'stale') { $script:clueMode = 'ok'; $cj = '{"ok":true,"stale":true,"sig":"s2","clue":' + $plan + ',' + (Ops-Json) + '}' }
@@ -405,24 +404,7 @@ while ($listener.IsListening) {
           if ($cur) { foreach ($k in 'name', 'rating', 'state', 'title', 'phone', 'email') { $cur.$k = [string]$o.$k }; if ($o.active -eq $false) { $cur | Add-Member -NotePropertyName active -NotePropertyValue $false -Force } else { $cur.PSObject.Properties.Remove('active') } }
           else { $script:ops = @($script:ops) + [pscustomobject]@{ id = ('op' + (New-BoardId)); name = [string]$o.name; rating = [string]$o.rating; state = [string]$o.state; title = [string]$o.title; phone = [string]$o.phone; email = [string]$o.email; src = 'manual' } }
         } elseif ($ob.mode -eq 'remove') { $script:ops = @($script:ops | Where-Object { $_.id -ne $ob.id }) }
-        elseif ($ob.mode -eq 'import') {
-          # the mock does not read the table: it pretends the export held two new people and one changed grade
-          $impJson = ',"import":{"found":3,"added":2,"updated":1,"unchanged":0,"rated":3,"skipped":0,"columns":{"name":"Employee Name","rating":"Operator Grade","state":"State"}}'
-          if ($ob.PSObject.Properties['dryRun'] -and $ob.dryRun) { $impJson += ',"dryRun":true' }
-          else {
-            ($script:ops | Where-Object { $_.id -eq 'op2' }).rating = 'A'
-            $script:ops = @($script:ops) + [pscustomobject]@{ id = 'op8'; name = 'Pat Import'; rating = 'B'; state = 'TX'; title = ''; phone = ''; email = ''; src = 'import' } + [pscustomobject]@{ id = 'op9'; name = 'Lee Import'; rating = 'C'; state = 'CA'; title = ''; phone = ''; email = ''; src = 'import' }
-            $script:opsImportedAt = (Get-Date).ToUniversalTime().ToString('o')
-          }
-        }
-        $json = '{"ok":true' + $impJson + ',' + (Ops-Json) + '}'
-      } elseif ($path -eq '/api/clue-status') {
-        $json = switch ([string]$script:clueMode) {
-          'missing' { '{"ok":false,"missing":["CLUE_TOKEN"],"checks":[]}' }
-          'token' { '{"ok":false,"missing":[],"checks":[{"key":"people","label":"People","ok":false,"why":"token","status":401},{"key":"projects","label":"Projects","ok":false,"why":"token","status":401}]}' }
-          'part' { '{"ok":false,"missing":[],"checks":[{"key":"people","label":"People","ok":true,"count":212},{"key":"projects","label":"Projects","ok":true,"count":null},{"key":"equipment","label":"Equipment","ok":false,"why":"timeout","status":0},{"key":"planner","label":"Planner requests, next 30 days","ok":false,"why":"denied","status":403}]}' }
-          default { '{"ok":true,"missing":[],"checks":[{"key":"people","label":"People","ok":true,"count":1212},{"key":"projects","label":"Projects","ok":true,"count":148},{"key":"equipment","label":"Equipment","ok":true,"count":305},{"key":"planner","label":"Planner requests, next 30 days","ok":true,"count":0}]}' }
-        }
+        $json = '{"ok":true' + ',' + (Ops-Json) + '}'
       } elseif ($path -eq '/api/operators') {
         $json = '{' + (Ops-Json) + '}'
       } elseif ($path -eq '/api/project-board' -and $req.HttpMethod -eq 'GET') {

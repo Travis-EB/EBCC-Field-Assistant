@@ -1,13 +1,13 @@
-// The operator list: every operator with their A / B / C rating (A is best). One
-// shared doc in the records container (id 'operators', ownerId '__shared__').
-// It feeds three things from the same data: the person dropdown on the Schedule,
-// the rating colours there, and the ABC Operator Program tab. It also holds the
-// phone number a foreman's contact card shows.
+// The operator list: operators, grade checkers and foremen, with an A / B / C rating
+// (A is best) for those who have one. One shared doc in the records container (id
+// 'operators', ownerId '__shared__'). It feeds the person dropdown on the Schedule, the
+// rating colours there, the ABC Personnel Program tab (which leaves foremen out) and
+// the phone number on a foreman's contact card.
 //
-// Where it comes from: admins keep it in the ABC Operator Program tab — by hand,
-// by importing a spreadsheet: the ratings sheet (ratings are kept in a spreadsheet,
-// not in Clue) or a people list exported from Clue (see shared/clue.js for both); or
-// with "Get people from Clue" (shared/cluePeople.js).
+// Where it comes from: admins keep it in the ABC Personnel Program tab, by hand or with
+// "Get people from Clue" (shared/cluePeople.js). Ratings are only ever set by hand:
+// Clue has none. (Entries with src 'import' came from a spreadsheet import the tab had
+// until 2026-12-16.)
 const DOC_ID = 'operators';
 const DOC_PK = '__shared__';
 const CAP = 1500;
@@ -73,37 +73,7 @@ function matchOp(list, who) {
   return fits.length === 1 ? fits[0] : null;
 }
 
-// Merge imported rows into the list — additive. Someone not on the list (see matchOp)
-// is added. Someone on it keeps their name; they get the import's rating, state, cell
-// and email where the import has a value (a blank in the import never wipes what is
-// there), and its title only when they have none — a title somebody gave them is not
-// replaced by Clue's job title. An import with a status column marks people who are
-// not Active as inactive. Nobody is removed: a person missing from an export stays
-// until an admin takes them off.
-// Returns { added, updated, unchanged }.
-function mergeImport(doc, rows, now, by) {
-  let added = 0, updated = 0, unchanged = 0;
-  rows.forEach((raw) => {
-    const row = cleanOp(raw);
-    if (!row || !nameKey(row.name)) return;
-    const active = !(raw && raw.active === false);
-    const cur = matchOp(doc.data, row);
-    if (!cur) {
-      if (doc.data.length >= CAP) return;
-      doc.data.push(Object.assign({ id: newId() }, row, { active, src: 'import', createdAt: now, updatedAt: now, updatedBy: by }));
-      added++;
-      return;
-    }
-    let changed = false;
-    ['rating', 'state', 'phone', 'email'].forEach((f) => { if (row[f] && row[f] !== (cur[f] || '')) { cur[f] = row[f]; changed = true; } });
-    if (row.title && !cur.title) { cur.title = row.title; changed = true; }
-    if ((cur.active !== false) !== active) { cur.active = active; changed = true; }
-    if (changed) { cur.updatedAt = now; cur.updatedBy = by; updated++; } else unchanged++;
-  });
-  return { added, updated, unchanged };
-}
-
 // The operator behind a person (a job's foreman, say): null when not on the list.
 function findOp(doc, who) { return matchOp((doc && doc.data) || [], who); }
 
-module.exports = { DOC_ID, DOC_PK, CAP, RATINGS, readOps, emptyOps, cleanOp, publicOp, matchOp, mergeImport, findOp, nameKey, newId };
+module.exports = { DOC_ID, DOC_PK, CAP, RATINGS, readOps, emptyOps, cleanOp, publicOp, matchOp, findOp, nameKey, newId };

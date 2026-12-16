@@ -43,7 +43,7 @@ const digits = (v) => String(v || '').replace(/[^0-9]/g, '').replace(/^1(?=[0-9]
 
 const SAYS = {
   settings: 'Clue is not set up in the app\'s Azure settings yet.',
-  token: 'Clue refused the token. Check it with "Test Clue connection" in Manage Users.',
+  token: 'Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app\'s Azure settings.',
   denied: 'The Clue token is not allowed to read people.',
   busy: 'Clue is busy. Try again in a minute.',
   timeout: 'Clue took too long to answer. Try again.',

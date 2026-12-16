@@ -517,12 +517,13 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-scnote.can-edit { cursor: pointer; }
 .aj-scnote .aj-glabel { margin: 0; }
 .aj-scnote-text { font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; margin: 3px 0 4px; }
-/* ABC Operator Program tab */
+/* ABC Personnel Program tab */
 .abc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 8px; }
 .abc-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; background: var(--card, #fff); min-width: 0; }
 .abc-row.can-edit { cursor: pointer; }
 .abc-row.is-off { opacity: .55; }
 .abc-row > div:first-child { min-width: 0; }
+.abc-role { margin: 14px 0 0; font-size: 15px; font-weight: 700; }
 .abc-name { font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
 .abc-badge { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 800; font-size: 15px; background: var(--rt, var(--light-gray)); color: var(--rt-ink, var(--gray)); }
 .abc-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 10px; }
@@ -2464,7 +2465,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   <div class="nav-group">
     <div class="nav-group-label">Project Management</div>
     <button class="tab" data-tab="activejobs" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/><path d="M7 13.6h6M10.5 17h6.5"/></svg>Schedule</button>
-    <button class="tab" data-tab="abc" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8" r="3.2"/><path d="M3.5 19.5c0-3.3 2.6-5.5 6-5.5 1 0 1.9.2 2.7.5"/><path d="m17.3 12.6 1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z"/></svg>ABC Operator Program</button>
+    <button class="tab" data-tab="abc" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8" r="3.2"/><path d="M3.5 19.5c0-3.3 2.6-5.5 6-5.5 1 0 1.9.2 2.7.5"/><path d="m17.3 12.6 1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z"/></svg>ABC Personnel Program</button>
   </div>
   <div class="nav-group">
     <div class="nav-group-label">Settings</div>
@@ -2923,9 +2924,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 
 <section class="tab-content" id="tab-abc">
   <div class="ewt-section">
-    <h3>ABC Operator Program</h3>
-    <div class="ewt-hint">Every operator and their rating — A is the top grade. This is the same list the Schedule picks people from.</div>
+    <h3>ABC Personnel Program</h3>
+    <div class="ewt-hint">Operators and grade checkers with their ratings. A is the top grade. The Schedule shows the same ratings.</div>
     <input type="search" id="abc-q" class="adm-search" placeholder="Search a name…" autocomplete="off" style="margin:8px 0">
+    <div class="adm-filters" id="abc-role" role="group" aria-label="Operators or grade checkers" style="margin:0 0 6px"></div>
     <div class="adm-filters" id="abc-rating" style="margin:0 0 6px"></div>
     <div class="adm-filters" id="abc-state" style="margin:0 0 10px"></div>
     <div id="abc-list"><div class="empty">Loading…</div></div>
@@ -2933,11 +2935,11 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   </div>
   <div class="admin-only" id="abc-admin" style="display:none">
     <div class="ewt-section aj-form">
-      <h3 id="abc-form-title">Add an operator</h3>
-      <div class="ewt-hint">Admins keep the list here; everyone else sees this tab read-only. Tap a name above to change it.</div>
+      <h3 id="abc-form-title">Add a person</h3>
+      <div class="ewt-hint">Admins keep the list here; everyone else sees this tab read-only. Tap a name above to change it. A title with “grade checker” in it puts them under Grade Checkers.</div>
       <div class="abc-form-grid" style="margin-top:8px">
         <input type="text" id="abc-name" placeholder="Name" maxlength="80" autocomplete="off">
-        <input type="text" id="abc-title" placeholder="Title (optional) — e.g. Blade operator" maxlength="60" autocomplete="off">
+        <input type="text" id="abc-title" placeholder="Title — e.g. Operator, Grade Checker" maxlength="60" autocomplete="off">
         <div class="seg" id="abc-f-rating" role="group" aria-label="Rating"><button type="button" data-v="A">A</button><button type="button" data-v="B">B</button><button type="button" data-v="C">C</button><button type="button" data-v="" class="on">None</button></div>
         <div class="seg" id="abc-f-state" role="group" aria-label="State"><button type="button" data-v="TX">Texas</button><button type="button" data-v="CA">California</button><button type="button" data-v="" class="on">Either</button></div>
         <input type="tel" id="abc-phone" placeholder="Cell (optional)" maxlength="30" autocomplete="off">
@@ -2953,28 +2955,13 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     </div>
     <div class="ewt-section aj-form" id="abc-clue">
       <h3>Get people from Clue</h3>
-      <div class="ewt-hint">Brings in foremen, grade checkers, operators and anyone with “GPS” in their Clue job title. You see every change before anything is saved. New people come in not rated, ratings stay as they are, and nothing in Clue changes.</div>
+      <div class="ewt-hint">Brings in foremen, grade checkers, operators and anyone with “GPS” in their Clue job title. You see every change before anything is saved. New people come in not rated, ratings stay as they are, and nothing in Clue changes. Foremen are kept for the Schedule and the contact cards; they don’t show on this tab.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
         <button type="button" class="btn btn-primary" id="abc-clue-get">Get people from Clue</button>
         <button type="button" class="btn btn-primary" id="abc-clue-save" style="display:none">Import</button>
         <button type="button" class="btn" id="abc-clue-cancel" style="display:none">Cancel</button>
       </div>
       <div id="abc-clue-out" class="abc-import-out" aria-live="polite"></div>
-    </div>
-    <div class="ewt-section aj-form">
-      <h3>Import from a spreadsheet</h3>
-      <div class="ewt-hint">Bring the list in from the ratings spreadsheet: one row per person, with a Name column and a Grade column (A, B or C). Title, State, Cell and Email columns are read too when the sheet has them. Pick the .xlsx or .csv here — or paste the rows, headings included. An import adds people who are not on the list and updates ratings; a sheet with no Grade column leaves every rating as it is. It never removes anyone and never blanks a cell or title that is already here.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
-        <label class="btn" style="cursor:pointer">Pick a file<input type="file" id="abc-file" accept=".xlsx,.csv,.tsv,.txt" style="display:none"></label>
-        <span id="abc-file-name" class="aj-tjs"></span>
-      </div>
-      <textarea id="abc-paste" rows="4" placeholder="…or paste rows copied from a spreadsheet, headings included"></textarea>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="btn btn-primary" id="abc-check">Check it</button>
-        <button class="btn btn-primary" id="abc-import" style="display:none">Import</button>
-        <button class="btn" id="abc-import-clear" style="display:none">Clear</button>
-      </div>
-      <div id="abc-import-out" class="abc-import-out"></div>
     </div>
   </div>
 </section>
@@ -3891,12 +3878,6 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     <div id="adm-showing" class="adm-showing"></div>
     <div id="adm-panel">
       <p style="color:var(--gray);font-size:13px;padding:8px 0">Loading users…</p>
-    </div>
-    <div class="ewt-section" id="adm-clue" style="margin-top:18px">
-      <h3>Clue connection</h3>
-      <div class="ewt-hint">Checks that the app can read from Clue: people, projects, equipment and the planner. It only counts them; nothing is brought in, and nothing in Clue changes.</div>
-      <button type="button" class="btn btn-primary" id="adm-clue-test">Test Clue connection</button>
-      <div id="adm-clue-out" class="abc-import-out" aria-live="polite"></div>
     </div>
   </div>
   <div id="adm-user-detail" style="display:none"></div>
@@ -11572,7 +11553,7 @@ function ajProj() { return (window.EBCC_PROJECTS || []).find(p => p.code === ajC
 function ajSchedule(p) { return Array.isArray(p && p.schedule) ? p.schedule : []; }
 // ---- Operators ----
 // One list (/api/operators) feeds the person dropdown on the schedule, the rating
-// colours and the ABC Operator Program tab: [{ id, name, rating:'A'|'B'|'C'|'', state, title }].
+// colours and the ABC Personnel Program tab: [{ id, name, rating:'A'|'B'|'C'|'', state, title }].
 // Admins also get phone / email / inactive people. null until it has loaded.
 let AJ_OPS = null, AJ_OPS_AT = 0, AJ_OPS_META = {};
 function ajAdoptOperators(j) {
@@ -13110,7 +13091,7 @@ function ajRenderContacts() {
       '</div>' +
     '</div>';
   const fmCard = fm ? card({ role: 'Foreman', name: fm.name, company: 'Earth Basics' + (fm.title && !/foreman/i.test(fm.title) ? ' · ' + fm.title : ''), phone: fm.phone, email: fm.email,
-    note: fm.phone ? '' : (admin ? 'No cell on file — put ' + fm.name + ' on the operator list (ABC Operator Program tab) with a cell number.' : '') }) : '';
+    note: fm.phone ? '' : (admin ? 'No cell on file. On the ABC Personnel Program tab, get people from Clue, or add ' + fm.name + ' by hand with the title Foreman and a cell.' : '') }) : '';
   list.innerHTML = n ? fmCard + cs.map(card).join('')
     : '<div class="empty">' + (admin ? 'No contacts yet — tap Edit contacts, or put the project information sheet (PDF or Excel) in the job book’s Project Information folder.' : 'No contacts posted yet.') + '</div>';
   // What the sheet reader is doing, and which files it has read.
@@ -13261,7 +13242,7 @@ function ajFillNames(p) {
   if (pick && !wasPick) ajFillPeople('', '');
   const ph = document.getElementById('aj-person-hint');
   ph.style.display = ajKind === 'person' && AJ_OPS && !pick ? '' : 'none';
-  ph.textContent = 'The operator list is empty, so names are typed in for now. An admin fills it in on the ABC Operator Program tab.';
+  ph.textContent = 'The operator list is empty, so names are typed in for now. An admin fills it in on the ABC Personnel Program tab.';
   document.getElementById('aj-unit').style.display = ajKind === 'machine' ? '' : 'none';
   const units = new Set();
   (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajUnit(e)) units.add(ajUnit(e)); }));
@@ -14092,23 +14073,46 @@ function ajSaveSchedule(next) {
 })();
 
 // ============================================================
-// ABC Operator Program — every operator with their A / B / C rating, for everyone
-// to read. It draws the same list the Schedule's person dropdown uses (AJ_OPS, from
-// /api/operators). Admins keep the list at the bottom of the tab: by hand, or by
-// importing a spreadsheet. The ratings are kept in a spreadsheet, not in Clue; a people
-// list exported from Clue can be imported too, for names and contact details (the
-// column mapping for both is api/shared/clue.js).
+// ABC Personnel Program — operators and grade checkers with their A / B / C rating,
+// for everyone to read. It draws the same list the Schedule's person dropdown uses
+// (AJ_OPS, from /api/operators). Admins keep the list at the bottom of the tab: by
+// hand, or with "Get people from Clue". Ratings are set here by hand; Clue has none.
+//
+// Foremen are on that list too, because the Schedule and a job's contact card use them,
+// but they are not part of the program and never show on this tab.
 // ============================================================
-let abcRating = 'all', abcState = 'all', abcQ = '', abcEditId = null, abcTable = null;
+let abcRole = 'op', abcRating = 'all', abcState = 'all', abcQ = '', abcEditId = null;
+const ABC_ROLES = [['op', 'Operators'], ['gc', 'Grade Checkers'], ['other', 'Other']];
+const ABC_GC = 'Grade Checker';
+// What somebody is, from their title. No title reads as an operator.
+function abcRoleOf(o) {
+  const t = String((o && o.title) || '');
+  if (/\bfore(man|men|person|people|woman|women)\b/i.test(t)) return 'foreman';
+  if (/\bgrade\s*-?\s*check/i.test(t)) return 'gc';
+  return !t.trim() || /\boperators?\b/i.test(t) ? 'op' : 'other';
+}
+function abcSetRole(r) {
+  abcRole = r;
+  // adding somebody while looking at the grade checkers adds a grade checker
+  const t = document.getElementById('abc-title');
+  if (!abcEditId && (!t.value.trim() || t.value === ABC_GC)) t.value = r === 'gc' ? ABC_GC : '';
+}
 function abcRender() {
   const list = document.getElementById('abc-list'); if (!list) return;
   const admin = !!window.EBCC_IS_ADMIN;
   if (!AJ_OPS) { list.innerHTML = '<div class="empty">Loading…</div>'; return; }
+  const all = AJ_OPS.filter(o => abcRoleOf(o) !== 'foreman');
   const q = abcQ.trim().toLowerCase();
+  const hits = all.filter(o => !q || o.name.toLowerCase().includes(q) || String(o.title || '').toLowerCase().includes(q));
+  const roleIs = k => o => abcRoleOf(o) === k;
+  // "Other" (a rated laborer, a GPS tech) is only offered when there is somebody in it
+  const roles = ABC_ROLES.filter(r => r[0] !== 'other' || all.some(roleIs('other')));
+  if (!roles.some(r => r[0] === abcRole)) abcRole = 'op';
+  const base = q ? hits : hits.filter(roleIs(abcRole));   // a search looks through everybody
   const inState = o => abcState === 'all' || o.state === abcState;
-  const base = AJ_OPS.filter(o => !q || o.name.toLowerCase().includes(q) || String(o.title || '').toLowerCase().includes(q));
-  const pill = (attr, k, label, n, on) => '<button type="button" class="adm-cat' + (on ? ' on' : '') + '" ' + attr + '="' + k + '">' + label + ' <b>' + n + '</b></button>';
+  const pill = (attr, k, label, n, on) => '<button type="button" class="adm-cat' + (on ? ' on' : '') + '" ' + attr + '="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + label + ' <b>' + n + '</b></button>';
   const byState = base.filter(inState);
+  document.getElementById('abc-role').innerHTML = roles.map(r => pill('data-abc-role', r[0], r[1], hits.filter(roleIs(r[0])).length, !q && abcRole === r[0])).join('');
   document.getElementById('abc-rating').innerHTML = [['all', 'All'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['none', 'Not rated']].map(x =>
     pill('data-abc-r', x[0], x[1], byState.filter(o => x[0] === 'all' || (x[0] === 'none' ? !o.rating : o.rating === x[0])).length, abcRating === x[0])).join('');
   document.getElementById('abc-state').innerHTML = [['all', 'All states'], ['TX', 'Texas'], ['CA', 'California']].map(x =>
@@ -14117,15 +14121,19 @@ function abcRender() {
   const row = o => '<div class="abc-row' + (o.rating ? ' rt-' + o.rating : '') + (admin ? ' can-edit' : '') + (o.active === false ? ' is-off' : '') + '"' + (admin ? ' data-abc-edit="' + escAttr(o.id) + '" role="button" tabindex="0" title="Tap to change"' : '') + '>' +
     '<div><div class="abc-name">' + escHTML(o.name) + '</div>' +
     '<div class="aj-tjs">' + escHTML([o.title, o.state === 'TX' ? 'Texas' : o.state === 'CA' ? 'California' : '', o.active === false ? 'inactive' : '', admin && o.phone ? o.phone : ''].filter(Boolean).join(' · ') || '—') + '</div></div>' +
-    '<div class="abc-badge" aria-label="' + (o.rating ? o.rating + ' operator' : 'Not rated') + '">' + (o.rating || '–') + '</div></div>';
-  list.innerHTML = !AJ_OPS.length
-    ? '<div class="empty">' + (admin ? 'Nobody on the list yet — add operators below, or import the list from a spreadsheet.' : 'The operator list has not been filled in yet.') + '</div>'
-    : !shown.length ? '<div class="empty">Nobody matches.</div>'
-    : [['A', 'A operators'], ['B', 'B operators'], ['C', 'C operators'], ['', 'Not rated']].map(g => {
-        const xs = shown.filter(o => (o.rating || '') === g[0]).sort((a, b) => a.name.localeCompare(b.name));
-        return xs.length ? '<div class="aj-glabel">' + g[1] + ' (' + xs.length + ')</div><div class="abc-grid">' + xs.map(row).join('') + '</div>' : '';
-      }).join('');
-  document.getElementById('abc-meta').textContent = AJ_OPS.length ? AJ_OPS.length + ' on the list' + (AJ_OPS_META.importedAt ? ' · last import ' + ajFmt(ajIso(new Date(AJ_OPS_META.importedAt))) + (AJ_OPS_META.importedBy ? ' by ' + AJ_OPS_META.importedBy : '') : '') : '';
+    '<div class="abc-badge" aria-label="' + (o.rating ? 'Rated ' + o.rating : 'Not rated') + '">' + (o.rating || '–') + '</div></div>';
+  const section = r => {
+    const mine = shown.filter(roleIs(r[0]));
+    if (!mine.length) return '';
+    return '<h4 class="abc-role">' + r[1] + '</h4>' + [['A', 'Rated A'], ['B', 'Rated B'], ['C', 'Rated C'], ['', 'Not rated']].map(g => {
+      const xs = mine.filter(o => (o.rating || '') === g[0]).sort((a, b) => a.name.localeCompare(b.name));
+      return xs.length ? '<div class="aj-glabel">' + g[1] + ' (' + xs.length + ')</div><div class="abc-grid">' + xs.map(row).join('') + '</div>' : '';
+    }).join('');
+  };
+  list.innerHTML = !all.length
+    ? '<div class="empty">' + (admin ? 'Nobody on the list yet. Add people below, or get them from Clue.' : 'The list has not been filled in yet.') + '</div>'
+    : roles.map(section).join('') || '<div class="empty">Nobody matches.</div>';
+  document.getElementById('abc-meta').textContent = all.length ? all.length + ' on the list' + (AJ_OPS_META.importedAt ? ' · last import ' + ajFmt(ajIso(new Date(AJ_OPS_META.importedAt))) + (AJ_OPS_META.importedBy ? ' by ' + AJ_OPS_META.importedBy : '') : '') : '';
 }
 function abcPost(body) {
   return fetch('/api/operators', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -14136,75 +14144,24 @@ function abcSeg(id, v) { document.querySelectorAll('#' + id + ' [data-v]').forEa
 function abcSegVal(id) { const b = document.querySelector('#' + id + ' .on'); return b ? b.getAttribute('data-v') : ''; }
 function abcFormLoad(o) {
   abcEditId = o ? o.id : null;
-  document.getElementById('abc-form-title').textContent = o ? 'Change — ' + o.name : 'Add an operator';
+  document.getElementById('abc-form-title').textContent = o ? 'Change — ' + o.name : 'Add a person';
   document.getElementById('abc-save').textContent = o ? 'Save changes' : 'Add';
   document.getElementById('abc-cancel').style.display = o ? '' : 'none';
   document.getElementById('abc-remove').style.display = o ? '' : 'none';
   document.getElementById('abc-name').value = o ? o.name : '';
-  document.getElementById('abc-title').value = o ? o.title || '' : '';
+  document.getElementById('abc-title').value = o ? o.title || '' : abcRole === 'gc' ? ABC_GC : '';
   document.getElementById('abc-phone').value = o ? o.phone || '' : '';
   document.getElementById('abc-email').value = o ? o.email || '' : '';
   document.getElementById('abc-active').checked = !o || o.active !== false;
   abcSeg('abc-f-rating', o ? o.rating || '' : ''); abcSeg('abc-f-state', o ? o.state || '' : '');
   document.getElementById('abc-form-msg').textContent = '';
 }
-// ---- reading a spreadsheet into a plain table (rows of cells) ----
-// Text: comma- or tab-separated, quotes as a spreadsheet writes them.
-function abcParseText(text) {
-  const s = String(text || '').replace(/\r\n?/g, '\n');
-  const delim = s.indexOf('\t') >= 0 ? '\t' : ',';
-  const rows = []; let row = [], cell = '', inQ = false;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (inQ) { if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
-    else if (ch === '"' && !cell) inQ = true;
-    else if (ch === delim) { row.push(cell); cell = ''; }
-    else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
-    else cell += ch;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter(r => r.some(c => String(c).trim()));
-}
-// .xlsx: the first worksheet, read with JSZip (the library the job map already uses).
-function abcParseXlsx(buf) {
-  const need = window.JSZip ? Promise.resolve() : new Promise((res, rej) => {
-    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-    sc.onload = res; sc.onerror = () => rej(new Error('Could not load the spreadsheet reader — check the connection.')); document.head.appendChild(sc);
-  });
-  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
-  return need.then(() => window.JSZip.loadAsync(buf)).then(zip => {
-    const sheet = Object.keys(zip.files).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.replace(/\D/g, ''), 10) - parseInt(b.replace(/\D/g, ''), 10))[0];
-    if (!sheet) throw new Error('That file has no worksheet in it.');
-    const ss = zip.file('xl/sharedStrings.xml');
-    return Promise.all([zip.file(sheet).async('string'), ss ? ss.async('string') : '']).then(parts => {
-      const strings = parts[1] ? [...xml(parts[1]).getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
-      return [...xml(parts[0]).getElementsByTagName('row')].map(r => {
-        const out = [];
-        [...r.getElementsByTagName('c')].forEach(c => {
-          const ref = c.getAttribute('r') || '';
-          let col = 0; for (const ch of ref.replace(/[^A-Z]/g, '')) col = col * 26 + ch.charCodeAt(0) - 64;
-          const v = c.getElementsByTagName('v')[0], t = c.getAttribute('t');
-          const val = t === 's' ? (strings[parseInt(v ? v.textContent : '-1', 10)] || '') : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map(x => x.textContent).join('') : (v ? v.textContent : '');
-          out[(col || out.length + 1) - 1] = val;
-        });
-        for (let i = 0; i < out.length; i++) if (out[i] == null) out[i] = '';
-        return out;
-      }).filter(r => r.some(c => String(c).trim()));
-    });
-  });
-}
-function abcImportOut(html) { document.getElementById('abc-import-out').innerHTML = html || ''; }
-function abcImportReset() {
-  abcTable = null;
-  document.getElementById('abc-file').value = ''; document.getElementById('abc-file-name').textContent = '';
-  document.getElementById('abc-paste').value = '';
-  document.getElementById('abc-import').style.display = 'none'; document.getElementById('abc-import-clear').style.display = 'none';
-  abcImportOut('');
-}
 (function () {
   const tab = document.querySelector('.tab[data-tab="abc"]'); if (!tab) return;
   tab.addEventListener('click', () => { abcRender(); ajLoadOperators(true); });
   document.getElementById('abc-q').addEventListener('input', e => { abcQ = e.target.value; abcRender(); });
+  // picking a group ends a search, which looks through all of them
+  document.getElementById('abc-role').addEventListener('click', e => { const b = e.target.closest('[data-abc-role]'); if (b) { abcQ = ''; document.getElementById('abc-q').value = ''; abcSetRole(b.getAttribute('data-abc-role')); abcRender(); } });
   document.getElementById('abc-rating').addEventListener('click', e => { const b = e.target.closest('[data-abc-r]'); if (b) { abcRating = b.getAttribute('data-abc-r'); abcRender(); } });
   document.getElementById('abc-state').addEventListener('click', e => { const b = e.target.closest('[data-abc-s]'); if (b) { abcState = b.getAttribute('data-abc-s'); abcRender(); } });
   const openRow = e => {
@@ -14220,69 +14177,29 @@ function abcImportReset() {
     const msg = document.getElementById('abc-form-msg');
     const op = { id: abcEditId || '', name: document.getElementById('abc-name').value.replace(/\s+/g, ' ').trim(), title: document.getElementById('abc-title').value.trim(),
       rating: abcSegVal('abc-f-rating'), state: abcSegVal('abc-f-state'), phone: document.getElementById('abc-phone').value.trim(), email: document.getElementById('abc-email').value.trim(), active: document.getElementById('abc-active').checked };
-    if (!op.name) { msg.textContent = 'Enter the operator\'s name.'; document.getElementById('abc-name').focus(); return; }
+    if (!op.name) { msg.textContent = 'Enter the name.'; document.getElementById('abc-name').focus(); return; }
     if (op.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(op.email)) { msg.textContent = 'Check the email.'; return; }
     msg.textContent = '';
+    // Foremen are on file but not on this tab: adding one by name fills in the entry
+    // that is there (blanks keep what it has) instead of failing as already on the list.
+    const fore = !op.id && (AJ_OPS || []).find(x => abcRoleOf(x) === 'foreman' && ajOpKey(x.name) === ajOpKey(op.name));
+    if (fore) { op.id = fore.id; op.name = fore.name; ['title', 'rating', 'state', 'phone', 'email'].forEach(f => { if (!op[f]) op[f] = fore[f] || ''; }); }
+    const role = abcRoleOf(op);
     abcPost({ mode: 'upsert', operator: op }).then(out => {
       if (!out.ok) { msg.textContent = (out.j && out.j.error) || 'Could not save — check your connection.'; return; }
+      if (role !== 'foreman') abcRole = role;   // show the group they are in
       abcFormLoad(null); ajAdoptOperators(out.j);
+      if (role === 'foreman') msg.textContent = op.name + ' is saved as a foreman: on the Schedule and contact cards, not on this tab.';
     });
   });
   document.getElementById('abc-remove').addEventListener('click', () => {
     const o = (AJ_OPS || []).find(x => x.id === abcEditId); if (!o) return;
-    if (!confirm('Take ' + o.name + ' off the operator list?\n\nSchedule entries already made for them stay, without a rating. To keep the history and only hide them, untick Active instead.')) return;
+    if (!confirm('Take ' + o.name + ' off the list?\n\nSchedule entries already made for them stay, without a rating. To keep the history and only hide them, untick Active instead.')) return;
     abcPost({ mode: 'remove', id: o.id }).then(out => {
       if (!out.ok) { document.getElementById('abc-form-msg').textContent = (out.j && out.j.error) || 'Could not remove.'; return; }
       abcFormLoad(null); ajAdoptOperators(out.j);
     });
   });
-  // Import: read the file (or the pasted rows) into a table, ask the server what it
-  // would do with it, then import on a second tap.
-  document.getElementById('abc-file').addEventListener('change', e => {
-    const f = e.target.files && e.target.files[0];
-    document.getElementById('abc-file-name').textContent = f ? f.name : '';
-    document.getElementById('abc-import').style.display = 'none'; abcTable = null; abcImportOut('');
-  });
-  const readTable = () => {
-    const f = document.getElementById('abc-file').files[0];
-    const pasted = document.getElementById('abc-paste').value;
-    if (f && /\.xlsx$/i.test(f.name)) return f.arrayBuffer().then(abcParseXlsx);
-    if (f && /\.xls$/i.test(f.name)) return Promise.reject(new Error('That is an old .xls file — save it as .xlsx or .csv first.'));
-    if (f) return f.text().then(abcParseText);
-    if (pasted.trim()) return Promise.resolve(abcParseText(pasted));
-    return Promise.reject(new Error('Pick a file or paste the rows first.'));
-  };
-  const said = (imp) => imp.found + ' ' + (imp.found === 1 ? 'person' : 'people') + ' found, ' + imp.rated + ' with a grade: <b>' + imp.added + ' new</b>, <b>' + imp.updated + ' updated</b>, ' + imp.unchanged + ' already the same' + (imp.skipped ? ', ' + imp.skipped + ' row' + (imp.skipped === 1 ? '' : 's') + ' with no name skipped' : '') + '.';
-  document.getElementById('abc-check').addEventListener('click', () => {
-    abcImportOut('Reading…'); document.getElementById('abc-import').style.display = 'none';
-    readTable().then(table => {
-      if (!table.length) throw new Error('Nothing to read in that.');
-      abcTable = table.slice(0, 5000);
-      return abcPost({ mode: 'import', table: abcTable, dryRun: true });
-    }).then(out => {
-      if (!out.ok) { abcTable = null; abcImportOut('<span class="is-bad">' + escHTML((out.j && out.j.error) || 'Could not check it — try again.') + '</span>'); return; }
-      const imp = out.j.import, cols = imp.columns || {};
-      const label = { name: 'Name', first: 'First name', last: 'Last name', rating: 'Grade', phone: 'Cell', email: 'Email', state: 'State', title: 'Title' };
-      abcImportOut(said(imp) + '<div class="aj-tjs" style="white-space:normal;margin-top:4px">Columns read: ' + escHTML(Object.keys(cols).map(k => label[k] + ' ← “' + cols[k] + '”').join(', ')) +
-        (cols.rating ? '' : ' — <span class="is-bad">no grade column found; ratings will not change.</span>') + '</div>');
-      const btn = document.getElementById('abc-import');
-      btn.textContent = 'Import ' + (imp.added + imp.updated) + ' change' + (imp.added + imp.updated === 1 ? '' : 's'); btn.style.display = imp.added + imp.updated ? '' : 'none';
-      document.getElementById('abc-import-clear').style.display = '';
-    }).catch(err => { abcTable = null; abcImportOut('<span class="is-bad">' + escHTML(err.message || 'Could not read that.') + '</span>'); });
-  });
-  document.getElementById('abc-import').addEventListener('click', () => {
-    if (!abcTable) return;
-    const btn = document.getElementById('abc-import'); btn.disabled = true;
-    abcPost({ mode: 'import', table: abcTable }).then(out => {
-      btn.disabled = false;
-      if (!out.ok) { abcImportOut('<span class="is-bad">' + escHTML((out.j && out.j.error) || 'Could not import — try again.') + '</span>'); return; }
-      const imp = out.j.import;
-      abcImportReset(); document.getElementById('abc-import-clear').style.display = 'none';
-      abcImportOut('Imported: ' + said(imp));
-      ajAdoptOperators(out.j);
-    });
-  });
-  document.getElementById('abc-import-clear').addEventListener('click', abcImportReset);
   // Get people from Clue: the server reads Clue and says what would change (a preview),
   // and the import sends back the preview's sig, so what is saved is what was shown.
   let clueSig = '';
@@ -14333,32 +14250,9 @@ function abcImportReset() {
       if (!j) return;
       if (j.stale) { cluePreview(j, clueBad('Clue or the list changed since this preview, so nothing was saved. Here is the new one.')); return; }
       const p = j.clue;
-      clueShow('<div><b>Imported:</b> ' + p.added.length + ' new, ' + p.updated.length + ' updated, ' + p.off.length + ' marked inactive. New people are under “Not rated”.</div>');
+      clueShow('<div><b>Imported:</b> ' + p.added.length + ' new, ' + p.updated.length + ' updated, ' + p.off.length + ' marked inactive. New people start out not rated.</div>');
       ajAdoptOperators(j);
     });
-  });
-  // Manage Users: "Test Clue connection" (api/clue-status). The answer holds counts only.
-  const clueWhy = { token: 'Clue refused the token', denied: 'the token is not allowed to read this', busy: 'Clue is busy', timeout: 'Clue took too long to answer', network: 'could not reach Clue', error: 'Clue answered with an error' };
-  const clueSay = j => {
-    const bad = t => '<div class="is-bad">' + t + '</div>';
-    if (j.missing && j.missing.length) return bad('Not set up yet.') + '<div>Missing in the app\'s Azure settings: ' + j.missing.map(escHTML).join(', ') + '.</div>';
-    const checks = j.checks || [], failed = checks.filter(c => !c.ok);
-    if (failed.length && failed.length === checks.length && failed.every(c => c.why === 'token')) {
-      return bad('Clue refused the token.') + '<div>In Azure, CLUE_TOKEN_NAME must match the token\'s name in Clue exactly, and CLUE_TOKEN must be the whole token. In Clue, the token must be active.</div>';
-    }
-    return (failed.length ? bad(failed.length === checks.length ? 'Not connected.' : 'Connected, but not everything could be read.') : '<div><b>Connected to Clue.</b></div>') +
-      checks.map(c => '<div>' + (c.ok ? '✓ ' : '✗ ') + escHTML(c.label) + ': ' +
-        (c.ok ? (typeof c.count === 'number' ? '<b>' + c.count.toLocaleString('en-US') + '</b>' : 'can be read') : escHTML((clueWhy[c.why] || clueWhy.error) + (c.status ? ' (' + c.status + ')' : ''))) + '</div>').join('');
-  };
-  document.getElementById('adm-clue-test').addEventListener('click', () => {
-    const btn = document.getElementById('adm-clue-test'), out = document.getElementById('adm-clue-out');
-    btn.disabled = true; out.innerHTML = 'Asking Clue…';
-    const bad = t => { out.innerHTML = '<div class="is-bad">' + t + '</div>'; };
-    fetch('/api/clue-status', { cache: 'no-store' }).then(r => {
-      // a sign-in that has run out is answered with the sign-in page, not JSON
-      if (!/json/i.test(r.headers.get('content-type') || '')) { bad(r.ok ? 'Your sign-in has run out. Reload the app, sign in, and try again.' : 'The app\'s server did not answer (' + r.status + '). Try again in a minute.'); return; }
-      return r.json().then(j => { if (r.ok) out.innerHTML = clueSay(j); else bad(escHTML((j && j.error) || 'Server error.')); });
-    }).catch(() => bad('Could not reach the app\'s server. Check your connection and try again.')).then(() => { btn.disabled = false; });
   });
 })();
 
