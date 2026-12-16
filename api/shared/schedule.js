@@ -108,4 +108,11 @@ function moveByDates(p, today) {
   return moves.findIndex((m) => m.start || m.finish) + 1;
 }
 
-module.exports = { STATES, DEFAULT_EDITORS, cleanStates, schedStates, canSchedule, jobState, NOT_EDITOR, DATE_RE, MOVE_NAMES, movesOf, movesSaved, cleanMoves, spanOf, todayFor, moveByDates };
+// The move a job starts out in when nobody has picked one and it has no saved move
+// dates: the one its older start / finish shows under on the schedule (the first). 0 =
+// it has no dates at all. Must match ajMove in public/index.html.
+function moveByOldDates(p) {
+  return movesSaved(p) ? 0 : movesOf(p).findIndex((m) => m.start || m.finish) + 1;
+}
+
+module.exports = { moveByOldDates, STATES, DEFAULT_EDITORS, cleanStates, schedStates, canSchedule, jobState, NOT_EDITOR, DATE_RE, MOVE_NAMES, movesOf, movesSaved, cleanMoves, spanOf, todayFor, moveByDates };

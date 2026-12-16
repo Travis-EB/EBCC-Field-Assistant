@@ -7,7 +7,7 @@ const { START_KEY, MOVE_KEYS, SECOND_MOVE_OLD, SCOPE_PHASE, moveOfPhase } = requ
 // checklist on a board takes `lists` — the lists for the job's state — and falls
 // back to the built-in (Texas) lists when it is not given.
 const { listsOf, templateItemsFor } = require('./checklists');
-const { moveByDates } = require('./schedule');
+const { moveByDates, moveByOldDates } = require('./schedule');
 const { updateProject } = require('./projects');
 
 const DOC_PK = '__shared__';
@@ -80,7 +80,9 @@ function setMove(doc, move, me, now, lists) {
 // Returns true when it changed the doc.
 const MOVE_DATES = { email: '', name: 'Move dates' };
 function followMoveDates(doc, project, now, lists) {
-  const mv = moveByDates(project);
+  // With no move on the board yet, a job's older start date puts it in its first move,
+  // as the schedule shows it; that never changes a move somebody picked.
+  const mv = moveByDates(project) || (moveOf(doc) ? 0 : moveByOldDates(project));
   if (!mv || moveOf(doc) === mv) return false;
   setMove(doc, mv, MOVE_DATES, now, lists);
   recompute(doc, now);

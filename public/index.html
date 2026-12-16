@@ -11303,7 +11303,9 @@ function ajMove(p) {
   if (dated) return dated;
   const b = p && AJ_BOARDS[p.code];
   const m = b ? b.move : (p && p.board ? p.board.move : 0);
-  return m === 1 || m === 2 || m === 3 ? m : 0;
+  if (m === 1 || m === 2 || m === 3) return m;
+  // Nobody has picked one: the move its older start / finish shows under. (moveByOldDates on the server.)
+  return p && !p.movesSet ? ajMoves(p).findIndex(x => x.start || x.finish) + 1 : 0;
 }
 function ajTaskInView(t, mv) { const m = boardMoveOfPhase(t.phase); return !mv || !m || m === mv; }
 let ajShowParked = false;   // Action Items: also list the other moves' sections

@@ -155,6 +155,16 @@ const task = (id, phase, done) => ({ id, text: id, phase, assignee: null, due: '
   });
 
   console.log('boards from before moves existed');
+  await ok('a job with only an older start date is in its 1st move, and the 2nd move list folds away; a picked move stays', async () => {
+    const P = '26-9' + '77-01', at = async () => (await h.records.item('projects', '__shared__').read()).resource;
+    const doc = await at(); doc.data.push({ code: P, name: 'JOB P', state: 'TX', active: true, start: '2026-12-21', finish: '2026-12-23' });
+    await h.records.item('projects', '__shared__').replace(doc);
+    await h.records.items.upsert({ id: 'board:' + P, ownerId: '__shared__', type: 'project_board', code: P, secondMoveListV: 2, tasks: [task('p1', '1st move'), task('p2', '2nd move'), task('p3', '2nd move')], notes: '', minutes: [], contacts: [], summary: { open: 3, done: 0, updatedAt: '' }, updatedAt: '' });
+    let b = await board(P);
+    assert.deepStrictEqual([b.move, b.summary.open, b.summary.parked, b.tasks.length], [1, 1, 2, 3]);
+    assert.strictEqual((await post('project-board', admin, { mode: 'setMove', code: P, move: 3 })).status, 200);
+    b = await board(P); assert.strictEqual(b.move, 3);
+  });
   await ok('with no move set, every section counts and nothing is parked', async () => {
     const r = await post('project-board', hand, { mode: 'toggleTask', code: B, id: 'b4', done: true });
     assert.strictEqual(r.status, 200);
