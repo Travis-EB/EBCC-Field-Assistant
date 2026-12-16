@@ -10,8 +10,11 @@
 //   * A job that is active in Clue and not in the app is offered, with its name and state.
 //   * A job in both keeps everything it has here. When Clue has another name for it that
 //     is offered too; a state is only filled in when the job has none.
-//   * Closed jobs, shops and yards, and anything without a job number are left out and
-//     counted. A job closed in Clue is listed, not touched: it may still be on the
+//   * Shops and yards that have a number are offered on their own (`yards`). Their
+//     number says nothing about the state (TX Shop is 00-001-02), so Clue's state or the
+//     name does.
+//   * Closed jobs, anything without a job number, and entries named "DO NOT USE" are left
+//     out and counted. A job closed in Clue is listed, not touched: it may still be on the
 //     Schedule waiting for its retention.
 //   * A project somebody deleted here is not brought back (restore it in Job Books).
 // An admin picks which new jobs and which names to take.
@@ -28,22 +31,23 @@ const DIVISION = { '02': 'CA', '03': 'TX' };
 
 const readProjects = () => readAll('projects', 'idProject', 'projects');
 
-// { add: [{ code, name, state }], rename: [{ code, name, was }], states: [{ code, name, state }],
+// { add: [{ code, name, state }], yards: [the same], rename: [{ code, name, was }], states: [{ code, name, state }],
 //   same, closedHere: [{ code, name }], deleted: [{ code, name }], twice: [{ code, names }],
 //   left: { closed, yards, noNumber: [names] } }
 function planProjects(doc, rows) {
-  const out = { add: [], rename: [], states: [], same: 0, closedHere: [], deleted: [], twice: [], left: { closed: 0, yards: 0, noNumber: [] } };
+  const out = { add: [], yards: [], rename: [], states: [], same: 0, closedHere: [], deleted: [], twice: [], left: { closed: 0, yards: 0, noNumber: [] } };
   const here = new Map(), gone = new Set();
   ((doc && doc.data) || []).forEach((p) => { if (p && p.code) here.set(keyOf(p.code), p); });
   ((doc && doc.deleted) || []).forEach((p) => { if (p && p.code) gone.add(keyOf(p.code)); });
 
   const jobs = new Map();
   rows.forEach((r) => {
-    if (!r) return;
+    if (!r || /^do not use\b/i.test(text(r.name))) return;
     const m = JOB.exec(keyOf(r.code)), name = text(r.name, 120);
     const job = { key: keyOf(r.code), name, open: /^active$/i.test(text(r.status)), yard: /shop|yard/i.test(text(r.type)), at: String(r.lastUpdatedUTC || ''), state: stateOf(r.state) };
     if (!m || !name) { if (job.open && !job.yard) out.left.noNumber.push(name || text(r.code, 40) || 'No name'); else if (job.yard) out.left.yards++; else out.left.closed++; return; }
-    job.code = m[1] + '-' + m[2] + '-' + m[3]; job.state = DIVISION[m[3]] || job.state;
+    job.code = m[1] + '-' + m[2] + '-' + m[3];
+    job.state = job.yard ? job.state || stateOf(name) : DIVISION[m[3]] || job.state;
     jobs.set(job.key, (jobs.get(job.key) || []).concat(job));
   });
 
@@ -51,7 +55,7 @@ function planProjects(doc, rows) {
     // The same number twice in Clue is one job: the open entry counts, then the latest.
     list.sort((a, b) => (b.open - a.open) || b.at.localeCompare(a.at));
     const j = list[0], p = here.get(key);
-    if (!list.some((x) => x.yard) && new Set(list.filter((x) => x.open).map((x) => plain(x.name))).size > 1) out.twice.push({ code: j.code, names: list.filter((x) => x.open).map((x) => x.name) });
+    if (new Set(list.filter((x) => x.open).map((x) => plain(x.name))).size > 1) out.twice.push({ code: j.code, names: list.filter((x) => x.open).map((x) => x.name) });
     if (p) {
       let same = true;
       if (!j.open) { if (!p.archived) out.closedHere.push({ code: p.code, name: p.name }); }
@@ -59,12 +63,11 @@ function planProjects(doc, rows) {
       if (!p.state && j.state) { out.states.push({ code: p.code, name: p.name, state: j.state }); same = false; }
       if (same) out.same++;
     } else if (!j.open) out.left.closed++;
-    else if (list.some((x) => x.yard)) out.left.yards++;
     else if (gone.has(key)) out.deleted.push({ code: j.code, name: j.name });
-    else out.add.push({ code: j.code, name: j.name, state: j.state });
+    else out[j.yard ? 'yards' : 'add'].push({ code: j.code, name: j.name, state: j.state });
   });
   const newest = (a, b) => b.code.localeCompare(a.code, undefined, { numeric: true });
-  ['add', 'rename', 'states', 'closedHere', 'deleted', 'twice'].forEach((k) => out[k].sort(newest));
+  ['add', 'yards', 'rename', 'states', 'closedHere', 'deleted', 'twice'].forEach((k) => out[k].sort(newest));
   out.left.noNumber.sort((a, b) => a.localeCompare(b));
   return out;
 }
@@ -73,7 +76,7 @@ function planProjects(doc, rows) {
 function applyProjects(doc, plan, pick, me, now) {
   const want = (list, codes) => { const s = new Set((Array.isArray(codes) ? codes : []).map(keyOf)); return list.filter((x) => s.has(keyOf(x.code))); };
   const find = (code) => doc.data.find((p) => p && keyOf(p.code) === keyOf(code));
-  const add = want(plan.add, pick.add), rename = want(plan.rename, pick.rename);
+  const add = want(plan.add.concat(plan.yards), pick.add), rename = want(plan.rename, pick.rename);
   add.forEach((j) => {
     const p = { code: j.code, name: j.name, createdAt: now, createdBy: me.email, src: 'clue' };
     if (j.state) { p.state = j.state; p.stateSetBy = 'clue'; p.stateSetAt = now; }

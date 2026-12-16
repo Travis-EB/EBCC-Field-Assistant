@@ -44,16 +44,23 @@ const codes = (xs) => xs.map((x) => x.code);
     const q = await look(); assert.deepStrictEqual(codes(q.clue.add), ['26-301-02'], 'a second time it is not offered again');
     await post(admin, { sig: q.sig, add: [], rename: ['26-100-02'] }); assert.strictEqual((await doc()).data[1].name, 'New Name');
   });
-  await ok('closed jobs, shops and yards, and things with no job number are left out; a deleted job stays deleted', async () => {
+  await ok('closed jobs and things with no job number are left out; a deleted job stays deleted', async () => {
     await set([{ code: '26-400-03', name: 'DONE JOB', state: 'TX' }, { code: '26-401-03', name: 'PARKED', state: 'TX', archived: true }], [{ code: '26-402-03', name: 'BINNED' }]);
-    clue = [job('26-400-03', 'Done Job', { status: 'closed' }), job('26-401-03', 'Parked', { status: 'closed' }), job('26-402-03', 'Binned'), job('26-403-03', 'Old', { status: 'closed' }), job('YARD', 'Ennis Yard', { type: 'Yard' }), job('26-404-03', 'Shop job', { type: 'Shop' }), job('', 'Overhead'), job('26-405-03', '')];
+    clue = [job('26-400-03', 'Done Job', { status: 'closed' }), job('26-401-03', 'Parked', { status: 'closed' }), job('26-402-03', 'Binned'), job('26-403-03', 'Old', { status: 'closed' }), job('YARD', 'Ennis Yard', { type: 'Yard' }), job('', 'Overhead'), job('26-405-03', '')];
     const c = (await look()).clue;
-    assert.deepStrictEqual([c.add, codes(c.closedHere), codes(c.deleted), c.left], [[], ['26-400-03'], ['26-402-03'], { closed: 1, yards: 2, noNumber: ['26-405-03', 'Overhead'] }]);
+    assert.deepStrictEqual([c.add, codes(c.closedHere), codes(c.deleted), c.left], [[], ['26-400-03'], ['26-402-03'], { closed: 1, yards: 1, noNumber: ['26-405-03', 'Overhead'] }]);
   });
   await ok('one number under two names in Clue is one job, and pointed out', async () => {
     await set([]); clue = [job('26-500-03', 'Phase A'), job('26-500-03', 'Phase B', { lastUpdatedUTC: '2026-12-09' }), job('26-500-03', 'Closed C', { status: 'closed', lastUpdatedUTC: '2026-12-10' })];
-    clue.push(job('00-001-03', 'TX Shop', { type: 'Shop', lastUpdatedUTC: '2026-12-11' }), job('00-001-03', 'DO NOT USE'));   // a shop's number is nobody's job
     const c = (await look()).clue; assert.deepStrictEqual([c.add.map((x) => x.name), c.twice], [['Phase B'], [{ code: '26-500-03', names: ['Phase B', 'Phase A'] }]]);
+  });
+  await ok('a shop or yard with a number is offered on its own, in its own state, and can be picked', async () => {
+    await set([]); clue = [job('00-001-02', 'TX Shop', { type: 'Shop' }), job('00-001-02', 'DO NOT USE', { lastUpdatedUTC: '2026-12-11' }), job('00-001-01', 'Main Shop', { type: 'Shop', state: 'California' }), job('26-700-03', 'A job')];
+    const p = await look();
+    assert.deepStrictEqual([p.clue.yards, codes(p.clue.add), p.clue.twice], [[{ code: '00-001-02', name: 'TX Shop', state: 'TX' }, { code: '00-001-01', name: 'Main Shop', state: 'CA' }], ['26-700-03'], []]);
+    assert.strictEqual((await post(admin, { sig: p.sig, add: ['00-001-02'] })).body.done.added, 1);
+    const d = (await doc()).data; assert.deepStrictEqual(d.map((x) => [x.code, x.name, x.state]), [['00-001-02', 'TX Shop', 'TX']]);
+    assert.deepStrictEqual(codes((await look()).clue.yards), ['00-001-01']);
   });
   await ok('when Clue or the list changed since the preview, nothing is saved and the new one comes back', async () => {
     await set([]); clue = [job('26-600-03', 'One')]; const p = await look(); clue.push(job('26-601-03', 'Two'));

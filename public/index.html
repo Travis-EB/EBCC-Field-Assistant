@@ -9000,7 +9000,7 @@ let jbSort = 'code';
   let sig = '', states = 0;
   const ticked = k => [...el('out').querySelectorAll('[data-clue-' + k + ']:checked')].map(b => b.value);
   const count = () => {
-    const n = ticked('add').length + ticked('rename').length + states;
+    const n = ticked('add').length + ticked('yard').length + ticked('rename').length + states;
     el('save').textContent = 'Save ' + n + (n === 1 ? ' change' : ' changes'); el('save').disabled = !n;
     el('out').querySelectorAll('[data-clue-n]').forEach(x => { x.textContent = ticked(x.getAttribute('data-clue-n')).length; });
   };
@@ -9017,16 +9017,18 @@ let jbSort = 'code';
   const row = x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.code);
   const preview = (j, lead) => {
     const p = j.clue, l = p.left; states = p.states.length;
-    const any = p.add.length || p.rename.length || states;
+    const yards = p.yards || [], any = p.add.length || yards.length || p.rename.length || states;
+    const place = x => '<b>' + escHTML(x.name) + '</b><small>' + escHTML([x.code, ST[x.state] || 'No state'].join(' · ')) + '</small>';
     show((lead || '') + '<div style="margin-top:10px">' + (any ? 'Nothing is saved yet. ' : '<b>Nothing to sync.</b> ') + p.same + ' project' + (p.same === 1 ? '' : 's') + ' already match' + (p.same === 1 ? 'es' : '') + '.</div>' +
-      picks('add', 'New projects', p.add, x => '<b>' + escHTML(x.name) + '</b><small>' + escHTML([x.code, ST[x.state] || 'No state'].join(' · ')) + '</small>', true) +
+      picks('add', 'New projects', p.add, place, true) +
+      picks('yard', 'Shops and yards', yards, place, false) +
       picks('rename', 'Different name in Clue', p.rename, x => '<b>' + escHTML(x.name) + '</b><small>' + escHTML(x.code + ' · now ' + x.was) + '</small>', false) +
       fold('State filled in', p.states, x => row(x) + ' · ' + ST[x.state]) +
       fold('Closed in Clue, still in the app: not changed', p.closedHere, row) +
       fold('Deleted in the app: not brought back', p.deleted, row) +
       fold('Same job number on more than one project in Clue: the latest is used', p.twice, x => '<b>' + escHTML(x.code) + '</b> · ' + escHTML(x.names.join(' / '))) +
       fold('No job number like 26-300-03: left out', l.noNumber, x => escHTML(x)) +
-      (l.closed || l.yards ? '<div style="margin-top:8px;color:var(--gray)">Also left out: ' + [l.closed ? l.closed + ' closed' : '', l.yards ? l.yards + ' shop' + (l.yards === 1 ? '' : 's') + ' and yards' : ''].filter(Boolean).join(', ') + '.</div>' : ''), any ? j.sig : '');
+      (l.closed || l.yards ? '<div style="margin-top:8px;color:var(--gray)">Also left out: ' + [l.closed ? l.closed + ' closed' : '', l.yards ? l.yards + ' shop' + (l.yards === 1 ? '' : 's') + ' or yards with no job number' : ''].filter(Boolean).join(', ') + '.</div>' : ''), any ? j.sig : '');
   };
   // body -> what the server answered, or null once the reason it did not has been shown
   const ask = body => {
@@ -9048,7 +9050,7 @@ let jbSort = 'code';
     el('out').querySelectorAll('[data-clue-' + (all || none) + ']').forEach(b => { b.checked = !!all; }); count();
   });
   el('save').addEventListener('click', () => {
-    ask({ sig, add: ticked('add'), rename: ticked('rename') }).then(j => {
+    ask({ sig, add: ticked('add').concat(ticked('yard')), rename: ticked('rename') }).then(j => {
       if (!j) return;
       if (j.stale) { preview(j, bad('Clue or the project list changed since this preview, so nothing was saved. Here is the new one.')); return; }
       const d = j.done;
