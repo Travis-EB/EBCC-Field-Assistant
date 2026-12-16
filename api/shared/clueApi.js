@@ -48,4 +48,30 @@ async function clueGet(list, query) {
   }
 }
 
-module.exports = { BASE, LISTS, missingSettings, clueGet };
+// What to tell somebody when a list could not be read ({what} = people, projects).
+const SAYS = {
+  settings: 'Clue is not set up in the app\'s Azure settings yet.',
+  token: 'Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app\'s Azure settings.',
+  denied: 'The Clue token is not allowed to read {what}.',
+  busy: 'Clue is busy. Try again in a minute.',
+  timeout: 'Clue took too long to answer. Try again.',
+  network: 'Could not reach Clue. Try again in a minute.',
+  error: 'Clue answered with an error. Try again in a minute.',
+};
+const PAGE = 100, MAX_PAGES = 30;
+
+// A whole list: { rows } or { error }. All of it or an error, never a part.
+async function readAll(list, idField, what) {
+  const byId = new Map();
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const r = await clueGet(list, { page_number: page, page_size: PAGE });
+    if (!r.ok) return { error: (SAYS[r.why] || SAYS.error).replace('{what}', what) };
+    const before = byId.size;
+    r.data.forEach((x) => { if (x && x[idField] != null) byId.set(String(x[idField]), x); });
+    if (r.total != null ? byId.size >= r.total : r.data.length < PAGE) return { rows: [...byId.values()] };
+    if (byId.size === before) break;   // nothing new on this page, yet Clue says there are more
+  }
+  return { error: 'Clue sent only part of its ' + what + ' list, so nothing was brought in. Try again.' };
+}
+
+module.exports = { BASE, LISTS, missingSettings, clueGet, readAll };

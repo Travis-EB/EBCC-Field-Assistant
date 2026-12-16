@@ -22,7 +22,7 @@
 // matched to two people in Clue: when it is not clear who is who they are left out and
 // named in the preview ("unsure"), for an admin to sort out by hand.
 const crypto = require('crypto');
-const { clueGet } = require('./clueApi');
+const { readAll } = require('./clueApi');
 const { nameOf, phoneOf, stateOf } = require('./clue');
 const { CAP, cleanOp, matchOp, nameKey, newId } = require('./operators');
 
@@ -37,32 +37,13 @@ const COMPANY = /@earthbasics\.net$/i;
 // Only a status that plainly says so counts as gone: an unknown word must not switch people off.
 const GONE = /inactive|deactivat|disabled|terminat|deleted|archived|suspended/i;
 
-const PAGE = 100, MAX_PAGES = 30;
 const text = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 const digits = (v) => String(v || '').replace(/[^0-9]/g, '').replace(/^1(?=[0-9]{10}$)/, '');
 
-const SAYS = {
-  settings: 'Clue is not set up in the app\'s Azure settings yet.',
-  token: 'Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app\'s Azure settings.',
-  denied: 'The Clue token is not allowed to read people.',
-  busy: 'Clue is busy. Try again in a minute.',
-  timeout: 'Clue took too long to answer. Try again.',
-  network: 'Could not reach Clue. Try again in a minute.',
-  error: 'Clue answered with an error. Try again in a minute.',
-};
-
-// Everybody in Clue: { users } or { error }. All of them or an error, never a part.
+// Everybody in Clue: { users } or { error }.
 async function readPeople() {
-  const byId = new Map();
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const r = await clueGet('people', { page_number: page, page_size: PAGE });
-    if (!r.ok) return { error: SAYS[r.why] || SAYS.error };
-    const before = byId.size;
-    r.data.forEach((u) => { if (u && u.idUser != null) byId.set(String(u.idUser), u); });
-    if (r.total != null ? byId.size >= r.total : r.data.length < PAGE) return { users: [...byId.values()] };
-    if (byId.size === before) break;   // nothing new on this page, yet Clue says there are more
-  }
-  return { error: 'Clue sent only part of its people list, so nothing was brought in. Try again.' };
+  const r = await readAll('people', 'idUser', 'people');
+  return r.error ? r : { users: r.rows };
 }
 
 const rowOf = (u) => {

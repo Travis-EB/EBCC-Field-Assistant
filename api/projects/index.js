@@ -14,6 +14,11 @@
 // POST   -> { mode:'setRetention', code, billed } marks a job's retention as billed
 //           (admin only). The job comes off the Schedule; nothing else about it changes,
 //           and clearing the mark puts it back.
+// POST   -> { mode:'clue', dryRun:true } what Clue's projects would change (admin only,
+//           shared/clueProjects.js): { clue: {…}, sig }. Saves nothing.
+//           { mode:'clue', sig, add:[codes], rename:[codes] } does the picked parts of that
+//           preview. When Clue or the list changed since, nothing is saved and the new
+//           preview comes back with stale:true. Clue itself is only ever read.
 // POST   -> { mode:'restore', code } brings a deleted project back (admin only)
 // DELETE -> ?code= takes a project off the list (admin only). Nothing is destroyed:
 //           the project's record moves to `deleted` on the same doc and its files stay
@@ -30,6 +35,7 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { getJobBooksContainer, safeName } = require('../shared/blob');
 const { DOC_ID, DOC_PK, readDoc, findProject, updateProject } = require('../shared/projects');
+const { readProjects, planProjects, applyProjects, signProjects } = require('../shared/clueProjects');
 const { seedStartChecklist, syncBoardMove, isScope, moveScope, moveScopeEntries } = require('../shared/board');
 const { movesOf, movesSaved, cleanMoves, spanOf, moveByDates, canSchedule, NOT_EDITOR } = require('../shared/schedule');
 
@@ -303,6 +309,31 @@ module.exports = async function (context, req) {
         });
         if (!p) return json(context, 404, { error: 'Project not found.' });
         return json(context, 200, { ok: true, archived, archivedAt: p.archivedAt || '', archivedBy: p.archivedBy || '' });
+      }
+
+      // ---- sync projects from Clue (admin) ----
+      if (mode === 'clue') {
+        if (!isAdmin(me)) return json(context, 403, { error: 'Admin only.' });
+        const got = await readProjects();
+        if (got.error) { context.log.warn('projects clue: ' + got.error); return json(context, 503, { error: got.error }); }
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const doc = await readDoc(records);
+          if (!doc) return json(context, 404, { error: 'No projects.' });
+          if (!Array.isArray(doc.data)) doc.data = [];
+          const plan = planProjects(doc, got.rows), sig = signProjects(plan), out = { ok: true, clue: plan, sig };
+          if (body.dryRun || String(body.sig || '') !== sig) {
+            if (body.dryRun) out.dryRun = true; else out.stale = true;
+            return json(context, 200, out);
+          }
+          out.done = applyProjects(doc, plan, body, me, new Date().toISOString());
+          try {
+            await records.item(DOC_ID, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
+            return json(context, 200, out);
+          } catch (e) {
+            if (e.code !== 412) throw e;   // raced another writer — retry
+          }
+        }
+        return json(context, 500, { error: 'Busy — try again.' });
       }
 
       // ---- bring a deleted project back (admin) ----

@@ -1014,6 +1014,14 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 }
 
 /* Job Books — new project form */
+.jb-clue { margin: 0 0 14px; }
+.jb-clue-hint { flex: 1 1 260px; font-size: 12.5px; line-height: 1.4; color: var(--gray); }
+.jb-clue-rows { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; margin-top: 4px; }
+.jb-clue-rows label { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--hairline); cursor: pointer; }
+.jb-clue-rows label:last-child { border-bottom: 0; }
+.jb-clue-rows input { width: 20px; height: 20px; flex-shrink: 0; margin: 0; accent-color: var(--orange); }
+.jb-clue-rows div { min-width: 0; overflow-wrap: anywhere; }
+.jb-clue-rows small { display: block; font-size: 12px; color: var(--gray); }
 .jb-new-form {
   display: grid;
   grid-template-columns: 160px 1fr auto;
@@ -3876,6 +3884,15 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
         <input type="text" id="jb-new-name" placeholder="e.g. PROSPER RETAIL" autocomplete="off">
       </label>
       <button class="btn btn-primary" id="jb-create-btn">Create project</button>
+    </div>
+    <div class="admin-only jb-clue" id="jb-clue" style="display:none">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="btn" id="jb-clue-get">Sync projects from Clue</button>
+        <button type="button" class="btn btn-primary" id="jb-clue-save" style="display:none"></button>
+        <button type="button" class="btn" id="jb-clue-cancel" style="display:none">Cancel</button>
+        <span class="jb-clue-hint">Matched by job number, so nothing is added twice. You see every change before it is saved, and nothing in Clue changes.</span>
+      </div>
+      <div id="jb-clue-out" class="abc-import-out" aria-live="polite"></div>
     </div>
 
     <div class="section-header">Projects <span id="jb-count" style="text-transform:none;letter-spacing:0"></span></div>
@@ -8974,6 +8991,72 @@ function jbLoadProjects() {
 }
 
 let jbSort = 'code';
+// ---- Sync projects from Clue (admins) ----
+// The server reads Clue and says what would change (api/shared/clueProjects.js); the admin
+// ticks what to take, and what is saved is checked against that same preview (its sig).
+(function () {
+  const el = id => document.getElementById('jb-clue-' + id);
+  const ST = { TX: 'Texas', CA: 'California' };
+  let sig = '', states = 0;
+  const ticked = k => [...el('out').querySelectorAll('[data-clue-' + k + ']:checked')].map(b => b.value);
+  const count = () => {
+    const n = ticked('add').length + ticked('rename').length + states;
+    el('save').textContent = 'Save ' + n + (n === 1 ? ' change' : ' changes'); el('save').disabled = !n;
+    el('out').querySelectorAll('[data-clue-n]').forEach(x => { x.textContent = ticked(x.getAttribute('data-clue-n')).length; });
+  };
+  const show = (html, s) => {
+    sig = s || ''; el('out').innerHTML = html || '';
+    el('get').style.display = sig ? 'none' : ''; el('save').style.display = el('cancel').style.display = sig ? '' : 'none';
+    if (sig) count();
+  };
+  const bad = t => '<div class="is-bad">' + escHTML(t) + '</div>';
+  const picks = (k, title, xs, line, on) => xs.length ? '<div style="margin-top:12px;display:flex;gap:4px 14px;flex-wrap:wrap;align-items:baseline"><b>' + title + ' (<span data-clue-n="' + k + '"></span> of ' + xs.length + ' picked)</b>' +
+    '<button type="button" class="aj-link" data-clue-all="' + k + '">All</button><button type="button" class="aj-link" data-clue-none="' + k + '">None</button></div>' +
+    '<div class="jb-clue-rows">' + xs.map(x => '<label><input type="checkbox" data-clue-' + k + ' value="' + escAttr(x.code) + '"' + (on ? ' checked' : '') + '><div>' + line(x) + '</div></label>').join('') + '</div>' : '';
+  const fold = (title, xs, line) => xs.length ? '<details><summary>' + title + ' (' + xs.length + ')</summary><ul>' + xs.map(x => '<li>' + line(x) + '</li>').join('') + '</ul></details>' : '';
+  const row = x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.code);
+  const preview = (j, lead) => {
+    const p = j.clue, l = p.left; states = p.states.length;
+    const any = p.add.length || p.rename.length || states;
+    show((lead || '') + '<div style="margin-top:10px">' + (any ? 'Nothing is saved yet. ' : '<b>Nothing to sync.</b> ') + p.same + ' project' + (p.same === 1 ? '' : 's') + ' already match' + (p.same === 1 ? 'es' : '') + '.</div>' +
+      picks('add', 'New projects', p.add, x => '<b>' + escHTML(x.name) + '</b><small>' + escHTML([x.code, ST[x.state] || 'No state'].join(' · ')) + '</small>', true) +
+      picks('rename', 'Different name in Clue', p.rename, x => '<b>' + escHTML(x.name) + '</b><small>' + escHTML(x.code + ' · now ' + x.was) + '</small>', false) +
+      fold('State filled in', p.states, x => row(x) + ' · ' + ST[x.state]) +
+      fold('Closed in Clue, still in the app: not changed', p.closedHere, row) +
+      fold('Deleted in the app: not brought back', p.deleted, row) +
+      fold('Same job number on more than one project in Clue: the latest is used', p.twice, x => '<b>' + escHTML(x.code) + '</b> · ' + escHTML(x.names.join(' / '))) +
+      fold('No job number like 26-300-03: left out', l.noNumber, x => escHTML(x)) +
+      (l.closed || l.yards ? '<div style="margin-top:8px;color:var(--gray)">Also left out: ' + [l.closed ? l.closed + ' closed' : '', l.yards ? l.yards + ' shop' + (l.yards === 1 ? '' : 's') + ' and yards' : ''].filter(Boolean).join(', ') + '.</div>' : ''), any ? j.sig : '');
+  };
+  // body -> what the server answered, or null once the reason it did not has been shown
+  const ask = body => {
+    const btns = ['get', 'save', 'cancel'].map(el);
+    btns.forEach(b => { b.disabled = true; });
+    return fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ mode: 'clue' }, body)) }).then(r => {
+      // a sign-in that has run out is answered with the sign-in page, not JSON
+      if (!/json/i.test(r.headers.get('content-type') || '')) throw r.ok ? 'Your sign-in has run out. Reload the app, sign in, and try again.' : 'The app\'s server did not answer (' + r.status + '). Try again in a minute.';
+      return r.json().then(j => { if (!r.ok || !j.ok) throw (j && j.error) || 'Server error.'; return j; });
+    }).catch(e => { show(bad(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); return null; })
+      .then(j => { btns.forEach(b => { b.disabled = false; }); return j; });
+  };
+  el('get').addEventListener('click', () => { el('out').textContent = 'Reading Clue…'; ask({ dryRun: true }).then(j => { if (j) preview(j); }); });
+  el('cancel').addEventListener('click', () => show(''));
+  el('out').addEventListener('change', e => { if (e.target.type === 'checkbox') count(); });
+  el('out').addEventListener('click', e => {
+    const all = e.target.getAttribute('data-clue-all'), none = e.target.getAttribute('data-clue-none');
+    if (!all && !none) return;
+    el('out').querySelectorAll('[data-clue-' + (all || none) + ']').forEach(b => { b.checked = !!all; }); count();
+  });
+  el('save').addEventListener('click', () => {
+    ask({ sig, add: ticked('add'), rename: ticked('rename') }).then(j => {
+      if (!j) return;
+      if (j.stale) { preview(j, bad('Clue or the project list changed since this preview, so nothing was saved. Here is the new one.')); return; }
+      const d = j.done;
+      show('<div style="margin-top:10px"><b>Saved:</b> ' + d.added + ' new project' + (d.added === 1 ? '' : 's') + (d.renamed ? ', ' + d.renamed + ' renamed' : '') + (d.states ? ', ' + d.states + ' state' + (d.states === 1 ? '' : 's') + ' filled in' : '') + '.</div>');
+      jbLoadProjects();
+    });
+  });
+})();
 // Files the server can read as a project information sheet (api/shared/sheetContacts.js isReadable)
 const JB_SHEET_RE = /\.(pdf|xlsx|xlsm)$/i;
 

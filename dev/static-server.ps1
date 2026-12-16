@@ -530,6 +530,19 @@ while ($listener.IsListening) {
         $pb = $null; try { $pb = $pbody | ConvertFrom-Json } catch {}
         $pj = $null; if ($pb -and $pb.PSObject.Properties['code']) { $pj = $script:projects.projects | Where-Object { $_.code -eq [string]$pb.code } | Select-Object -First 1 }
         $pmode = ''; if ($pb -and $pb.PSObject.Properties['mode']) { $pmode = [string]$pb.mode }
+        if ($pmode -eq 'clue') {
+          # Sync projects from Clue, sample jobs; follows /_clue?m= : ok | stale | none | token
+          $cp = '{"add":[{"code":"26-311-03","name":"SAMPLE LOGISTICS PARK","state":"TX"},{"code":"26-310-02","name":"EXAMPLE DISTRIBUTION CENTER BUILDING 4 AND SITE WORK","state":"CA"},{"code":"25-090-03","name":"TEST RETAIL PAD","state":"TX"}],"rename":[{"code":"26-013-03","name":"CORE5 AT PLEASANT RUN","was":"CORE 5 PLEASANT RUN"}],"states":[],"same":3,"closedHere":[{"code":"26-086-03","name":"ACN 6 - SHELL"}],"deleted":[],"twice":[{"code":"25-090-03","names":["TEST RETAIL PAD","TEST RETAIL PH 2"]}],"left":{"closed":214,"yards":6,"noNumber":["OVERHEAD"]}}'
+          $c0 = '{"add":[],"rename":[],"states":[],"same":4,"closedHere":[],"deleted":[],"twice":[],"left":{"closed":214,"yards":6,"noNumber":[]}}'
+          $cc = 200
+          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
+          elseif ($script:clueMode -eq 'none') { $cj = '{"ok":true,"dryRun":true,"sig":"p0","clue":' + $c0 + '}' }
+          elseif ($pb.PSObject.Properties['dryRun'] -and $pb.dryRun) { $cj = '{"ok":true,"dryRun":true,"sig":"p1","clue":' + $cp + '}' }
+          elseif ($script:clueMode -eq 'stale') { $script:clueMode = 'ok'; $cj = '{"ok":true,"stale":true,"sig":"p2","clue":' + $cp + '}' }
+          else { $cj = '{"ok":true,"sig":"p1","clue":' + $cp + ',"done":{"added":' + @($pb.add).Count + ',"renamed":' + @($pb.rename).Count + ',"states":0}}' }
+          $ab = [Text.Encoding]::UTF8.GetBytes($cj); $res.StatusCode = $cc; $res.ContentType = 'application/json'
+          $res.OutputStream.Write($ab, 0, $ab.Length); $res.Close(); continue
+        }
         # Like the real server: only the schedule editors for the job's state change a schedule.
         $pstate = ''; if ($pj -and $pj.PSObject.Properties['state']) { $pstate = [string]$pj.state }
         if (@('setSchedule', 'setMoves', 'setDates') -contains $pmode -and ((@($script:sched).Count -eq 0) -or ($pstate -and (@($script:sched) -notcontains $pstate)))) {
