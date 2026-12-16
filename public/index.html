@@ -450,6 +450,14 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-clip svg { width: 17px; height: 17px; }
 .aj-link.aj-clip-text { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .aj-att-box { width: min(560px, 100%); }
+.aj-match-box { width: min(440px, 100%); padding: 16px; }
+.aj-match-box h3 { margin: 0; font-size: 17px; }
+.aj-match-who { font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.aj-match-who b { display: block; font-weight: 650; }
+.aj-match-who span { color: var(--gray); }
+.aj-match-box .btn { width: 100%; white-space: normal; line-height: 1.3; min-height: 44px; }
+.aj-match-note { font-size: 12.5px; font-weight: 600; color: var(--gray); line-height: 1.4; margin: -2px 0 8px; overflow-wrap: anywhere; }
+.aj-match-note:empty { display: none; }
 .aj-att-list { max-height: 42vh; min-height: 64px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
 .aj-att-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--hairline); }
 .aj-att-row:last-child { border-bottom: 0; }
@@ -601,10 +609,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-namerow input#aj-name { flex: 1; min-width: 0; }
 #aj-qty-wrap { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--gray); flex-shrink: 0; }
 #aj-qty-wrap input { width: 68px; margin-bottom: 8px; text-align: center; }
-.aj-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.aj-dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .aj-dates label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--gray); }
 .aj-dates label small { font-weight: 500; text-transform: none; letter-spacing: 0; }
-.aj-dates label input { margin-top: 4px; }
+.aj-dates label input { margin-top: 4px; min-width: 0; }
 .adm-user-name { font-weight: 700; font-size: 15px; color: var(--dark); overflow-wrap: anywhere; }
 .adm-user-email { font-size: 12px; color: var(--gray); margin-top: 1px; overflow-wrap: anywhere; }
 .adm-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
@@ -2707,6 +2715,12 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
         <span class="aj-glabel" style="margin:0 0 4px;display:block">Linked to equipment</span>
         <select id="aj-link"><option value="">— none —</option></select>
       </label>
+      <label id="aj-oper-wrap">
+        <span class="aj-glabel" style="margin:0 0 4px;display:block">Attach an operator <i>(optional)</i></span>
+        <select id="aj-oper"><option value="">— none —</option></select>
+      </label>
+      <div id="aj-oper-now" class="aj-match-note"></div>
+      <div id="aj-match-note" class="aj-match-note" role="status"></div>
       <div class="aj-dates">
         <label>Start<input type="date" id="aj-start"></label>
         <label>End <small>(blank = ongoing)</small><input type="date" id="aj-end"></label>
@@ -2881,6 +2895,16 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
         </div>
         <div style="font-size:12px;color:var(--gray);line-height:1.4">The file is saved in this job's job book, in the folder you pick, and attached here.</div>
         <div id="aj-att-msg" role="status" style="font-size:12.5px;font-weight:600;color:var(--gray);min-height:16px"></div>
+      </div>
+    </div>
+    <!-- Asked when an operator and a machine are attached to each other and their dates differ -->
+    <div class="aj-phv" id="aj-match" style="display:none" role="dialog" aria-modal="true" aria-labelledby="aj-match-title">
+      <div class="aj-phv-box aj-match-box">
+        <h3 id="aj-match-title">Match the dates?</h3>
+        <div class="aj-match-who" id="aj-match-who"></div>
+        <button type="button" class="btn btn-primary" id="aj-match-take"></button>
+        <button type="button" class="btn" id="aj-match-give"></button>
+        <button type="button" class="btn" id="aj-match-keep">No, leave the dates alone</button>
       </div>
     </div>
     <!-- Job map: built by /job-map.js from the KMZ/KML files in the job book's Takeoffs folder -->
@@ -13254,15 +13278,88 @@ function ajFillLinks(p, selected) {
   const machines = ajSchedule(p).filter(e => ajIsMachine(e)).sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = '<option value="">— none —</option>' + machines.map(e =>
     '<option value="' + escAttr(e.id) + '"' + (e.id === cur ? ' selected' : '') + '>' + escHTML(ajLabel(e) + ' · ' + ajWhen(e)) + '</option>').join('');
+  ajFillOpers(p);
+}
+// "Attach an operator" on a machine: the people on this job first ('e:' + entry id),
+// then everyone else on the operator list ('o:' + operator id), who is put on the job
+// with the machine's dates. Whoever is already on this machine is named underneath.
+function ajFillOpers(p) {
+  const sel = document.getElementById('aj-oper'), now = document.getElementById('aj-oper-now');
+  document.getElementById('aj-oper-wrap').style.display = ajKind === 'machine' ? '' : 'none';
+  const sched = ajSchedule(p), cur = sel.value;
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const people = sched.filter(ajIsPerson);
+  const on = ajKind === 'machine' && ajEditId ? people.filter(e => e.linkId === ajEditId) : [];
+  now.textContent = on.length ? 'On it now: ' + on.map(e => e.name).join(', ') : '';
+  const here = people.filter(e => on.indexOf(e) < 0).sort(byName);
+  const taken = new Set(people.map(e => { const o = ajOpOf(e); return o ? o.id : ''; }));
+  const rest = ajOpsActive().filter(o => !taken.has(o.id)).sort(byName);
+  sel.innerHTML = '<option value="">— none —</option>' +
+    (here.length ? '<optgroup label="On this job">' + here.map(e => { const m = ajLinkedTo(e, sched);
+      return '<option value="e:' + escAttr(e.id) + '">' + escHTML(e.name + ' · ' + ajWhen(e) + (m ? ' · on ' + ajLabel(m) : '')) + '</option>'; }).join('') + '</optgroup>' : '') +
+    (rest.length ? '<optgroup label="Not on this job yet">' + rest.map(o =>
+      '<option value="o:' + escAttr(o.id) + '">' + escHTML(o.name + (o.rating ? ' — ' + o.rating : '') + (o.state ? ' · ' + o.state : '')) + '</option>').join('') + '</optgroup>' : '');
+  sel.value = cur;
+  if (sel.selectedIndex < 0) { sel.value = ''; ajMatchClear(); }
+}
+// ---- Match the dates of an operator and the machine they are attached to ----
+// Picking one for the other asks, when their dates differ, whether this entry takes the
+// other one's dates (they go into the form) or the other one takes this entry's (done
+// when the entry is saved: ajMatchId is the entry that will change).
+let ajMatchId = '', ajMatchAsk = null, ajDatesTyped = false;
+function ajMatchSay(text) { document.getElementById('aj-match-note').textContent = text || ''; }
+function ajMatchClose() { ajMatchAsk = null; document.getElementById('aj-match').style.display = 'none'; }
+function ajMatchClear() { ajMatchId = ''; ajMatchClose(); ajMatchSay(''); }
+// The name on the form as it stands, for the question.
+function ajFormWho() {
+  const sel = document.getElementById('aj-person');
+  if (ajKind === 'person' && sel.style.display !== 'none') {
+    const op = (AJ_OPS || []).find(o => o.id === sel.value);
+    return op ? op.name : sel.value === '__keep' ? sel.options[sel.selectedIndex].getAttribute('data-name') : 'This person';
+  }
+  const n = document.getElementById('aj-name').value.trim(), u = document.getElementById('aj-unit').value.trim();
+  return n ? n + (ajKind === 'machine' && u ? ' #' + u : '') : (ajKind === 'machine' ? 'This machine' : 'This person');
+}
+function ajMatchOffer(other) {
+  ajMatchClear();
+  const start = document.getElementById('aj-start').value, end = document.getElementById('aj-end').value;
+  if (start === other.start && end === (other.end || '')) return;
+  const me = ajFormWho(), them = ajLabel(other);
+  // The dates on a new entry are only worth giving away once somebody has set them.
+  const mine = start && !(end && end < start) && (ajEditId || ajDatesTyped);
+  ajMatchAsk = { id: other.id, start: other.start, end: other.end || '', name: them };
+  document.getElementById('aj-match-who').innerHTML =
+    '<b>' + escHTML(them) + '</b><span>' + escHTML(ajWhen(other)) + '</span>' +
+    (mine ? '<b style="margin-top:8px">' + escHTML(me) + '</b><span>' + escHTML(ajWhen({ start: start, end: end })) + '</span>' : '');
+  document.getElementById('aj-match-take').textContent = mine ? 'Use ' + them + '’s dates for both' : 'Yes, use the same dates';
+  const give = document.getElementById('aj-match-give');
+  give.style.display = mine ? '' : 'none';
+  give.textContent = 'Use ' + me + '’s dates for both';
+  document.getElementById('aj-match').style.display = '';
+  document.getElementById('aj-match-take').focus();
+}
+function ajMatchAnswer(how) {
+  const a = ajMatchAsk; if (!a) return;
+  ajMatchClose();
+  if (how === 'take') {
+    document.getElementById('aj-start').value = a.start;
+    document.getElementById('aj-end').value = a.end;
+    ajMatchSay('Dates matched to ' + a.name + '.');
+  } else if (how === 'give') {
+    ajMatchId = a.id;
+    ajMatchSay(a.name + ' gets these dates when you save.');
+  }
 }
 function ajSetKind(k) {
   ajKind = Object.prototype.hasOwnProperty.call(AJ_KIND, k) ? k : 'machine';
+  ajMatchClear();
   k = ajKind;
   document.querySelectorAll('#aj-kind [data-aj-kind]').forEach(b => b.classList.toggle('on', b.getAttribute('data-aj-kind') === k));
   const p = ajProj(); if (p) { ajFillNames(p); ajFillLinks(p); }
 }
 function ajFormReset() {
-  ajEditId = null;
+  ajEditId = null; ajDatesTyped = false;
+  ajMatchClear();
   document.getElementById('aj-form-title').textContent = 'Add to the schedule';
   document.getElementById('aj-save-entry').textContent = 'Add';
   document.getElementById('aj-cancel-entry').style.display = 'none';
@@ -13273,13 +13370,16 @@ function ajFormReset() {
   document.getElementById('aj-unit').value = '';
   document.getElementById('aj-amount').value = '';
   document.getElementById('aj-link').value = '';
+  document.getElementById('aj-oper').value = '';
+  const p = ajProj(); if (p) ajFillOpers(p);
   document.getElementById('aj-start').value = ajDay || ajToday();
   document.getElementById('aj-end').value = '';
   document.getElementById('aj-note').value = '';
   document.getElementById('aj-form-msg').textContent = '';
 }
 function ajFormLoad(e) {
-  ajEditId = e.id;
+  ajEditId = e.id; ajDatesTyped = false;
+  document.getElementById('aj-oper').value = '';
   ajSetKind(ajKindOf(e));
   document.getElementById('aj-form-title').textContent = 'Edit — ' + ajLabel(e);
   document.getElementById('aj-save-entry').textContent = 'Save changes';
@@ -13852,6 +13952,28 @@ function ajSaveSchedule(next) {
     const b = e.target.closest('[data-aj-kind]'); if (b) ajSetKind(b.getAttribute('data-aj-kind'));
   });
   document.getElementById('aj-cancel-entry').addEventListener('click', ajFormReset);
+  // Attaching an operator to a machine, or a machine to an operator: offer to match the dates.
+  document.getElementById('aj-link').addEventListener('change', e => {
+    const p = ajProj(), m = p && e.target.value ? ajSchedule(p).find(y => y.id === e.target.value) : null;
+    if (m) ajMatchOffer(m); else ajMatchClear();
+  });
+  document.getElementById('aj-oper').addEventListener('change', e => {
+    const p = ajProj(), v = e.target.value;
+    const x = p && v.slice(0, 2) === 'e:' ? ajSchedule(p).find(y => y.id === v.slice(2)) : null;
+    if (x) { ajMatchOffer(x); return; }
+    ajMatchClear();
+    const op = v.slice(0, 2) === 'o:' ? (AJ_OPS || []).find(o => o.id === v.slice(2)) : null;
+    if (op) ajMatchSay(op.name + ' goes on this job with the machine’s dates.');
+  });
+  ['aj-start', 'aj-end'].forEach(id => document.getElementById(id).addEventListener('input', () => {
+    ajDatesTyped = true;
+    if (!ajMatchId && /^Dates matched/.test(document.getElementById('aj-match-note').textContent)) ajMatchSay('');
+  }));
+  document.getElementById('aj-match-take').addEventListener('click', () => ajMatchAnswer('take'));
+  document.getElementById('aj-match-give').addEventListener('click', () => ajMatchAnswer('give'));
+  document.getElementById('aj-match-keep').addEventListener('click', () => ajMatchAnswer('keep'));
+  document.getElementById('aj-match').addEventListener('click', e => { if (e.target.id === 'aj-match') ajMatchAnswer('keep'); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ajMatchAsk) ajMatchAnswer('keep'); });
   document.getElementById('aj-remove-entry').addEventListener('click', () => {
     const p = ajProj(); if (!p || !ajEditId) return;
     const x = ajSchedule(p).find(y => y.id === ajEditId); if (!x) return;
@@ -13885,17 +14007,29 @@ function ajSaveSchedule(next) {
     // days, say so before saving — it can still be saved (the row is then flagged).
     const unit = ajKind === 'machine' ? document.getElementById('aj-unit').value.replace(/\s+/g, ' ').trim().slice(0, 24) : '';
     if (unit && qty > 1) { msg.textContent = 'A unit number is one machine — set the quantity to 1, or clear the unit number.'; return; }
-    if (unit) {
-      const clash = ajUnitClashes({ id: ajEditId || '', unit: unit, start: start, end: end }, p.code);
-      if (clash.length && !confirm('Unit ' + unit + ' is already scheduled for some of these days:\n\n' + clash.map(c => '• ' + c.p.name + ' — ' + ajWhen(c.e)).join('\n') + '\n\nPut it on this job anyway?')) return;
-    }
+    const unitOk = (id, u) => {
+      const clash = ajUnitClashes({ id: id, unit: u, start: start, end: end }, p.code);
+      return !clash.length || confirm('Unit ' + u + ' is already scheduled for some of these days:\n\n' + clash.map(c => '• ' + c.p.name + ' — ' + ajWhen(c.e)).join('\n') + '\n\nPut it on this job anyway?');
+    };
+    if (unit && !unitOk(ajEditId || '', unit)) return;
     const linkId = ajKind === 'person' ? document.getElementById('aj-link').value : '';
+    // The operator attached here, and the attached piece that takes these dates (if asked for).
+    const oper = ajKind === 'machine' ? document.getElementById('aj-oper').value : '';
+    const operEntry = oper.slice(0, 2) === 'e:' ? oper.slice(2) : '';
+    const operNew = oper.slice(0, 2) === 'o:' ? (AJ_OPS || []).find(o => o.id === oper.slice(2)) : null;
+    const giveTo = ajMatchId && ajMatchId === (linkId || operEntry) ? ajMatchId : '';
+    const given = giveTo && ajSchedule(p).find(y => y.id === giveTo);
+    if (given && ajUnit(given) && !unitOk(given.id, ajUnit(given))) return;
     const entry = { id: ajEditId || Math.random().toString(36).slice(2, 10), kind: ajKind, name: name, qty: qty, linkId: linkId, start: start, end: end, note: note };
     const amount = AJ_KIND[ajKind].amount ? document.getElementById('aj-amount').value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     if (amount) entry.amount = amount;
     if (unit) entry.unit = unit;
     if (empId) entry.empId = empId;
-    const next = ajSchedule(p).filter(e => e.id !== entry.id).concat([entry]);
+    const next = ajSchedule(p).filter(e => e.id !== entry.id).map(e => {
+      if (e.id !== giveTo && e.id !== operEntry) return e;
+      return Object.assign({}, e, e.id === operEntry ? { linkId: entry.id } : {}, e.id === giveTo ? { start: start, end: end } : {});
+    }).concat([entry]);
+    if (operNew) next.push({ id: Math.random().toString(36).slice(2, 10), kind: 'person', name: operNew.name, qty: 1, linkId: entry.id, start: start, end: end, note: '', empId: operNew.id });
     ajFormReset();
     ajSaveSchedule(next);
     ajSetKind(ajKind); // refresh suggestions + link choices
