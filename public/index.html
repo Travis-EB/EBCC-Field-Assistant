@@ -90,6 +90,12 @@ header .logo {
 }
 header .header-text { min-width: 0; flex: 1; }
 header .header-actions { flex-shrink: 0; }
+.hdr-refresh { position: relative; flex-shrink: 0; width: 38px; height: 38px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: none; color: var(--dark); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.hdr-refresh svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hdr-refresh.is-busy svg { animation: aj-scan-spin .8s linear infinite; }
+.hdr-refresh.is-done { color: var(--green); border-color: var(--green); }
+.hdr-refresh.has-update { border-color: var(--orange); color: var(--orange); }
+.hdr-refresh.has-update::after { content: ''; position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--orange); border: 2px solid var(--card, #fff); }
 header h1 { font-size: 18px; font-weight: 650; }
 header p { font-size: 12px; color: var(--gray); margin-top: 3px; }
 
@@ -2467,6 +2473,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     <h1>EBCC Field Assistant</h1>
     <p>Tools for foremen — plan the day, sanity-check the numbers, finish the job.</p>
   </div>
+  <button type="button" class="hdr-refresh" id="app-refresh" aria-label="Refresh to get the latest version" title="Refresh to get the latest version"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.7 4.5"/><path d="M20.5 4.5V11H14"/></svg></button>
   <div class="header-actions" id="account-menu"></div>
 </header>
 
@@ -5371,6 +5378,7 @@ const EWT_LICENSE_NO = 'A692678';
 
 let ewtLabor = [{ desc:'', trade:'', reg:'', ot:'', sb:'' }];
 let ewtEquipment = [];
+let ewtKept = '';    // the ticket as last sent, saved or loaded (see unsavedWork)
 let ewtFiles = [];   // attachments: [{ project, folder, name, size }] — files in a job book
 let ewtMaterials = [{ desc:'', qty:'', unit:'' }];
 
@@ -5677,6 +5685,7 @@ document.getElementById('ewt-save-draft-btn').addEventListener('click', () => {
   drafts.push({ id: 'd' + Date.now() + Math.random().toString(36).slice(2, 7), savedAt: new Date().toISOString(), ticket: t });
   ewtSetDrafts(drafts);
   const btn = document.getElementById('ewt-save-draft-btn');
+  ewtKept = JSON.stringify(t);
   btn.textContent = 'Saved ✓';
   setTimeout(() => { btn.textContent = 'Save draft'; }, 1800);
 });
@@ -5694,7 +5703,7 @@ document.getElementById('ewt-drafts-list').addEventListener('click', (e) => {
   const load = e.target.closest('[data-ewt-draft-load]');
   if (!load) return;
   const d = ewtGetDrafts().find(x => x.id === load.getAttribute('data-ewt-draft-load'));
-  if (d) ewtLoadDraft(d.ticket || {});
+  if (d) { ewtLoadDraft(d.ticket || {}); ewtKept = JSON.stringify(ewtCollect()); }
 });
 ewtRenderDrafts();
 // Drafts merged in from another device (laptop -> phone): refresh the list in place.
@@ -5841,6 +5850,7 @@ document.getElementById('ewt-email-btn').addEventListener('click', async () => {
       });
       const out = await res.json().catch(() => null);
       if (res.ok && out && out.ok) {
+        ewtKept = JSON.stringify(t);
         const n = (out.attached || 0) + (out.linked || []).length, links = (out.linked || []).length;
         alert('Sent ' + fname + (n ? ' and ' + n + ' attachment' + (n === 1 ? '' : 's') : '') + ' to:\n' + recipients.join('\n') +
           (links ? '\n\nToo big to attach, so ' + (links === 1 ? 'this one is a download link' : 'these are download links') + ' in the email:\n' + out.linked.join('\n') : ''));
@@ -8938,7 +8948,7 @@ function showLinkedJob(link) {
   const tab = document.querySelector('.tab[data-tab="activejobs"]');
   if (!p || !tab) return;
   tab.click();
-  ajOpen(p.code, '', { tab: 'tasks' });
+  ajOpen(p.code, '', { tab: link.tab || 'tasks' });
 }
 window.EBCC_PROJECTS = [];
 // Deleted projects (admins only). Deleting never destroys anything: the record and
@@ -15728,6 +15738,59 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 <script src="/app-sync.js" defer></script>
 <script src="/job-map.js" defer></script>
 <script>
+// What is typed in and kept nowhere yet, in words: a reload would lose it.
+function unsavedWork() {
+  const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }, out = [];
+  try {
+    const t = ewtCollect();
+    if ((t.customer || t.jobNum || t.description || t.printName || t.acceptedBy || t.labor.length || t.equipment.length || t.materials.length || t.attachments.length) && JSON.stringify(t) !== ewtKept) out.push('an Extra Work Ticket');
+    if (['trk-pit-ticket', 'trk-truck-num', 'trk-tons', 'trk-yards'].some(val)) out.push('a truck ticket');
+    if (val('aj-tform-text')) out.push('an action item');
+    if (val('aj-mform-body')) out.push('meeting minutes');
+    const b = ajCode && AJ_BOARDS[ajCode];
+    if (b && window.EBCC_IS_ADMIN && ajTab === 'tasks' && val('aj-notes') !== String(b.notes || '').trim()) out.push('job notes');
+  } catch (e) {}
+  return out;
+}
+// The refresh button in the top bar: gets the newest version of the app, then comes back
+// to the same place. Phones keep the app open for days, with no browser bar to reload from.
+let appRefreshing = false;
+const APP_BACK = 'ebcc_back';
+(function () {
+  const btn = document.getElementById('app-refresh');
+  const newest = async () => {   // waits for a waiting version to take over, but not for long
+    const sw = navigator.serviceWorker, reg = sw && await sw.getRegistration();
+    if (!reg) return;
+    const took = new Promise(r => sw.addEventListener('controllerchange', r, { once: true }));
+    await reg.update();
+    if (reg.installing || reg.waiting) await took;
+  };
+  btn.addEventListener('click', async () => {
+    if (appRefreshing) return;
+    if (!navigator.onLine) { alert('You’re offline. Connect, then refresh to get the latest version.'); return; }
+    const lost = unsavedWork();
+    if (lost.length && !confirm('You have ' + lost.join(' and ') + ' that ' + (lost.length > 1 ? 'are' : 'is') + ' not sent or saved yet. Refreshing clears what you typed.\n\nRefresh anyway?')) return;
+    appRefreshing = true; btn.classList.add('is-busy');
+    try { await Promise.race([newest(), new Promise(r => setTimeout(r, 10000))]); } catch (e) {}
+    try {
+      const tab = document.querySelector('.tab.active[data-tab]');
+      sessionStorage.setItem(APP_BACK, tab ? tab.dataset.tab : '');
+      if (tab && tab.dataset.tab === 'activejobs' && ajCode) localStorage.setItem(JOB_LINK_KEY, JSON.stringify({ code: ajCode, tab: ajTab, at: Date.now() }));
+    } catch (e) {}
+    location.reload();
+  });
+  window.addEventListener('load', () => {
+    let back = null;
+    try { back = sessionStorage.getItem(APP_BACK); sessionStorage.removeItem(APP_BACK); } catch (e) {}
+    if (back === null) return;
+    const tab = back && back !== 'admin' && document.querySelector('.tab[data-tab="' + back + '"]');
+    if (tab && !tab.classList.contains('active')) tab.click();
+    const was = btn.innerHTML;
+    btn.classList.add('is-done'); btn.title = 'You have the latest version';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+    setTimeout(() => { btn.classList.remove('is-done'); btn.title = 'Refresh to get the latest version'; btn.innerHTML = was; }, 3000);
+  });
+})();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     // Track whether a SW was already controlling this page — controllerchange on a
@@ -15742,9 +15805,15 @@ if ('serviceWorker' in navigator) {
       });
     }).catch(function(){});
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      // A new version took control — reload once so the fresh shell is used now.
-      if (!hadController) return;
-      if (sessionStorage.getItem('ebcc_sw_reloaded')) return;
+      // A new version took control — reload once so the fresh shell is used now. After that,
+      // or with something typed in that a reload would lose, the refresh button in the top
+      // bar shows there is one and the person picks the moment.
+      if (!hadController || appRefreshing) return;
+      if (sessionStorage.getItem('ebcc_sw_reloaded') || unsavedWork().length) {
+        var b = document.getElementById('app-refresh');
+        b.classList.add('has-update'); b.title = 'A new version is ready. Tap to get it.'; b.setAttribute('aria-label', b.title);
+        return;
+      }
       sessionStorage.setItem('ebcc_sw_reloaded', '1');
       window.location.reload();
     });
