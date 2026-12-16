@@ -318,7 +318,7 @@ module.exports = async function (context, req) {
           else await records.item(doc.id, DOC_PK).replace(doc, { accessCondition: { type: 'IfMatch', condition: doc._etag } });
           const out = { ok: true, board: publicBoard(doc) };
           if (res.added != null) out.added = res.added;
-          if (res.news) { const told = await tell(context, users, res.news, p, me); if (told) out.told = told; }
+          if (res.news) { const told = await tell(context, { users, records }, res.news, p, me); if (told) out.told = told; }
           return json(context, 200, out);
         } catch (e) {
           if (e.code !== 412 && e.code !== 409) throw e; // raced another writer — retry

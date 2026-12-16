@@ -307,6 +307,9 @@ while ($listener.IsListening) {
       if ($path -eq '/api/ticket-number') {
         $ticketCounter++
         $json = '{"number":' + $ticketCounter + '}'
+      } elseif ($path -eq '/api/push') {
+        # phone notifications: a made-up key (a real P-256 point, from RFC 8291); nothing is sent
+        $json = if ($req.HttpMethod -eq 'POST') { '{"ok":true,"sent":true,"devices":1}' } else { '{"publicKey":"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4","devices":0}' }
       } elseif ($path -eq '/api/send-ewt') {
         # like the server: attached, with one named *big* going as a link and one named *gone* stopping it
         $re = New-Object IO.StreamReader($req.InputStream); $eb = ($re.ReadToEnd() | ConvertFrom-Json); $re.Close()
@@ -485,8 +488,9 @@ while ($listener.IsListening) {
         Board-Recompute
         $extra = ''; if ($added -ne $null) { $extra = ',"added":' + $added }
         # who was emailed about a scope item (api/shared/notify.js); nothing is really sent here
-        if ($b.mode -eq 'toggleTask' -and $b.done -and (Board-Item 'task' $b.id).phase -eq 'Scope') { $extra += ',"told":{"kind":"done","to":["Brian Colin","Jason Bowers","Nick Cowles"],"ok":true}' }
-        if ($b.mode -eq 'upsertTask' -and $b.task.phase -eq 'Scope' -and $b.task.assignee) { $extra += ',"told":{"kind":"assigned","to":[' + (ConvertTo-Json ([string]$b.task.assignee.name)) + '],"ok":' + $(if ($b.task.text -like '*bounce*') { 'false' } else { 'true' }) + '}' }
+        if ($b.mode -eq 'toggleTask' -and $b.done -and (Board-Item 'task' $b.id).phase -eq 'Scope') { $extra += ',"told":{"kind":"done","to":["Brian Colin","Jason Bowers","Nick Cowles"],"phone":["Brian Colin","Nick Cowles"],"email":["Jason Bowers"],"missed":[],"ok":true}' }
+        if ($b.mode -eq 'upsertTask' -and $b.task.phase -eq 'Scope' -and $b.task.assignee) { $wn = '[' + (ConvertTo-Json ([string]$b.task.assignee.name)) + ']'; $bad = $b.task.text -like '*bounce*'
+          $extra += ',"told":{"kind":"assigned","to":' + $wn + ',"phone":[],"email":' + $(if ($bad) { '[]' } else { $wn }) + ',"missed":' + $(if ($bad) { $wn } else { '[]' }) + ',"ok":' + $(if ($bad) { 'false' } else { 'true' }) + '}' }
         $json = '{"ok":true,"board":' + (Board-Json) + $extra + '}'
         if ($own) { $script:startBoards[[string]$b.code] = $script:board; $script:board = $mainBoard }
       } elseif ($path -eq '/api/project-contacts') {

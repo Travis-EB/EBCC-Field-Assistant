@@ -2,7 +2,8 @@
  * Offline-first app shell. Never caches /api/ or /.auth/ (identity + data must be live).
  * Bump CACHE_VERSION on any shell change to force clients to refresh.
  */
-const CACHE_VERSION = 'ebcc-shell-v179';
+const CACHE_VERSION = 'ebcc-shell-v180';
+const LINK_CACHE = 'ebcc-link';   // the job a tapped notification is about, until the page opens it
 const SHELL = [
   '/',
   '/index.html',
@@ -25,7 +26,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== LINK_CACHE).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -61,4 +62,28 @@ self.addEventListener('fetch', (event) => {
       return cached || fetchPromise;
     })
   );
+});
+
+// Phone notifications (api/shared/push.js sends them): { title, body, job?, tag? }.
+self.addEventListener('push', (event) => {
+  let m = {};
+  try { m = event.data.json(); } catch (e) {}
+  event.waitUntil(self.registration.showNotification(m.title || 'EBCC Field Assistant', {
+    body: m.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: m.tag || undefined, data: { job: m.job || '' },
+  }));
+});
+
+// A tap opens the job. An app that is already open is brought forward and told, rather
+// than reloaded, so a half-filled form is not lost. The job is also left in a cache: on an
+// iPhone a message to a page that was asleep can go missing.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const job = (event.notification.data && event.notification.data.job) || '';
+  event.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))[0];
+    if (!open) return self.clients.openWindow(job ? '/?job=' + encodeURIComponent(job) : '/');
+    if (job) await (await caches.open(LINK_CACHE)).put('/open-job', new Response(JSON.stringify({ code: job, at: Date.now() })));
+    try { await open.focus(); } catch (e) {}
+    open.postMessage({ type: 'open-job' });
+  })());
 });

@@ -28,7 +28,7 @@ const last = (b) => b.board.tasks[b.board.tasks.length - 1];
   await ok('the person a new scope item is assigned to is told, with the job, the item and a link', async () => {
     const r = await add(boss, T, { assignee: as(hand), due: '2026-12-20', text: 'Lime the site\ncrane path too' });
     item = last(r);
-    assert.deepStrictEqual(r.told, { kind: 'assigned', to: ['Field Hand'], ok: true });
+    assert.deepStrictEqual(r.told, { kind: 'assigned', to: ['Field Hand'], phone: [], email: ['Field Hand'], missed: [], ok: true });
     const m = h.mails[0];
     assert.strictEqual(m.subject, 'Scope item for you: TEX JOB');
     ['Pat Boss assigned you', 'TEX JOB (26-950-01)', 'Lime the site\ncrane path too', 'Due: 12/20/2026', '/?job=26-950-01'].forEach((s) => assert.ok(m.text.includes(s), s));
@@ -45,7 +45,7 @@ const last = (b) => b.board.tasks[b.board.tasks.length - 1];
   });
   await ok('checked off in Texas: the Texas project managers; in California: California\'s', async () => {
     const r = await check(hand, T, item.id);
-    assert.deepStrictEqual(r.told, { kind: 'done', to: ['Both States', 'Tex One', 'Tex Two'], ok: true });
+    assert.deepStrictEqual([r.told.to, r.told.email, r.told.ok], [['Both States', 'Tex One', 'Tex Two'], ['Both States', 'Tex One', 'Tex Two'], true]);
     assert.ok(/^Field Hand checked off a scope item on TEX JOB/.test(h.mails[0].text)); assert.strictEqual(h.mails[0].subject, 'Scope item done: TEX JOB');
     assert.deepStrictEqual(sent(), [['hand', 'both,tx1,tx2']]);
     const c = last(await add(boss, C, {})); await check(hand, C, c.id); assert.deepStrictEqual(sent(), [['hand', 'both,ca1']]);

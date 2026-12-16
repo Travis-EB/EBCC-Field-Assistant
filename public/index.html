@@ -540,6 +540,8 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .aj-band > div { flex: 1 1 150px; min-width: 0; line-height: 1.3; }
 .aj-band b { display: block; font-size: 15px; }
 .aj-band span { font-size: 12.5px; color: var(--gray); }
+.push-ask { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid var(--orange); border-radius: 10px; font-size: 13px; line-height: 1.4; }
+.push-ask > div:first-child { flex: 1 1 200px; min-width: 0; }
 .aj-told { font-size: 12.5px; font-weight: 600; color: var(--green); margin: 8px 0; }
 .aj-told:empty { display: none; }
 .aj-told.is-bad { color: var(--red); }
@@ -2769,6 +2771,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <div class="ewt-section aj-remind" id="aj-remind"></div>
       <div class="ewt-section">
         <div id="aj-tasks-head"></div>
+        <div id="aj-push-ask"></div>
         <div id="aj-told" class="aj-told" role="status"></div>
         <div id="aj-tasks-list"></div>
       </div>
@@ -2786,7 +2789,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
           <label>Assigned to<select id="aj-tform-assignee"><option value="">— unassigned —</option></select></label>
           <label>Due <small>(optional)</small><input type="date" id="aj-tform-due"></label>
         </div>
-        <div id="aj-tform-tells" class="aj-tjs" style="display:none;white-space:normal;margin:0 0 10px">The person you assign gets an email. The job's project managers get one when it is checked off.</div>
+        <div id="aj-tform-tells" class="aj-tjs" style="display:none;white-space:normal;margin:0 0 10px">The person you assign is notified on their phone, or by email if they have not turned that on. The job's project managers are notified when it is checked off.</div>
         <div id="aj-tform-att" style="margin:0 0 10px">
           <button type="button" class="aj-link aj-clip-text" id="aj-tform-attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Attach a file</button>
           <div id="aj-tform-files"></div>
@@ -8920,7 +8923,17 @@ try {
 function openLinkedJob() {
   let link = null;
   try { link = JSON.parse(localStorage.getItem(JOB_LINK_KEY) || 'null'); localStorage.removeItem(JOB_LINK_KEY); } catch (e) {}
-  if (!link || !(Date.now() - link.at < 15 * 60 * 1000)) return;
+  if (link && Date.now() - link.at < 15 * 60 * 1000) showLinkedJob(link);
+}
+// The same from a notification tapped while the app was open (see the service worker).
+function takeNotificationLink() {
+  if (!('caches' in window)) return;
+  caches.has('ebcc-link').then(has => has && caches.open('ebcc-link').then(c => c.match('/open-job').then(r => r && r.json().then(link =>
+    c.delete('/open-job').then(mine => { if (mine && Date.now() - link.at < 15 * 60 * 1000) showLinkedJob(link); }))))).catch(() => {});
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open-job') takeNotificationLink(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') takeNotificationLink(); });
+function showLinkedJob(link) {
   const p = (window.EBCC_PROJECTS || []).find(x => String(x.code).toLowerCase() === String(link.code).toLowerCase());
   const tab = document.querySelector('.tab[data-tab="activejobs"]');
   if (!p || !tab) return;
@@ -12382,6 +12395,7 @@ function ajRenderTasks() {
   document.getElementById('aj-tform-kind').style.display = canScope ? '' : 'none';
   if (!document.getElementById('aj-tform-phase').options.length) ajSetTformPhase(ajTformPhase);   // first draw fills the section picker
   ajRenderReminders();
+  if (window.ebccPush) window.ebccPush.ask(document.getElementById('aj-push-ask'));
   if (!b) { head.innerHTML = ''; list.innerHTML = '<div class="empty">Loading…</div>'; return; }
   const all = b.tasks || [];
   // In a move, the other moves' sections are folded away (and left out of the
@@ -13293,13 +13307,15 @@ function ajCformOpen() {
   document.getElementById('aj-cform').style.display = '';
   document.getElementById('aj-cform').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-// Who was emailed about a scope item that was just added, assigned or checked off.
+// Who was told about a scope item that was just added, assigned or checked off.
 let ajToldTimer = 0;
 function ajTold(told) {
   const el = document.getElementById('aj-told'); if (!el) return;
   clearTimeout(ajToldTimer);
   el.className = 'aj-told' + (told && !told.ok ? ' is-bad' : '');
-  el.textContent = !told ? '' : told.ok ? 'Emailed ' + told.to.join(', ') + '.' : 'Saved, but the email to ' + told.to.join(', ') + ' did not go out. Let them know yourself.';
+  const way = (xs, how) => xs && xs.length ? [xs.join(', ') + ' ' + how] : [];
+  const got = told ? way(told.phone, 'on their phone').concat(way(told.email, 'by email')) : [];
+  el.textContent = !told ? '' : (got.length ? 'Notified ' + got.join(', and ') + '. ' : 'Saved. ') + (told.ok ? '' : told.missed.join(', ') + ' could not be reached. Let them know yourself.');
   if (told && told.ok) ajToldTimer = setTimeout(() => { el.textContent = ''; }, 8000);
 }
 function ajTaskToggle(id, done) {

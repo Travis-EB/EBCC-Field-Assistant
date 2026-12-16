@@ -1,7 +1,8 @@
 // /api/users — ADMIN ONLY, except GET ?scope=directory (any signed-in user):
 // a names-and-emails list of active accounts, used to pick a job's foreman.
 // GET   -> list all users (id, email, name, role, lastActiveAt, counts).
-//          Each with phone + phoneSrc (cell number: 'clue' or 'manual'), title and pm.
+//          Each with phone + phoneSrc (cell number: 'clue' or 'manual'), title, pm and
+//          push (on how many devices they have phone notifications turned on).
 // PATCH -> { userId, role } where role in { admin, user, disabled }, and / or
 //          { userId, pm: ['TX','CA'] } — the states this person is a project manager for, and / or
 //          { userId, phone } — their cell ('' clears it), and / or
@@ -12,6 +13,7 @@
 const { getContainers, getPrincipal, ensureUser, isAdmin, json, realName, contactName } = require('../shared/auth');
 const { schedStates, cleanStates } = require('../shared/schedule');
 const { cleanCell, TITLE_LEN } = require('../shared/accountCells');
+const { allSubs } = require('../shared/push');
 
 const VALID_ROLES = new Set(['admin', 'user', 'disabled']);
 
@@ -26,7 +28,7 @@ module.exports = async function (context, req) {
     context.log.error('users ensureUser', e);
     return json(context, 500, { error: 'Server error.' });
   }
-  const { users } = await getContainers();
+  const { users, records } = await getContainers();
   const method = (req.method || 'GET').toUpperCase();
 
   if (method === 'GET' && req.query && req.query.scope === 'directory') {
@@ -54,8 +56,10 @@ module.exports = async function (context, req) {
         u.nameSource = 'contacts';
         try { await users.items.upsert(u); } catch (e) { context.log.warn('name heal failed for ' + u.email, e); }
       }
+      const push = {};
+      try { (await allSubs(records)).forEach((d) => { push[d.userId] = (d.subs || []).length; }); } catch (e) { context.log.warn('users push: ' + (e.message || e)); }
       const out = resources.map((u) => ({
-        id: u.id, email: u.email, name: u.name, role: u.role, sched: schedStates(u), pm: cleanStates(u.pm), phone: u.phone || '', phoneSrc: u.phoneSrc || '', title: u.title || '',
+        id: u.id, email: u.email, name: u.name, role: u.role, push: push[u.id] || 0, sched: schedStates(u), pm: cleanStates(u.pm), phone: u.phone || '', phoneSrc: u.phoneSrc || '', title: u.title || '',
         createdAt: u.createdAt, lastActiveAt: u.lastActiveAt, counts: u.counts,
       }));
       out.sort((a, b) => (b.lastActiveAt || '').localeCompare(a.lastActiveAt || ''));

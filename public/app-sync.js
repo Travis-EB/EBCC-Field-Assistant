@@ -177,6 +177,7 @@
 
     renderAccountMenu(me);
     renderProfileTab(me);
+    pushRefresh();
     if (me.isAdmin) enableAdmin();
     // The schedule drew before we knew who this is: redraw it so its edit controls
     // match what this account may change (me.sched).
@@ -414,6 +415,107 @@
     });
   }
 
+  // ---------- Phone notifications ----------
+  // Turned on per device, by the person holding it. The browser gives out an address for
+  // this device, which /api/push keeps with the account; the service worker shows what
+  // arrives. PUSH_KEY remembers on this device whose notifications it gets.
+  var PUSH_KEY = 'ebcc_push_v1', PUSH_NO = 'ebcc_push_not_now';
+  var PUSH_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  var pushBusy = false;
+  function pushMine() { try { return JSON.parse(localStorage.getItem(PUSH_KEY) || 'null') || {}; } catch (e) { return {}; } }
+  // 'on' | 'off' | 'blocked' | 'install' (an iPhone, outside the Home Screen app) | 'none'
+  function pushState() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      return PUSH_IOS && !(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) ? 'install' : 'none';
+    }
+    if (Notification.permission === 'denied') return 'blocked';
+    return Notification.permission === 'granted' && ME && pushMine().user === ME.userId ? 'on' : 'off';
+  }
+  function pushDevice() { return /iPhone/.test(navigator.userAgent) ? 'iPhone' : PUSH_IOS ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'; }
+  function pushThis() { return /iPhone|iPad/.test(pushDevice()) ? 'this ' + pushDevice() : pushDevice() === 'Android' ? 'this phone' : 'this computer'; }
+  function pushPost(body) { return apiFetch('/api/push', { method: 'POST', body: body }).then(function (r) { return r.json(); }).then(function (j) { if (!j || !j.ok) throw new Error((j && j.error) || 'The server did not answer.'); return j; }); }
+  function pushReg() {
+    return Promise.race([navigator.serviceWorker.ready, new Promise(function (_, no) { setTimeout(function () { no(new Error('The app is not finished installing. Close it, open it again, and try once more.')); }, 10000); })]);
+  }
+  // Gets this device's address and leaves it with the account.
+  function pushConnect() {
+    return Promise.all([pushReg(), apiFetch('/api/push').then(function (r) { if (!r.ok) throw new Error('The server did not answer.'); return r.json(); })]).then(function (a) {
+      var pad = a[1].publicKey.replace(/-/g, '+').replace(/_/g, '/'), raw = atob(pad + '==='.slice((pad.length + 3) % 4)), key = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) key[i] = raw.charCodeAt(i);
+      var pm = a[0].pushManager;
+      return pm.getSubscription().then(function (sub) {
+        var same = sub && sub.options && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) === String(key);
+        if (sub && same) return sub;
+        return (sub ? sub.unsubscribe() : Promise.resolve()).then(function () { return pm.subscribe({ userVisibleOnly: true, applicationServerKey: key }); });
+      });
+    }).then(function (sub) {
+      return pushPost({ mode: 'on', sub: sub.toJSON(), device: pushDevice() }).then(function () { localStorage.setItem(PUSH_KEY, JSON.stringify({ user: ME.userId, at: Date.now() })); });
+    });
+  }
+  function pushOn() {   // straight from a tap: the question has to be asked inside it
+    return Promise.resolve(Notification.requestPermission()).then(function (p) {
+      if (p !== 'granted') throw new Error(p === 'denied' ? 'Notifications are blocked for this app on ' + pushThis() + '.' : 'Notifications were not allowed.');
+      return pushConnect();
+    });
+  }
+  function pushOff() {
+    localStorage.removeItem(PUSH_KEY);
+    return pushReg().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+      if (!sub) return;
+      var endpoint = sub.endpoint;
+      return sub.unsubscribe().then(function () { return pushPost({ mode: 'off', endpoint: endpoint }); });
+    });
+  }
+  // Once a day: an address can change without a word, so it is handed in again. When
+  // somebody else has signed in on this device, the last person's notifications stop here.
+  function pushRefresh() {
+    var mine = pushMine();
+    if (!mine.user || !ME || !navigator.onLine) return;
+    if (mine.user !== ME.userId) { pushOff().catch(function () {}); return; }
+    if (pushState() === 'on' && !(Date.now() - mine.at < 24 * 3600 * 1000)) pushConnect().catch(function () {});
+  }
+  var PUSH_HOME = 'On an iPhone or iPad, notifications only work from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open the app from its new icon and turn them on there.';
+  // The card on the Profile page.
+  function pushCard(say, bad) {
+    var el = document.getElementById('profile-push'); if (!el) return;
+    var s = pushState();
+    var line = s === 'on' ? 'On for ' + pushThis() + '. You are notified when a scope item is assigned to you' + (ME && (ME.pm || []).length ? ', and when one is checked off on your jobs' : '') + '.'
+      : s === 'blocked' ? 'Blocked on ' + pushThis() + '. Allow notifications for Field Assistant in its settings, then come back here.'
+      : s === 'install' ? PUSH_HOME
+      : s === 'none' ? 'This browser cannot show notifications, so you get an email instead.'
+      : 'Off for ' + pushThis() + ', so you get an email instead. Turn them on for each phone or computer you use.';
+    el.innerHTML = '<div style="font-weight:600;font-size:14px">Phone notifications</div><div style="font-size:13px;color:var(--gray);line-height:1.4;margin:3px 0">' + esc(line) + '</div>' +
+      (s === 'on' || s === 'off' ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + (s === 'on'
+        ? '<button type="button" class="btn" data-push="test">Send a test</button><button type="button" class="btn" data-push="off">Turn off</button>'
+        : '<button type="button" class="btn btn-primary" data-push="on">Turn on</button>') + '</div>' : '') +
+      '<div role="status" style="font-size:12.5px;font-weight:600;margin-top:6px;color:' + (bad ? 'var(--red)' : 'var(--gray)') + '">' + esc(say || '') + '</div>';
+  }
+  // The line on a job's Scope/Action Items, until it is on or waved off.
+  function pushAsk(el, say) {
+    if (!el) return;
+    var s = pushState(), no = false;
+    try { no = !!localStorage.getItem(PUSH_NO); } catch (e) {}
+    if (!ME || no || (s !== 'off' && s !== 'install')) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="push-ask"><div>' + esc(say || (s === 'install' ? 'Get notified when a scope item is assigned to you. ' + PUSH_HOME : 'Get a notification on ' + pushThis() + ' when a scope item is assigned to you.')) + '</div><div style="display:flex;gap:8px">' +
+      (s === 'off' ? '<button type="button" class="btn btn-primary aj-mini" data-push="on">Turn on</button>' : '') + '<button type="button" class="btn aj-mini" data-push="no">Not now</button></div></div>';
+  }
+  window.ebccPush = { ask: pushAsk };
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-push]') : null;
+    if (!b || pushBusy) return;
+    var what = b.getAttribute('data-push'), ask = b.closest('#aj-push-ask');
+    if (what === 'no') { try { localStorage.setItem(PUSH_NO, '1'); } catch (err) {} pushAsk(ask); return; }
+    pushBusy = true; b.disabled = true;
+    (what === 'on' ? pushOn().then(function () { return 'Notifications are on. Send a test to see one.'; })
+      : what === 'off' ? pushOff().then(function () { return ''; })
+      : pushPost({ mode: 'test' }).then(function (j) { if (!j.sent) throw new Error('The test could not be delivered. Turn notifications off and on again.'); return 'Test sent. It should show up in a few seconds.'; }))
+      .then(function (say) { pushBusy = false; pushCard(say); pushAsk(ask); }, function (err) {
+        pushBusy = false;
+        var why = (err && err.message) || 'That did not work. Try again.';
+        pushCard(why, true); pushAsk(ask, why);
+      });
+  });
+
   window.ebccSetTheme = applyTheme;   // the sidebar's dark mode switch calls this
 
   // The Profile tab (Settings > Profile) — same account info as the avatar popup,
@@ -434,10 +536,12 @@
         '</div>' +
       '</div>' +
       '<div id="profile-sync-status" style="font-size:12px;color:#059669;margin-bottom:14px;padding:8px 10px;background:var(--soft,#f4f5f7);border-radius:8px">All changes saved</div>' +
+      '<div id="profile-push" style="margin:0 0 14px;padding:10px;border:1px solid var(--border);border-radius:10px"></div>' +
       '<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;font-weight:600;margin:0 0 16px;cursor:pointer;padding:10px;border:1px solid var(--border);border-radius:10px">Dark mode' +
         '<input type="checkbox" id="profile-theme-toggle"' + (isDark ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--orange,#d97706);cursor:pointer">' +
       '</label>' +
       '<a href="/.auth/logout?post_logout_redirect_uri=/login.html" style="display:block;text-align:center;background:var(--soft,#f3f4f6);color:var(--ink,#1f2937);text-decoration:none;padding:10px;border-radius:10px;font-size:14px;font-weight:600">Sign out</a>';
+    pushCard();
     var tt = document.getElementById('profile-theme-toggle');
     if (tt) tt.addEventListener('change', function () { applyTheme(tt.checked ? 'dark' : 'light'); });
     // keep the popup's sync line and this one in step with the latest status
@@ -1107,7 +1211,7 @@
         '<div style="min-width:0">' +
           '<div class="adm-user-name">' + esc(u.name || u.email) + badge + '</div>' +
           '<div class="adm-user-email">' + esc(u.email) + '</div>' +
-          (u.role === 'disabled' ? '' : '<div class="adm-user-email">' + (u.title ? esc(u.title) + ' · ' : '') + (u.phone ? esc(u.phone) : 'No cell number') + '</div>') +
+          (u.role === 'disabled' ? '' : '<div class="adm-user-email">' + (u.title ? esc(u.title) + ' · ' : '') + (u.phone ? esc(u.phone) : 'No cell number') + (u.push ? ' · Phone notifications on' : '') + '</div>') +
           (chips ? '<div class="adm-chips">' + chips + '</div>' : '') +
           '<div class="adm-last">' + (chips ? '' : 'No records yet · ') + (admActiveToday(u) ? 'Active today · ' : 'Last active ') + esc(admLast(u)) + '</div>' +
         '</div>' +
