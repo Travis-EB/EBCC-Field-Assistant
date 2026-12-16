@@ -16,6 +16,9 @@
 //        what is waiting to be read; reads nothing, costs nothing. info = the project's
 //        details so far (or null), files = how many files there could be read, reading =
 //        somebody else's read is running right now
+//   { mode:'waiting' }                 -> { ok, waiting:[code] }
+//        the jobs whose information sheet has not been read for the project's details;
+//        the app reads those in the background, so nobody has to wait for one
 //   { code, mode:'read', name }         -> { ok, read:{name,found,added,updated}, board, info, pending:<n left> }
 //        reads that one file if it is waiting  (or { ok:false, error, name, pending } when the read fails)
 //   { code, mode:'read', name, force }  -> the same, even if it was read before (admin only)
@@ -46,6 +49,31 @@ async function listSheets(container, code) {
 const sourcesOf = (doc) => (doc && Array.isArray(doc.contactSources) ? doc.contactSources : []);
 const pendingOf = (files, doc, now) => files.filter((f) => sheet.isPending(sourcesOf(doc).find((s) => s.key === sheet.sourceKey(f)), now));
 const publicSources = (doc) => sourcesOf(doc).map((s) => ({ name: s.name, size: s.size, status: s.status, at: s.at, by: s.by || '', found: s.found || 0, added: s.added || 0, updated: s.updated || 0, error: s.error || '' }));
+
+// Jobs still missing their details that have an unread information sheet. Only the file
+// that calls itself the sheet counts: a proposal in the same folder is read when somebody
+// picks the job and the sheet was not enough, not before. One listing, one query.
+async function waitingJobs() {
+  const { records } = await getContainers();
+  const doc = await readDoc(records);
+  const jobs = ((doc && doc.data) || []).filter((p) => {
+    const i = sheet.publicInfo(p) || {};
+    return p && p.code && !p.archived && !(i.contractor && (i.address || i.city));
+  });
+  if (!jobs.length) return [];
+  let container;
+  try { container = await getJobBooksContainer(); } catch (e) { return []; }
+  const sheets = {};
+  for await (const blob of container.listBlobsFlat()) {
+    const [job, folder, name, more] = blob.name.split('/');
+    if (folder !== sheet.FOLDER || !name || more !== undefined || !sheet.isReadable(name) || !sheet.isNamedSheet(name)) continue;
+    (sheets[job] = sheets[job] || []).push({ name, size: blob.properties.contentLength || 0 });
+  }
+  const { resources } = await records.items.query({ query: "SELECT c.code, c.contactSources FROM c WHERE c.ownerId = @pk AND c.type = 'project_board'", parameters: [{ name: '@pk', value: DOC_PK }] }, { partitionKey: DOC_PK }).fetchAll();
+  const boards = {};
+  resources.forEach((b) => { if (b && b.code) boards[String(b.code).toLowerCase()] = b; });
+  return jobs.filter((p) => pendingOf(sheets[safeName(p.code)] || [], boards[String(p.code).toLowerCase()], Date.now()).length).map((p) => p.code);
+}
 
 async function readBoard(records, code) {
   try { return (await records.item(boardId(code), DOC_PK).read()).resource || null; } catch (e) { if (e.code !== 404) throw e; return null; }
@@ -87,6 +115,10 @@ module.exports = async function (context, req) {
   if (!body || typeof body !== 'object') return json(context, 400, { error: 'Bad request.' });
   const mode = String(body.mode || 'check');
   const code = String(body.code || '').trim();
+  if (mode === 'waiting') {
+    try { return json(context, 200, { ok: true, waiting: process.env.ANTHROPIC_API_KEY ? await waitingJobs() : [] }); }
+    catch (e) { context.log.error('project-contacts waiting', e); return json(context, 500, { error: 'Server error.' }); }
+  }
   if (!code) return json(context, 400, { error: 'code required.' });
 
   try {

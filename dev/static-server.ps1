@@ -260,6 +260,11 @@ while ($listener.IsListening) {
       $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
     # What the Clue connection test answers: GET /_clue?m=ok | missing | token | part
+    # ?on=1: the app finds the sample job's information sheet waiting and reads it in the background
+    if ($path -eq '/_warm') {
+      $script:warm = ([string]$req.QueryString['on'] -eq '1')
+      $b2 = [Text.Encoding]::UTF8.GetBytes('warm=' + $script:warm); $res.ContentType = 'text/plain'; $res.OutputStream.Write($b2, 0, $b2.Length); $res.Close(); continue
+    }
     if ($path -eq '/_clue') {
       $cm = [string]$req.QueryString['m']; if ($cm) { $script:clueMode = $cm }
       $ab = [Text.Encoding]::UTF8.GetBytes([string]$script:clueMode); $res.StatusCode = 200; $res.ContentType = 'text/plain'
@@ -509,7 +514,8 @@ while ($listener.IsListening) {
         # what that sheet says about the project itself: fills in an Extra Work Ticket / Load Count
         $sheetInfo = '{"contractor":"Harmonson Builders","address":"1200 Commerce Pkwy","city":"Prosper","state":"TX"}'
         $hasSrc = [bool]$script:board.PSObject.Properties['contactSources']
-        if ([string]$cb.code -ne '26-292-03') { $json = '{"ok":true,"pending":[],"sources":[],"info":null,"files":0,"reading":false}' }
+        if ($cb.mode -eq 'waiting') { $json = if ($script:warm -and -not $hasSrc) { '{"ok":true,"waiting":["26-292-03"]}' } else { '{"ok":true,"waiting":[]}' } }
+        elseif ([string]$cb.code -ne '26-292-03') { $json = '{"ok":true,"pending":[],"sources":[],"info":null,"files":0,"reading":false}' }
         elseif ($cb.mode -eq 'read') {
           Start-Sleep -Milliseconds 1500
           $now = (Get-Date).ToUniversalTime().ToString('o'); $addedN = 0

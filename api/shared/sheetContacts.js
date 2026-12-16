@@ -243,5 +243,5 @@ const fileRank = (f) => (isNamedSheet(f.name) ? 'b|' : 'a|') + String(f.lastModi
 module.exports = {
   MODEL, FOLDER, MAX_BYTES, MAX_PAGES, CONTACT_CAP, LEN, SYSTEM, SCHEMA,
   cleanInfo, mergeInfo, hasInfo, publicInfo, contactsFiled,
-  cleanFound, readSheet, sameContact, mergeContacts, sourceKey, isReading, isPending, isPdf, isExcel, isReadable, fileRank,
+  cleanFound, readSheet, sameContact, mergeContacts, sourceKey, isReading, isPending, isPdf, isExcel, isReadable, isNamedSheet, fileRank,
 };

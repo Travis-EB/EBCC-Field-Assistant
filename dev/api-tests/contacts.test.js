@@ -193,7 +193,7 @@ const SHEET1 = [
   });
 
   console.log('the project\'s own details');
-  const C = '26-800-03', D = '26-800-04';
+  const C = '26-800-03', D = '26-800-04', F_DONE = '26-800-06';
   const addJob = async (code) => { const d = (await h.records.item('projects', '__shared__').read()).resource; d.data.push({ code, name: 'JOB ' + code }); await h.records.items.upsert(d); };
   const listed = async (code) => (await h.call('projects', hand, {})).body.projects.find((p) => p.code === code);
   const PLACE = { contractor: 'Northgate Builders, Inc.', address: '1200 Commerce Pkwy', city: 'Prosper', state: 'Texas' };
@@ -303,7 +303,7 @@ const SHEET1 = [
     assert.throws(() => xlsxText(Buffer.alloc(0)), /not an Excel file/);
   });
   await ok('a job whose sheet is an Excel file gets its contacts and details like any other', async () => {
-    const F = '26-800-06'; await addJob(F);
+    const F = F_DONE; await addJob(F);
     await put(F, FOLDER, 'EBCC PROJECT INFORMATION SHEET.xlsx', BOOK);
     await put(F, FOLDER, 'old format.xls', Buffer.from('x'));
     answers['EBCC PROJECT INFORMATION SHEET.xlsx'] = SHEET1.slice(0, 1); details['EBCC PROJECT INFORMATION SHEET.xlsx'] = PLACE;
@@ -312,6 +312,25 @@ const SHEET1 = [
     const r = await post('project-contacts', hand, { code: F, mode: 'read', name: 'EBCC PROJECT INFORMATION SHEET.xlsx' });
     assert.strictEqual(r.body.read.added, 1); assert.deepStrictEqual(r.body.info, WANT);
     assert.ok(calls[calls.length - 1].pdf.equals(BOOK), 'the file goes to the reader untouched');
+  });
+  await ok('the jobs waiting for a first read are listed, each until its sheet has been read', async () => {
+    const G = '26-800-07', H = '26-800-08'; await addJob(G); await addJob(H);
+    const waiting = async () => (await post('project-contacts', hand, { mode: 'waiting' })).body.waiting;
+    const had = await waiting();
+    assert.ok(!had.includes(C) && !had.includes(F_DONE), 'a job with its details is not waiting');
+    await put(G, FOLDER, 'EBCC PROJECT INFORMATION SHEET.pdf', await pdfOf(1));
+    await put(H, FOLDER, 'EBCC PROPOSAL.pdf', await pdfOf(1));
+    await put(H, 'Plans', 'Project Information Sheet.pdf', await pdfOf(1));
+    const n0 = calls.length;
+    const now = await waiting();
+    assert.ok(now.includes(G)); assert.ok(!now.includes(H), 'a proposal, or a sheet in another folder, is not a reason to read');
+    assert.strictEqual(calls.length, n0, 'asking reads nothing');
+    answers['EBCC PROJECT INFORMATION SHEET.pdf'] = []; details['EBCC PROJECT INFORMATION SHEET.pdf'] = { contractor: 'Only A Name' };
+    await post('project-contacts', hand, { code: G, mode: 'read', name: 'EBCC PROJECT INFORMATION SHEET.pdf' });
+    assert.ok(!(await waiting()).includes(G), 'read once, even when it left something out');
+    delete process.env.ANTHROPIC_API_KEY;
+    assert.deepStrictEqual(await waiting(), []);
+    process.env.ANTHROPIC_API_KEY = 'test-key-not-real';
   });
   await ok('the request asks for both, and the answer is taken apart the same way', async () => {
     assert.deepStrictEqual(sheet.SCHEMA.required, ['project', 'contacts']);

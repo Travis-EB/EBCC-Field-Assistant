@@ -2492,6 +2492,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <label>Date <input type="date" id="jha-date"></label>
       <label>Contractor <input type="text" id="jha-contractor"></label>
       <label>Prepared By <input type="text" id="jha-prepared"></label>
+      <div class="aj-scan" id="jha-proj-note" role="status" style="grid-column:1/-1;margin:0" hidden></div>
       <label class="ewt-grid-wide">Description of Work <textarea id="jha-desc" rows="3" placeholder="Describe today's work…"></textarea></label>
     </div>
   </div>
@@ -5531,7 +5532,7 @@ document.getElementById('ewt-reset-btn').addEventListener('click', () => {
     if (i.id === 'ewt-state') i.value = 'CA';
     else if (i.id !== 'ewt-date') i.value = '';
   });
-  document.getElementById('ewt-date').valueAsDate = new Date();
+  document.getElementById('ewt-date').value = ajIso(new Date());
   recipClear('ewt');
   ewtRenderLabor();
   ewtRenderEquipment();
@@ -5735,7 +5736,7 @@ function ewtFormatText(t) {
 document.getElementById('ewt-email-btn').addEventListener('click', async () => {
   const t = ewtCollect();
   const recipients = ewtGetRecipients();
-  const subject = 'EWT-' + (t.date || new Date().toISOString().slice(0, 10));
+  const subject = 'EWT-' + (t.date || ajIso(new Date()));
   const body = ewtFormatText(t);
   const fname = 'EWT-' + (t.ticketNo || 'ticket') + '.pdf';
 
@@ -6077,7 +6078,7 @@ document.getElementById('ewt-modal-close').addEventListener('click', () => {
   document.getElementById('ewt-modal').classList.remove('open');
 });
 
-document.getElementById('ewt-date').valueAsDate = new Date();
+document.getElementById('ewt-date').value = ajIso(new Date());
 ewtRenderRecipients();
 ewtRenderLabor();
 ewtRenderEquipment();
@@ -6217,7 +6218,7 @@ function trkPopulateForm(t) {
   document.getElementById('trk-trucking-co').value = t.truckingCo || '';
   document.getElementById('trk-shipped-from').value = t.shippedFrom || '';
   document.getElementById('trk-shipped-to').value = t.shippedTo || '';
-  document.getElementById('trk-date').value = t.date || new Date().toISOString().slice(0,10);
+  document.getElementById('trk-date').value = t.date || ajIso(new Date());
   document.getElementById('trk-commodity').value = t.commodity || '';
   document.getElementById('trk-time-in').value = t.timeIn || '';
   document.getElementById('trk-time-out').value = t.timeOut || '';
@@ -6350,7 +6351,7 @@ function trkGetRecipients() { return recipGet('trk'); }
 
 function trkFormatSummary(tickets) {
   const lines = [];
-  const dateStr = (tickets[0] && tickets[0].date) || new Date().toISOString().slice(0,10);
+  const dateStr = (tickets[0] && tickets[0].date) || ajIso(new Date());
   lines.push('EBCC TRUCKING TICKETS — ' + dateStr);
   const totalTons = tickets.reduce((s, t) => s + (parseFloat(t.tons) || 0), 0);
   const totalYards = tickets.reduce((s, t) => s + (parseFloat(t.yards) || 0), 0);
@@ -6406,7 +6407,7 @@ async function trkShareBatch() {
     return;
   }
   const summary = trkFormatSummary(tickets);
-  const subject = 'EBCC Trucking Tickets ' + ((tickets[0] && tickets[0].date) || new Date().toISOString().slice(0,10));
+  const subject = 'EBCC Trucking Tickets ' + ((tickets[0] && tickets[0].date) || ajIso(new Date()));
 
   // Build File objects for Web Share
   const files = [];
@@ -6455,7 +6456,7 @@ async function trkShareBatch() {
 document.getElementById('trk-share-btn').addEventListener('click', trkShareBatch);
 
 // Initialize on load
-document.getElementById('trk-date').valueAsDate = new Date();
+document.getElementById('trk-date').value = ajIso(new Date());
 trkRenderRecipients();
 trkRenderList();
 
@@ -7076,7 +7077,7 @@ trkRenderList = function () {
 trkFormatSummary = function (tickets) {
   tickets = tickets.map(t => { trkNormalizeTicket(t); return t; });
   const lines = [];
-  const dateStr = (tickets[0] && tickets[0].date) || new Date().toISOString().slice(0, 10);
+  const dateStr = (tickets[0] && tickets[0].date) || ajIso(new Date());
   lines.push('EBCC TRUCKING TICKETS — ' + dateStr);
 
   const buckets = { dirt: [], flex_base: [], lime: [], other: [] };
@@ -7245,7 +7246,7 @@ async function trkBuildBatchPDF(tickets) {
   }
 
   // ─── Header ───
-  const dateStr = (tickets[0] && tickets[0].date) || new Date().toISOString().slice(0, 10);
+  const dateStr = (tickets[0] && tickets[0].date) || ajIso(new Date());
   doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(24, 81, 162); // EBCC blue
   doc.text('EBCC Trucking Tickets', MARGIN, y);
   doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(80);
@@ -7483,7 +7484,7 @@ trkShareBatch = async function () {
   }
 
   const blob = doc.output('blob');
-  const dateStr = (tickets[0] && tickets[0].date) || new Date().toISOString().slice(0, 10);
+  const dateStr = (tickets[0] && tickets[0].date) || ajIso(new Date());
   const fileName = 'EBCC_Trucking_Tickets_' + dateStr + '.pdf';
   const subject = 'EBCC Trucking Tickets ' + dateStr;
 
@@ -7944,7 +7945,7 @@ function lcRenderTruckEditForm(t) {
 function lcRenderMeta() {
   document.getElementById('lc-source').value         = lcState.meta.source || '';
   document.getElementById('lc-delivered-to').value   = lcState.meta.deliveredTo || '';
-  document.getElementById('lc-date').value           = lcState.meta.date || new Date().toISOString().slice(0,10);
+  document.getElementById('lc-date').value           = lcState.meta.date || ajIso(new Date());
   document.getElementById('lc-checker').value        = lcState.meta.checker || '';
   document.getElementById('lc-contractor').value     = lcState.meta.contractor || '';
   document.getElementById('lc-job-num').value        = lcState.meta.jobNum || '';
@@ -8222,7 +8223,7 @@ async function lcBuildPDF() {
   }
 
   const meta = lcState.meta || {};
-  const dateStr = meta.date || new Date().toISOString().slice(0, 10);
+  const dateStr = meta.date || ajIso(new Date());
 
   // Header
   doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(24, 81, 162);
@@ -8390,7 +8391,7 @@ async function lcShareDay() {
   catch (e) { alert('Could not generate PDF: ' + (e && e.message ? e.message : e)); return; }
   const blob = doc.output('blob');
   const meta = lcState.meta || {};
-  const dateStr = meta.date || new Date().toISOString().slice(0, 10);
+  const dateStr = meta.date || ajIso(new Date());
   const fileName = 'EBCC_Load_Count_' + dateStr + '.pdf';
   const subject = 'EBCC Load Count ' + dateStr;
 
@@ -8579,11 +8580,42 @@ lcRenderMeta();
 lcRenderRecipients();
 lcRenderTrucks();
 if (!lcState.meta.date) {
-  lcState.meta.date = new Date().toISOString().slice(0,10);
-  document.getElementById('lc-date').valueAsDate = new Date();
+  lcState.meta.date = ajIso(new Date());
+  document.getElementById('lc-date').value = ajIso(new Date());
   lcSave(lcState);
 }
 
+
+// === The date on a ticket nobody has started follows the calendar ===
+// A phone keeps the app open for days, so a date filled in when it opened goes stale
+// overnight. Coming back to the app, or opening one of these tabs, moves it to today —
+// unless the form has been started, or somebody set the date themselves.
+(function () {
+  const val = (id) => document.getElementById(id).value.trim();
+  const boxes = [
+    { id: 'ewt-date', tab: 'ewt', blank: () => !['ewt-ticket-no', 'ewt-customer', 'ewt-job-num', 'ewt-description'].some(val) },
+    { id: 'trk-date', tab: 'trucking', blank: () => !['trk-pit-ticket', 'trk-truck-num', 'trk-job-num'].some(val) },
+    { id: 'lc-date', tab: 'loadcount', blank: () => !lcState.trucks.length, saved: (d) => { lcState.meta.date = d; lcSave(lcState); } },
+  ];
+  function roll() {
+    const today = ajIso(new Date());
+    boxes.forEach(b => {
+      const el = document.getElementById(b.id);
+      if (el.value === today || el.value === b.typed || document.activeElement === el || !b.blank()) return;
+      el.value = today;
+      if (b.saved) b.saved(today);
+    });
+  }
+  boxes.forEach(b => {
+    const el = document.getElementById(b.id);
+    el.addEventListener('input', () => { b.typed = el.value === ajIso(new Date()) ? '' : el.value; });
+    const tab = document.querySelector('.tab[data-tab="' + b.tab + '"]');
+    if (tab) tab.addEventListener('click', roll);
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') roll(); });
+  window.addEventListener('focus', roll);
+  roll();
+})();
 
 // === EWT signature pad ===
 (function () {
@@ -10263,7 +10295,8 @@ function projCombo(inputId, resultsId, onSelect) {
     set: (p) => { if (p) { code = p.code; inp.value = p.name + ' (' + p.code + ')'; } else { code = ''; inp.value = ''; } close(); },
   };
 }
-const jhaProjCombo = projCombo('jha-proj-combo', 'jha-proj-results', () => jhaRenderList());
+// Picking the job is the moment to find out its contractor: by the time the JHA is started it is known.
+const jhaProjCombo = projCombo('jha-proj-combo', 'jha-proj-results', p => { jhaRenderList(); if (p) pfLearn(p.code); });
 
 // Calculator job selectors — both tabs share one selected job; its Job Books
 // fuel rate drives CA equipment rates (applyJobFuel).
@@ -10290,11 +10323,12 @@ jbLoadProjects().then(() => {
   });
 });
 
-// === Extra Work Ticket + Load Count: pick the project, and what its job already knows fills in ===
+// === Extra Work Ticket, Load Count and JHA: pick the project, and what its job already knows fills in ===
 // The contractor and the job's address, city and state come off the project information
 // sheet: the server reads the file in the job book's Project Information folder once
 // (/api/project-contacts) and keeps them on the project as `info`. A job whose sheet has
-// not been read for them yet is read when somebody picks it here. The Customer on a
+// not been read for them yet is read when somebody picks it here, and the app reads any
+// that are waiting in the background (pfWarm) so that is rarely needed. The Customer on a
 // ticket is the contractor. PO# is never filled in, only cleared when a ticket changes jobs.
 const PF = {
   ewt: { jobEl: 'ewt-job-num', po: 'ewt-po', fields: { contractor: 'ewt-customer', address: 'ewt-job-address', city: 'ewt-city', state: 'ewt-state' }, words: { contractor: 'customer', address: 'job address', city: 'city', state: 'state' } },
@@ -10357,8 +10391,68 @@ function pfDone(k, p, why) {
   const list = miss.length > 1 ? miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] : miss[0];
   pfNote(k, (why || 'The project information sheet does not show everything.') + ' Fill in the ' + list + ' by hand.', '');
 }
+// Enough to stop looking: who the contractor is and where the job is.
+const pfKnown = (p) => { const i = (p && p.info) || {}; return !!(i.contractor && (i.address || i.city)); };
+// Finds out what a job's sheet says, reading it if nobody has. Asking twice about one job
+// is one look. onStep hears 'look', 'read' and 'got' (something new is on the project).
+// Resolves to why the details are missing, or ''.
+const PF_LEARN = {};   // code -> { p, step, ears, done }
+const PF_AGAIN = 5 * 60 * 1000;   // a job whose sheet has no more to give is not asked about again for this long
+function pfLearn(code, onStep, quick) {
+  if (pfKnown(pfProject(code))) return Promise.resolve('');
+  let job = PF_LEARN[code];
+  if (!job || (job.done && Date.now() - job.done > PF_AGAIN)) {
+    job = PF_LEARN[code] = { ears: [], step: '', done: 0 };
+    const tell = (s) => { job.step = s; job.ears.forEach(f => f(s)); };
+    job.p = pfLearnRun(code, tell, quick).then(r => {
+      job.done = Date.now();
+      if (r.retry || quick) delete PF_LEARN[code];
+      return r.why;
+    });
+  }
+  if (onStep && !job.done) { job.ears.push(onStep); if (job.step) onStep(job.step); }
+  return job.p;
+}
+async function pfLearnRun(code, tell, quick) {
+  if (!navigator.onLine) return { retry: true, why: 'You’re offline, so the project information sheet can’t be checked.' };
+  tell('look');
+  let c = null;
+  for (let i = 0; i < 14; i++) {
+    c = (await ajScanPost({ code: code, mode: 'check' })).j;
+    if (!c || !c.ok) return { retry: true, why: 'The project information sheet could not be checked.' };
+    pfAdoptInfo(code, c.info); tell('got');
+    if (pfKnown(pfProject(code))) return { why: '' };
+    if (!c.reading) break;
+    tell('read');   // on somebody else's phone: wait for it rather than pay for it twice
+    await new Promise(r => setTimeout(r, 2500));
+  }
+  if (c.reading) return { retry: true, why: 'The project information sheet is still being read.' };
+  let failed = false;
+  for (const file of (c.pending || []).slice(0, quick ? 1 : 3)) {   // the sheet itself first
+    tell('read');
+    const j = (await ajScanPost({ code: code, mode: 'read', name: file.name })).j;
+    if (j && j.board) ajAdoptBoard(code, j.board);
+    if (j && j.info) pfAdoptInfo(code, j.info);
+    if (!j || !j.ok) failed = true;
+    tell('got');
+    if (pfKnown(pfProject(code))) return { why: '' };
+  }
+  return { retry: failed, why: failed ? 'The project information sheet could not be read.'
+    : c.files === 0 ? 'There is no project information sheet (PDF or Excel) in this job’s Project Information folder.' : '' };
+}
+// Reads the sheets nobody has read yet, one at a time, a little after the app opens, so
+// that picking a job is instant. The server says which: each sheet is read once, ever.
+let pfWarmed = false;
+async function pfWarm() {
+  if (pfWarmed || !navigator.onLine) return;
+  pfWarmed = true;
+  const j = (await ajScanPost({ mode: 'waiting' })).j;
+  for (const code of ((j && j.ok && j.waiting) || [])) await pfLearn(code, null, true);
+}
+jbLoadProjects().then(() => { if ((window.EBCC_PROJECTS || []).length) setTimeout(pfWarm, 4000); });
+
 // The job has no details yet, or not all of them: see whether a sheet is waiting to be read.
-async function pfLookup(k, code, seq) {
+function pfLookup(k, code, seq) {
   const f = PF[k], here = () => f.seq === seq;
   const ids = Object.keys(f.fields);
   const was = {}; ids.forEach(n => { was[n] = document.getElementById(f.fields[n]).value; });
@@ -10373,24 +10467,11 @@ async function pfLookup(k, code, seq) {
     });
   };
   const end = (why) => { if (here()) pfDone(k, pfProject(code), why); };
-  if (!navigator.onLine) return end('You’re offline, so the project information sheet can’t be checked.');
-  pfNote(k, 'Looking for the project information sheet…', 'busy');
-  const c = await ajScanPost({ code: code, mode: 'check' });
-  if (!c.j || !c.j.ok) return end('The project information sheet could not be checked.');
-  pfAdoptInfo(code, c.j.info); fill();
-  let failed = false;
-  for (const file of (c.j.pending || []).slice(0, 3)) {   // newest first
-    if (!pfMissing(k, pfProject(code)).length) break;
-    if (here()) pfNote(k, 'Reading the project information sheet. This can take half a minute, and only happens once per sheet. You can keep going.', 'busy');
-    const j = (await ajScanPost({ code: code, mode: 'read', name: file.name })).j;
-    if (j && j.board) ajAdoptBoard(code, j.board);
-    if (j && j.info) pfAdoptInfo(code, j.info);
-    if (!j || !j.ok) failed = true;
-    fill();
-  }
-  end(failed ? 'The project information sheet could not be read.'
-    : c.j.reading ? 'The project information sheet is being read right now. Pick the project again in a minute, or carry on.'
-    : c.j.files === 0 ? 'There is no project information sheet (PDF or Excel) in this job’s Project Information folder.' : '');
+  pfLearn(code, st => {
+    if (!here()) return;
+    if (st === 'got') fill();
+    else pfNote(k, st === 'look' ? 'Looking for the project information sheet…' : 'Reading the project information sheet. This can take half a minute, and only happens once per sheet. You can keep going.', 'busy');
+  }).then(why => { fill(); end(why); });
 }
 Object.keys(PF).forEach(k => {
   const f = PF[k];
@@ -10447,12 +10528,15 @@ function jhaNewForToday() {
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
   const myName = (window.EBCC_ME && (window.EBCC_ME.name || window.EBCC_ME.email)) || '';
   const now = new Date().toISOString();
+  // The contractor off the project information sheet, unless somebody typed another one on the last JHA.
+  const typed = prev && prev.contractor && !/^\s*earth\s*basics\b/i.test(prev.contractor) ? prev.contractor : '';
+  const known = pfDetails(proj).contractor;
   const rec = {
     id: 'jha_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
     projectCode: code,
     projectName: proj.name || code,
     date: today,
-    contractor: prev ? (prev.contractor || '') : 'Earth Basics',
+    contractor: typed || known || JHA_US,
     preparedBy: prev ? (prev.preparedBy || myName) : myName,
     description: prev ? (prev.description || '') : '',
     hazards: prev && prev.hazards ? Object.assign({}, prev.hazards) : {},
@@ -10468,12 +10552,37 @@ function jhaNewForToday() {
   all.push(rec);
   jhaWriteAll(all);
   jhaOpenEditor(rec.id);
+  if (typed) return;
+  if (known) pfNote('jha', 'Contractor filled in from the project information sheet.', 'good');
+  else jhaContractorLater(rec.id, code);
+}
+const JHA_US = 'Earth Basics';   // what Contractor says until the job's sheet says otherwise
+// Started before the job's sheet had been read: the contractor goes in as soon as it is
+// known, whether or not this JHA is still the one open — but never over something typed.
+function jhaContractorLater(id, code) {
+  const open = () => jhaCurrentId === id;
+  pfLearn(code, s => { if (open() && s === 'read') pfNote('jha', 'Reading the project information sheet for the contractor. You can keep going.', 'busy'); }).then(why => {
+    const name = pfDetails(pfProject(code)).contractor;
+    const el = document.getElementById('jha-contractor');
+    if (open()) jhaFlushFields();
+    const j = jhaRead().find(x => x.id === id);
+    if (!j || j.sentTs) return;
+    const untouched = (j.contractor || '').trim() === JHA_US && !(open() && document.activeElement === el);
+    if (name && untouched) {
+      jhaStampById(id, x => { x.contractor = name; });
+      if (open()) el.value = name;
+    }
+    if (!open()) return;
+    if (name && untouched) pfNote('jha', 'Contractor filled in from the project information sheet.', 'good');
+    else pfNote('jha', name ? '' : (why || 'The project information sheet does not name the contractor.') + ' Contractor is still ' + JHA_US + '.', '');
+  });
 }
 
 function jhaOpenEditor(id) {
   const j = jhaRead().find(x => x.id === id);
   if (!j) return;
   jhaCurrentId = id;
+  pfNote('jha', '');
   document.getElementById('jha-picker').style.display = 'none';
   document.getElementById('jha-editor').style.display = '';
   document.getElementById('jha-ed-title').textContent = 'JHA — ' + (j.projectName || j.projectCode) + ' — ' + jhaFmtDate(j.date);
@@ -12658,6 +12767,7 @@ function ajContactsAuto(code) {
 }
 // Job Books: a sheet has just landed in the Project Information folder.
 function jbContactsFromSheet(code) {
+  delete PF_LEARN[code];   // there is something new to learn
   const st = document.getElementById('jb-upstatus');
   ajScanContacts(code, { say: (msg, tone) => {
     if (!st || jbCurrentCode !== code) return;

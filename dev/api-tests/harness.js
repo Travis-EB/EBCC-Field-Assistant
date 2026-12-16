@@ -63,7 +63,7 @@ module.exports = function (apiDir) {
         commitBlockList: async (ids, opts) => { blobs.set(name, { buf: Buffer.from('committed'), type: 'x', metadata: (opts && opts.metadata) || {}, lastModified: new Date() }); },
         stageBlock: async () => {},
       }),
-      listBlobsFlat: ({ prefix }) => ({
+      listBlobsFlat: ({ prefix } = {}) => ({
         async *[Symbol.asyncIterator]() {
           for (const [name, b] of [...blobs.entries()].sort((a, b2) => a[0].localeCompare(b2[0]))) {
             if (!prefix || name.startsWith(prefix)) yield { name, properties: { contentLength: b.buf.length, lastModified: b.lastModified, contentType: b.type } };
