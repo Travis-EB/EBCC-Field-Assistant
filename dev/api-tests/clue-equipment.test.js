@@ -39,6 +39,7 @@ const names = (xs) => xs.map((x) => x.name);
     const first = clue[0].idEquipment;
     clue.push(unit('651-12 (old record)', { idEquipmentPrimary: first }), unit('DO NOT USE - 623'), unit(''));
     clue[0].idEquipmentPrimary = first;   // the primary record names itself
+    clue[1].idEquipmentPrimary = 987654;  // a primary that is not on Clue's list: still the machine
     const c = (await look()).clue;
     assert.deepStrictEqual([names(c.add), c.left.doubles, c.left.unused], [['651-09', '651-12', 'D8-03'], 1, 2]);
   });

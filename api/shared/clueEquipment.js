@@ -15,8 +15,11 @@
 //     id   Clue's idEquipment          name  the unit as Clue names it
 //     type Clue's asset type           cls   the company's own product class
 //     div  the division / region it sits in
-// Left out and counted: every other asset type, a double Clue has merged into another
-// record, and entries named "DO NOT USE". Deactivated units are not sent by Clue at all.
+// Left out and counted: every other asset type, a double (a record Clue has merged into
+// another one that is also on its list), and entries named "DO NOT USE". Deactivated
+// units are not sent by Clue at all.
+// Most of the fleet carries an idEquipmentPrimary that is not its own id and is not on
+// the list either (seen 2026-12-18: 65 of 79), so that alone does not make a double.
 const crypto = require('crypto');
 const { readAll } = require('./clueApi');
 
@@ -49,10 +52,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function planFleet(doc, rows) {
   const out = { units: [], found: 0, add: [], gone: [], changed: [], same: 0, left: { other: [], doubles: 0, unused: 0 } };
   const other = new Map();
+  const ids = new Set(rows.filter(Boolean).map((r) => String(r.idEquipment)));
   rows.forEach((r) => {
     if (!r) return;
     if (!heavy(r)) { const k = text(r.assetTypeCategory, 60) || text(r.assetType, 60) || 'No type'; other.set(k, (other.get(k) || 0) + 1); return; }
-    if (r.idEquipmentPrimary != null && String(r.idEquipmentPrimary) !== String(r.idEquipment)) { out.left.doubles++; return; }
+    const primary = r.idEquipmentPrimary == null ? '' : String(r.idEquipmentPrimary);
+    if (primary && primary !== String(r.idEquipment) && ids.has(primary)) { out.left.doubles++; return; }
     const u = unitOf(r);
     if (!u.name || /^do not use\b/i.test(u.name)) { out.left.unused++; return; }
     out.units.push(u);
