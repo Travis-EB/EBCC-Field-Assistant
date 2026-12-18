@@ -359,7 +359,7 @@ body.tv-mode .aj-type:not(.on) { display: none; }
 /* Wall display — the office TV. Only the Active Jobs board, large. */
 body.tv-mode { display: block; max-width: none; padding: 12px 18px; }
 body.tv-mode header, body.tv-mode > .tabs, body.tv-mode #nav-scrim,
-body.tv-mode #aj-admin, body.tv-mode #aj-state-row, body.tv-mode #aj-home .aj-toolbar { display: none !important; }
+body.tv-mode #aj-admin, body.tv-mode #aj-fleet, body.tv-mode #aj-state-row, body.tv-mode #aj-home .aj-toolbar { display: none !important; }
 body.tv-mode #aj-home .ewt-section > h3 { font-size: 26px; margin-bottom: 12px; }
 body.tv-mode .aj-board { --aj-namew: 340px; }
 body.tv-mode .aj-tjn { font-size: 19px; }
@@ -2689,6 +2689,15 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <button type="button" class="btn btn-primary" id="aj-tv-exit" style="display:none">Exit wall display</button>
       <div class="aj-legend" style="margin-top:10px"><span><i class="aj-m"></i>machines</span><span><i class="aj-p"></i>personnel</span><span><i class="aj-mt"></i>materials</span><span><i class="aj-g"></i>on site today</span><span><i class="aj-s"></i><span id="aj-leg-soon">next start within 14 days</span></span><span><i class="aj-l"></i>not on site</span><span>Tap a job or bar to open it</span></div>
     </div>
+    <div class="admin-only jb-clue" id="aj-fleet" style="display:none">
+      <div style="display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="btn" id="aj-fleet-get">Sync equipment from Clue</button>
+        <button type="button" class="btn btn-primary" id="aj-fleet-save" style="display:none">Save the list</button>
+        <button type="button" class="btn" id="aj-fleet-cancel" style="display:none">Cancel</button>
+        <span class="jb-clue-hint" id="aj-fleet-hint"></span>
+      </div>
+      <div id="aj-fleet-out" class="abc-import-out" aria-live="polite"></div>
+    </div>
   </div>
   <div id="aj-detail" style="display:none">
     <div class="aj-top">
@@ -2758,6 +2767,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <div id="aj-person-hint" class="aj-tjs" style="display:none;white-space:normal;margin:-2px 0 8px"></div>
       <input type="text" id="aj-unit" list="aj-units" maxlength="24" placeholder="Unit # (optional) — a specific blade or dozer, e.g. 772-14" autocomplete="off">
       <datalist id="aj-units"></datalist>
+      <div id="aj-fleet-note" class="aj-tjs" style="display:none;white-space:normal;margin:-2px 0 8px"></div>
       <input type="text" id="aj-amount" maxlength="40" placeholder="Amount (optional) — e.g. 400 tons" autocomplete="off" style="display:none">
       <label id="aj-link-wrap" style="display:none">
         <span class="aj-glabel" style="margin:0 0 4px;display:block">Linked to equipment</span>
@@ -8990,6 +9000,57 @@ function jbLoadProjects() {
   }).catch(() => {});
 }
 
+// ---- Sync equipment from Clue (admins; under the Schedule board) ----
+// The server reads Clue's assets and says what the Schedule's machine list would become
+// (api/shared/clueEquipment.js). Saving replaces that list and nothing else: no job's
+// schedule, no rate library.
+(function () {
+  const el = id => document.getElementById('aj-fleet-' + id);
+  let sig = '';
+  const show = (html, s) => {
+    sig = s || ''; el('out').innerHTML = html || '';
+    el('get').style.display = sig ? 'none' : ''; el('save').style.display = el('cancel').style.display = sig ? '' : 'none';
+  };
+  const bad = t => '<div class="is-bad">' + escHTML(t) + '</div>';
+  const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+  const unit = u => { const s = ajFleetShape(u); return '<b>' + escHTML(s.no || s.as) + '</b>' + escHTML((s.no ? ' · ' + s.as : '') + (u.year > 0 ? ' · ' + u.year : '') + (u.div ? ' · ' + u.div : '')); };
+  const fold = (title, xs, line) => xs.length ? '<details><summary>' + title + ' (' + xs.length + ')</summary><ul>' + xs.map(x => '<li>' + line(x) + '</li>').join('') + '</ul></details>' : '';
+  const preview = (j, lead) => {
+    const p = j.clue, l = p.left, any = p.add.length || p.changed.length || p.gone.length;
+    const others = l.other.reduce((n, x) => n + x.n, 0);
+    show((lead || '') + '<div style="margin-top:10px">' + (p.found ? '<b>Clue has ' + many(p.found, 'Off-road / Heavy machine') + '.</b> ' : '<b>Clue has no Off-road / Heavy machines.</b> ') +
+      (any ? 'Nothing is saved yet. ' + [p.add.length ? p.add.length + ' new' : '', p.changed.length ? p.changed.length + ' changed' : '', p.gone.length ? p.gone.length + ' no longer in Clue' : '', p.same ? p.same + ' the same' : ''].filter(Boolean).join(', ') + '.'
+        : 'The list here already matches.') + '</div>' +
+      fold('New', p.add, unit) + fold('Changed in Clue', p.changed, unit) +
+      fold('No longer in Clue: comes off the list, stays on any schedule it is on', p.gone, unit) +
+      fold('Other asset types in Clue: left out', l.other, x => escHTML(x.type) + ' · ' + x.n) +
+      (l.doubles || l.unused ? '<div style="margin-top:8px;color:var(--gray)">Also left out: ' + [l.doubles ? many(l.doubles, 'double') + ' Clue has merged' : '', l.unused ? l.unused + ' with no name or named DO NOT USE' : ''].filter(Boolean).join(', ') + '.</div>' : '') +
+      (!p.found && others ? bad('None of Clue\u2019s ' + many(others, 'asset') + ' has the type Off-road / Heavy, so nothing can be saved. The types it does have are listed above.') : ''),
+      any && p.found ? j.sig : '');
+  };
+  const ask = body => {
+    const btns = ['get', 'save', 'cancel'].map(el);
+    btns.forEach(b => { b.disabled = true; });
+    return fetch('/api/equipment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ mode: 'clue' }, body)) }).then(r => {
+      // a sign-in that has run out is answered with the sign-in page, not JSON
+      if (!/json/i.test(r.headers.get('content-type') || '')) throw r.ok ? 'Your sign-in has run out. Reload the app, sign in, and try again.' : 'The app\'s server did not answer (' + r.status + '). Try again in a minute.';
+      return r.json().then(j => { if (!r.ok || !j.ok) throw (j && j.error) || 'Server error.'; return j; });
+    }).catch(e => { show(bad(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); return null; })
+      .then(j => { btns.forEach(b => { b.disabled = false; }); return j; });
+  };
+  el('get').addEventListener('click', () => { el('out').textContent = 'Reading Clue…'; ask({ dryRun: true }).then(j => { if (j) preview(j); }); });
+  el('cancel').addEventListener('click', () => show(''));
+  el('save').addEventListener('click', () => {
+    ask({ sig }).then(j => {
+      if (!j) return;
+      if (j.stale) { preview(j, bad('Clue changed since this preview, so nothing was saved. Here is the new one.')); return; }
+      const d = j.done;
+      show('<div style="margin-top:10px"><b>Saved:</b> ' + many((j.equipment || []).length, 'machine') + ' on the list' + (d.added || d.removed || d.changed ? ' (' + [d.added ? d.added + ' new' : '', d.changed ? d.changed + ' changed' : '', d.removed ? d.removed + ' taken off' : ''].filter(Boolean).join(', ') + ')' : '') + '. No schedule was changed.</div>');
+      ajAdoptFleet(j);
+    });
+  });
+})();
+
 let jbSort = 'code';
 // ---- Sync projects from Clue (admins) ----
 // The server reads Clue and says what would change (api/shared/clueProjects.js); the admin
@@ -11887,13 +11948,116 @@ function ajFillPeople(selected, keep) {
   sel.value = keep && !selected ? '__keep' : (selected || '');
 }
 
+// ---- Machines for the Schedule: Clue's Off-road / Heavy assets ----
+// /api/equipment: [{ id, name, make, model, year, type, cls, div }], one per machine, synced
+// from Clue by an admin (the button under the Schedule board). It is what the machine
+// form offers. It prices nothing: tickets and calculators keep their own rate libraries
+// (EQUIPMENT_LIBRARY_TX / _CA). null until it has loaded; until there is a list (never
+// synced, or offline) the form offers the rate-library names as it did before.
+// Each machine also gets, here: as = what it goes on a schedule as ("Scraper: CAT 657G"),
+// no = its unit number ("657-0111", '' when Clue's name is a description, not a number).
+let AJ_FLEET = null, AJ_FLEET_AT = 0, AJ_FLEET_META = {};
+// Clue's word for a kind of machine -> the word the Schedule already uses for it, so a
+// machine from Clue lands in the same group and colour as the ones on the board (the
+// rate sheet calls a Cat 824 a compactor and the Wirtgens material processors).
+const AJ_FLEET_TYPES = [
+  [/scraper/i, 'Scraper'], [/grader/i, 'Blade'], [/dozer.*wheel|wheel.*dozer/i, 'Compactor'], [/dozer/i, 'Bulldozer'],
+  [/excavator/i, 'Excavator'], [/recycler|stabilizer|reclaimer|milling/i, 'Material Processor'], [/compact track loader|skid/i, 'Skid Steer'],
+  [/backhoe/i, 'Backhoe'], [/(track|crawler).*loader/i, 'Track Loader'], [/loader/i, 'Loader'], [/articulated|rock ?truck|haul ?truck|off.?highway/i, 'Rock Truck'],
+  [/roller|compactor/i, 'Compactor'], [/water ?pull/i, 'Water Pull'], [/water ?truck/i, 'Water Truck'], [/water ?tower/i, 'Water Tower'], [/tractor/i, 'Farm Tractor'], [/^other\b/i, 'Other'],
+];
+const AJ_FLEET_MAKES = { caterpillar: 'CAT', cat: 'CAT', 'john deere': 'JD', deere: 'JD' };
+function ajFleetType(u) {
+  const raw = String(u.type || u.cls || '').replace(/\s+/g, ' ').trim();
+  const w = AJ_FLEET_TYPES.find(x => x[0].test(raw));
+  return w ? w[1] : raw.replace(/:/g, ' ');
+}
+function ajFleetShape(u) {
+  const flat = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const name = String(u.name || '').replace(/\s+/g, ' ').trim(), type = ajFleetType(u);
+  const model = /^other$/i.test(u.model || '') ? '' : String(u.model || '').trim();
+  let make = String(u.make || '').trim();
+  make = AJ_FLEET_MAKES[make.toLowerCase()] || (make.length > 3 && make === make.toUpperCase() ? make.charAt(0) + make.slice(1).toLowerCase() : make);
+  const numbered = /^[A-Z0-9]{1,6}-[0-9]{2,5}$/i.test(name);
+  // Clue's name describes the machine ("VOLVO A40G #100254"): that is what it goes on as
+  const described = !numbered && (!model || flat(name).indexOf(flat(model)) >= 0);
+  const what = described ? name : [make, model].filter(Boolean).join(' ');
+  const no = described || flat(name) === flat(type) || name.length > 24 ? '' : name;
+  return { as: ((type && what ? type + ': ' : type) + what.replace(/:/g, ' ') || name).slice(0, 80), no: no };
+}
+function ajAdoptFleet(j) {
+  AJ_FLEET = (Array.isArray(j.equipment) ? j.equipment : []).map(u => Object.assign({}, u, ajFleetShape(u)));
+  AJ_FLEET_AT = Date.now();
+  AJ_FLEET_META = { syncedAt: j.syncedAt || '', syncedBy: j.syncedBy || '' };
+  ajFleetHint();
+  const p = ajProj(); if (p && ajEditing) ajFillNames(p);
+}
+function ajLoadFleet(force) {
+  if (!force && AJ_FLEET && Date.now() - AJ_FLEET_AT < 5 * 60 * 1000) return Promise.resolve(AJ_FLEET);
+  return fetch('/api/equipment').then(r => r.ok && /json/i.test(r.headers.get('content-type') || '') ? r.json() : null).then(j => {
+    if (j && Array.isArray(j.equipment)) ajAdoptFleet(j);
+    return AJ_FLEET || [];
+  }).catch(() => AJ_FLEET || []);
+}
+function ajFleetOn() { return !!(AJ_FLEET && AJ_FLEET.length); }
+// The machines offered on a job: a rental Clue keeps in the other state is left off.
+function ajFleetFor(p) {
+  const st = p && (p.state === 'TX' || p.state === 'CA') ? p.state : '';
+  const of = u => (/texas|\btx\b/i.test(u.div || '') ? 'TX' : /california|\bca\b/i.test(u.div || '') ? 'CA' : '');
+  return (AJ_FLEET || []).filter(u => !st || !of(u) || of(u) === st);
+}
+const ajFleetSort = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+function ajFleetClasses(p) { return Array.from(new Set(ajFleetFor(p).map(u => u.as))).sort(ajFleetSort); }
+// The machine a unit number names (matched like double-booking is: letters and digits only).
+function ajFleetUnit(unit) { const k = ajUnitKey(unit); return k ? (AJ_FLEET || []).find(u => u.no && ajUnitKey(u.no) === k) || null : null; }
+function ajFleetHint() {
+  const el = document.getElementById('aj-fleet-hint'); if (!el) return;
+  const n = (AJ_FLEET || []).length, at = AJ_FLEET_META.syncedAt;
+  el.textContent = (at ? n + ' machine' + (n === 1 ? '' : 's') + ' from Clue, synced ' + new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (AJ_FLEET_META.syncedBy ? ' by ' + AJ_FLEET_META.syncedBy : '') + '. '
+    : 'Not synced yet. ') + 'These are the machines offered when one is added to a schedule: Clue\u2019s Off-road / Heavy assets. Schedules already made and the rates on tickets are not changed, and nothing in Clue changes.';
+}
+ajFleetHint();
+// The unit box: Clue's unit numbers, only those of the machine in the name box once that
+// is one of Clue's. Without a Clue list, the unit numbers already used on any schedule.
+function ajFillUnits() {
+  const units = new Map();
+  if (ajFleetOn()) {
+    const list = ajFleetFor(ajProj()).filter(u => u.no);
+    const cls = document.getElementById('aj-name').value.replace(/\s+/g, ' ').trim();
+    const known = cls && list.some(u => u.as === cls);
+    list.forEach(u => { if (!known || u.as === cls) units.set(u.no, [u.as, u.year > 0 ? u.year : ''].filter(Boolean).join(' \u00b7 ')); });
+  } else (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajUnit(e)) units.set(ajUnit(e), ''); }));
+  document.getElementById('aj-units').innerHTML = Array.from(units.keys()).sort(ajFleetSort)
+    .map(u => '<option value="' + escAttr(u) + '"' + (units.get(u) ? ' label="' + escAttr(units.get(u)) + '"' : '') + '>').join('');
+}
+// A unit number that is one of Clue's says what machine it is: the name box follows it.
+// It can be typed or picked in either box.
+function ajFleetFollowUnit(e) {
+  if (ajKind !== 'machine' || !ajFleetOn()) return;
+  const name = document.getElementById('aj-name'), unit = document.getElementById('aj-unit'), note = document.getElementById('aj-fleet-note');
+  const inName = e && e.target === name;
+  const u = ajFleetUnit(inName ? name.value : unit.value);
+  if (inName && !u) {
+    // another of Clue's machines picked over a unit number that is not one of those: the number goes
+    const cur = ajFleetUnit(unit.value), now = name.value.replace(/\s+/g, ' ').trim();
+    if (cur && cur.as !== now && AJ_FLEET.some(x => x.as === now)) { unit.value = ''; note.style.display = 'none'; ajFillUnits(); }
+    return;
+  }
+  note.style.display = u ? '' : 'none';
+  if (!u) return;
+  if (inName) unit.value = u.no;
+  if (name.value.trim() !== u.as) { name.value = u.as; ajFillUnits(); }
+  document.getElementById('aj-qty').value = '1';
+  note.textContent = 'In Clue: ' + [u.no, [u.year > 0 ? u.year : '', u.make, u.model].filter(Boolean).join(' '), u.type].filter(Boolean).join(' \u00b7 ');
+}
+
 // What goes on a job's schedule. Machines carry a unit count, people can be linked
 // to a machine, materials carry a free-text amount ("400 tons"). (Scope items were a
 // kind until 2026-12; they are scope items on the job's action items now, and the server
 // moves any that are left.)
 // An entry with a kind this copy of the app has never heard of reads as a machine.
 const AJ_KIND = {
-  machine: { one: 'machine', many: 'machines', label: 'Machine', name: 'Machine — e.g. Scraper: CAT651', note: 'Note (optional) — shift, unit #…', missing: 'Enter the machine.' },
+  machine: { one: 'machine', many: 'machines', label: 'Machine', name: 'Machine — e.g. Scraper: CAT651', note: 'Note (optional) — shift, rental…', missing: 'Enter the machine.' },
   person: { one: 'person', many: 'people', label: 'Person', name: 'Name — e.g. Maria Lopez', note: 'Note (optional) — shift, role…', missing: 'Enter the person\'s name.' },
   material: { one: 'material', many: 'materials', label: 'Material', name: 'Material — e.g. Lime', amount: 'Amount (optional) — e.g. 400 tons', note: 'Note (optional) — supplier, where it goes…', missing: 'Enter the material.' },
 };
@@ -12307,6 +12471,7 @@ function ajOpen(code, entryId, opts) {
   ajRenderDetail();
   ajLoadBoard(code);
   ajLoadOperators();
+  ajLoadFleet();
   if (ajTab === 'contacts') ajContactsAuto(code);
   if (entryId) { const e = ajSchedule(p).find(x => x.id === entryId); if (e) ajStartEdit(e); }
   window.scrollTo(0, 0);
@@ -13493,21 +13658,27 @@ function ajRenderDetail() {
   if (ajEditing) { ajFillNames(p); ajFillLinks(p); }
 }
 
-// Datalist: machines from the job's rate library (by state); materials and scope
-// items from a short starter list; and, for every kind, the names already used on
-// any job's schedule. Also shows the fields that go with the kind.
+// Datalist: machines from Clue's Off-road / Heavy assets (ajFleetClasses) — or, until
+// that list has been synced, from the job's rate library (by state) and the names already
+// used; materials from a short starter list and the names already used on any job's
+// schedule. Also shows the fields that go with the kind.
 function ajFillNames(p) {
   const dl = document.getElementById('aj-names');
   const names = new Set();
-  if (ajKind === 'machine') {
+  const fleet = ajKind === 'machine' && ajFleetOn();
+  if (fleet) ajFleetClasses(p).forEach(n => names.add(n));
+  else if (ajKind === 'machine') {
     const lib = (p.state === 'TX') ? EQUIPMENT_LIBRARY_TX : EQUIPMENT_LIBRARY_CA;
     lib.forEach(e => { if (!/^Labor:/i.test(e.name)) names.add(e.name); });
   }
   if (ajKind === 'material') AJ_MATERIALS.forEach(n => names.add(n));
-  (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajKindOf(e) === ajKind) names.add(e.name); }));
-  dl.innerHTML = Array.from(names).sort().map(n => '<option value="' + escAttr(n) + '">').join('');
+  if (!fleet) (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajKindOf(e) === ajKind) names.add(e.name); }));
+  // a unit number can be typed straight into the name box too: it is offered after the machines
+  dl.innerHTML = Array.from(names).sort(ajFleetSort).map(n => '<option value="' + escAttr(n) + '">').join('') +
+    (fleet ? ajFleetFor(p).filter(u => u.no).sort((a, b) => ajFleetSort(a.no, b.no)).map(u => '<option value="' + escAttr(u.no) + '" label="' + escAttr(u.as) + '">').join('') : '');
   const k = AJ_KIND[ajKind];
-  document.getElementById('aj-name').placeholder = k.name;
+  document.getElementById('aj-name').placeholder = fleet ? 'Machine — pick from Clue\u2019s list, or type one' : k.name;
+  document.getElementById('aj-unit').placeholder = fleet ? 'Unit # (optional) — one machine from Clue, e.g. ' + ((AJ_FLEET.find(u => u.no) || {}).no || '657-0111') : 'Unit # (optional) — a specific blade or dozer, e.g. 772-14';
   document.getElementById('aj-note').placeholder = k.note;
   document.getElementById('aj-qty-wrap').style.display = ajKind === 'machine' ? '' : 'none';
   // People come from the operator list. Until that list has anyone on it, names are typed as before.
@@ -13521,9 +13692,8 @@ function ajFillNames(p) {
   ph.style.display = ajKind === 'person' && AJ_OPS && !pick ? '' : 'none';
   ph.textContent = 'The operator list is empty, so names are typed in for now. An admin fills it in on the ABC Personnel Program tab.';
   document.getElementById('aj-unit').style.display = ajKind === 'machine' ? '' : 'none';
-  const units = new Set();
-  (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajUnit(e)) units.add(ajUnit(e)); }));
-  document.getElementById('aj-units').innerHTML = Array.from(units).sort().map(u => '<option value="' + escAttr(u) + '">').join('');
+  ajFillUnits();
+  if (ajKind !== 'machine') document.getElementById('aj-fleet-note').style.display = 'none';
   document.getElementById('aj-link-wrap').style.display = ajKind === 'person' ? '' : 'none';
   const amt = document.getElementById('aj-amount');
   amt.style.display = k.amount ? '' : 'none';
@@ -13626,6 +13796,8 @@ function ajFormReset() {
   if (document.getElementById('aj-person').style.display !== 'none') ajFillPeople('', '');
   document.getElementById('aj-qty').value = '1';
   document.getElementById('aj-unit').value = '';
+  document.getElementById('aj-fleet-note').style.display = 'none';
+  ajFillUnits();
   document.getElementById('aj-amount').value = '';
   document.getElementById('aj-link').value = '';
   document.getElementById('aj-oper').value = '';
@@ -13647,6 +13819,8 @@ function ajFormLoad(e) {
   if (document.getElementById('aj-person').style.display !== 'none') { const op = ajOpOf(e); ajFillPeople(op ? op.id : '', op ? '' : e.name); }
   document.getElementById('aj-qty').value = String(ajQty(e));
   document.getElementById('aj-unit').value = ajUnit(e);
+  document.getElementById('aj-fleet-note').style.display = 'none';   // an entry being edited keeps the name it has
+  ajFillUnits();
   document.getElementById('aj-amount').value = ajAmount(e);
   const p = ajProj(); if (p) ajFillLinks(p, e.linkId || '');
   document.getElementById('aj-start').value = e.start;
@@ -13668,7 +13842,8 @@ let ajAiRecTimer = null;      // hard stop so a missed tap can't leave the mic o
 function ajAiStatus(msg, color) { const el = document.getElementById('aj-ai-status'); el.textContent = msg || ''; el.style.color = color || 'var(--gray)'; }
 function ajAiMachineNames() {
   const names = new Set();
-  [EQUIPMENT_LIBRARY_TX, EQUIPMENT_LIBRARY_CA].forEach(lib => (lib || []).forEach(e => { if (!/^Labor:/i.test(e.name)) names.add(e.name); }));
+  if (ajFleetOn()) ajFleetClasses().forEach(n => names.add(n));
+  else [EQUIPMENT_LIBRARY_TX, EQUIPMENT_LIBRARY_CA].forEach(lib => (lib || []).forEach(e => { if (!/^Labor:/i.test(e.name)) names.add(e.name); }));
   (window.EBCC_PROJECTS || []).forEach(x => ajSchedule(x).forEach(e => { if (ajIsMachine(e)) names.add(e.name); }));
   return Array.from(names);
 }
@@ -14191,6 +14366,8 @@ function ajSaveSchedule(next) {
     const b = e.target.closest('[data-aj-kind]'); if (b) ajSetKind(b.getAttribute('data-aj-kind'));
   });
   document.getElementById('aj-cancel-entry').addEventListener('click', ajFormReset);
+  document.getElementById('aj-name').addEventListener('input', e => { if (ajKind === 'machine') { ajFillUnits(); ajFleetFollowUnit(e); } });
+  ['input', 'change'].forEach(ev => document.getElementById('aj-unit').addEventListener(ev, ajFleetFollowUnit));
   // Attaching an operator to a machine, or a machine to an operator: offer to match the dates.
   document.getElementById('aj-link').addEventListener('change', e => {
     const p = ajProj(), m = p && e.target.value ? ajSchedule(p).find(y => y.id === e.target.value) : null;
@@ -14324,6 +14501,7 @@ function ajSaveSchedule(next) {
   });
   document.querySelector('.tab[data-tab="activejobs"]').addEventListener('click', () => {
     ajLoadOperators();
+    ajLoadFleet();
     ajLoadChecklists();
     ajRefresh();
     jbLoadProjects(); // fresh board — ajRefresh runs again on load

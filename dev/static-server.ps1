@@ -68,6 +68,10 @@ $script:projects = ([regex]::Replace($projectsTpl, '\{\{d([+-]\d+)\}\}', { param
 # The operator list (see api/operators). Example people only; Gabriel on the sample schedule is deliberately not on it.
 $script:ops = '[{"id":"op1","name":"Maria Lopez","rating":"A","state":"TX","title":"Foreman","phone":"214-555-0101","email":"maria.lopez@earthbasics.net","src":"manual"},{"id":"op2","name":"Ben Carter","rating":"B","state":"TX","title":"Blade operator","phone":"","email":"","src":"manual"},{"id":"op3","name":"Sam Example","rating":"C","state":"CA","title":"Scraper operator","phone":"","email":"","src":"import"},{"id":"op4","name":"Robin Sample","rating":"A","state":"CA","title":"Blade operator","phone":"","email":"","src":"import"},{"id":"op6","name":"Casey Mockup","rating":"A","state":"CA","title":"Grade Checker","phone":"","email":"","src":"clue"},{"id":"op7","name":"Drew Mockup","rating":"","state":"TX","title":"Grade Checker","phone":"","email":"","src":"clue"},{"id":"op5","name":"Jo Placeholder","rating":"","state":"","title":"Laborer","phone":"","email":"","src":"import"}]' | ConvertFrom-Json
 $script:opsImportedAt = ''
+# The Schedule's machine list (see api/equipment). Made-up units. Empty until "Sync equipment from Clue" is saved.
+$script:fleetAll = '[{"id":"11","name":"657-9001","make":"Caterpillar","model":"657G","year":"2006","type":"Scraper","cls":"","div":""},{"id":"12","name":"657-9002","make":"Caterpillar","model":"657G","year":"2007","type":"Scraper","cls":"","div":""},{"id":"13","name":"657-9003","make":"Caterpillar","model":"657E","year":"1988","type":"Scraper","cls":"","div":""},{"id":"14","name":"772-9004","make":"John Deere","model":"772G","year":"2019","type":"Motor Grader","cls":"","div":""},{"id":"15","name":"D8-9005","make":"CATERPILLAR","model":"D8T","year":"2019","type":"Dozer (Crawler)","cls":"","div":""},{"id":"16","name":"824H-9006","make":"Caterpillar","model":"824H","year":"2014","type":"Dozer (Wheeled)","cls":"","div":""},{"id":"17","name":"240-9007","make":"WIRTGEN","model":"WR 240I","year":"2021","type":"Recycler / Stabilizer","cls":"","div":""},{"id":"18","name":"VOLVO A40G #900008","make":"Volvo","model":"A40G","year":"","type":"Dump Truck (Articulated)","cls":"","div":"Texas"},{"id":"19","name":"84\" Smooth Roller Sample Ranch","make":"","model":"","year":"","type":"Roller / Vibratory Soil Compactor","cls":"","div":"California"},{"id":"20","name":"PT-09","make":"CATERPILLAR","model":"Other","year":"2017","type":"Other Heavy Equipment","cls":"","div":""}]' | ConvertFrom-Json
+$script:fleet = @(); $script:fleetAt = ''
+function Fleet-Json { return '"equipment":' + (ConvertTo-Json -InputObject @($script:fleet) -Depth 4 -Compress) + ',"syncedAt":"' + $script:fleetAt + '","syncedBy":"' + $(if ($script:fleetAt) { 'Travis Pecoy' } else { '' }) + '"' }
 function Ops-Json { return '"operators":' + (ConvertTo-Json -InputObject @($script:ops | Sort-Object name) -Depth 4 -Compress) + ',"updatedAt":"","importedAt":"' + $script:opsImportedAt + '","importedBy":"' + $(if ($script:opsImportedAt) { 'Travis Pecoy' } else { '' }) + '"' }
 # Mock per-job board (Active Jobs hub). Mutated in memory by POST /api/project-board.
 $d0 = (Get-Date).ToString('yyyy-MM-dd'); $dm3 = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd'); $dp4 = (Get-Date).AddDays(4).ToString('yyyy-MM-dd'); $dm1 = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
@@ -390,6 +394,27 @@ while ($listener.IsListening) {
         $json = '{"ok":true,' + (Tpl-Json) + '}'
       } elseif ($path -eq '/api/checklists') {
         $json = '{' + (Tpl-Json) + '}'
+      } elseif ($path -eq '/api/equipment' -and $req.HttpMethod -eq 'POST') {
+        # Sync equipment from Clue; follows /_clue?m= : ok | stale | none | token
+        $ro = New-Object IO.StreamReader($req.InputStream); $eb = ($ro.ReadToEnd() | ConvertFrom-Json); $ro.Close()
+        $first = ($script:fleet.Count -eq 0)
+        $add = if ($first) { ConvertTo-Json -InputObject @($script:fleetAll) -Depth 4 -Compress } else { '[]' }
+        $gone = if ($first) { '[]' } else { '[{"id":"9","name":"613-02","make":"CAT","model":"613C","year":"2004","type":"Scraper","cls":"","div":"Texas"}]' }
+        $plan = '{"found":10,"add":' + $add + ',"gone":' + $gone + ',"changed":[],"same":' + $(if ($first) { 0 } else { 10 }) + ',"left":{"other":[{"type":"On-road / Light","n":64},{"type":"Trailer","n":22},{"type":"Attachment","n":9}],"doubles":2,"unused":1}}'
+        $none = '{"found":10,"add":[],"gone":[],"changed":[],"same":10,"left":{"other":[{"type":"On-road / Light","n":64}],"doubles":0,"unused":0}}'
+        $cc = 200
+        if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
+        elseif ($script:clueMode -eq 'none') { $cj = '{"ok":true,"dryRun":true,"sig":"e0","clue":' + $none + '}' }
+        elseif ($eb.PSObject.Properties['dryRun'] -and $eb.dryRun) { $cj = '{"ok":true,"dryRun":true,"sig":"e1","clue":' + $plan + '}' }
+        elseif ($script:clueMode -eq 'stale') { $script:clueMode = 'ok'; $cj = '{"ok":true,"stale":true,"sig":"e2","clue":' + $plan + '}' }
+        else {
+          $script:fleet = @($script:fleetAll); $script:fleetAt = (Get-Date).ToUniversalTime().ToString('o')
+          $cj = '{"ok":true,"sig":"e1","clue":' + $plan + ',"done":{"added":' + $(if ($first) { 10 } else { 0 }) + ',"removed":' + $(if ($first) { 0 } else { 1 }) + ',"changed":0},' + (Fleet-Json) + '}'
+        }
+        $ab = [Text.Encoding]::UTF8.GetBytes($cj); $res.StatusCode = $cc; $res.ContentType = 'application/json'
+        $res.OutputStream.Write($ab, 0, $ab.Length); $res.Close(); continue
+      } elseif ($path -eq '/api/equipment') {
+        $json = '{' + (Fleet-Json) + '}'
       } elseif ($path -eq '/api/operators' -and $req.HttpMethod -eq 'POST') {
         $ro = New-Object IO.StreamReader($req.InputStream); $ob = ($ro.ReadToEnd() | ConvertFrom-Json); $ro.Close()
         if ($ob.mode -eq 'clue') {
