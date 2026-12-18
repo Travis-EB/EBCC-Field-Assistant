@@ -58,10 +58,12 @@ const SAYS = {
   network: 'Could not reach Clue. Try again in a minute.',
   error: 'Clue answered with an error. Try again in a minute.',
 };
-const PAGE = 100, MAX_PAGES = 30;
+const PAGE_SIZE = 100, MAX_PAGES = 30;
 
 // A whole list: { rows } or { error }. All of it or an error, never a part.
-async function readAll(list, idField, what) {
+// size = how many to ask for at a time (Clue allows up to 1000).
+async function readAll(list, idField, what, size) {
+  const PAGE = size || PAGE_SIZE;
   const byId = new Map();
   for (let page = 1; page <= MAX_PAGES; page++) {
     const r = await clueGet(list, { page_number: page, page_size: PAGE });
