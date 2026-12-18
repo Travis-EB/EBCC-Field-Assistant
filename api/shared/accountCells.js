@@ -67,7 +67,7 @@ function planCells(accounts, people) {
       if (plain(r.name) !== plain(name)) f.as = r.name;
       out.found.push(f);
     } else if (u.phone && !typed) out.same++;
-    if (!phone && !u.phone) out.missing.push({ name, why: twice.has(u) ? 'more than one person could be them' : r ? 'no cell number in Clue' : 'not found in Clue' });
+    if (!phone && !u.phone) out.missing.push({ name, why: twice.has(u) ? 'more than one person could be them' : r ? 'no cell number in the database' : 'not found in the database' });
   });
   const az = (a, b) => String(a.name || a).localeCompare(String(b.name || b));
   ['found', 'kept', 'missing', 'pms'].forEach((k) => out[k].sort(az));
