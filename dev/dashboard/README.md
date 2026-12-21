@@ -5,18 +5,19 @@ role **executive**: everything an admin has, plus this. It shows two kinds of fi
 
 * **Safety** is worked out live from the incident reports, JHAs and toolbox talks filed in the app.
 * **Everything else** comes from the accounting system (Vista, company 1). The app's server cannot
-  reach Vista, so those figures are loaded as one file by an executive: CEO Dashboard tab,
-  "Load new figures" at the bottom. The load before is kept.
+  reach Vista, so a separate function app reads it every night and saves the figures
+  (`nightly/`: how it works, how it is set up, what to do when a night fails). The load before
+  is kept. An executive can also load a figures file by hand from the CEO Dashboard tab.
 
-## Refreshing the figures
+## Refreshing the figures by hand
 
-1. Run each query in `vista-queries.sql` against Vista, read-only. Set the two dates at the top first.
-   Each returns one row of `a|b|c;a|b|c` strings.
+1. `node nightly/print-queries.js 2026-12-21` prints the queries for that day, dates filled in.
+   Run each against Vista, read-only. Each returns one row of `a|b|c;a|b|c` strings.
 2. Save the results in one raw file, shaped like this (the keys are the column names of the queries):
 
    ```json
-   { "asOf": "2026-12-21", "books": { "glClosed": "2026-06", "subClosed": "2026-09", "payroll": "2026-12-12" },
-     "pl": "…", "bal": "…", "dec2025": "…", "cashMove": "…", "ap": "…", "aging": "…", "late": "…",
+   { "asOf": "2026-12-21", "glClosed": "2026-06", "subClosed": "2026-09", "payroll": "2026-12-12",
+     "pl": "…", "bal": "…", "cashTrend": "…", "ap": "…", "aging": "…", "late": "…",
      "jobs": "…", "cats": "…", "top12": "…", "hrsM": "…", "maintM": "…", "labor": "…" }
    ```
 

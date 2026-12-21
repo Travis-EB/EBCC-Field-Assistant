@@ -1,0 +1,63 @@
+# Puts the CEO Dashboard's nightly update (nightly/) on its own Azure function app.
+# It runs when that code changes, or by hand. It signs in to Azure as the deploy identity
+# nightly/azure-setup.sh creates: no password is stored. Until the four repository
+# variables are set (nightly/README.md) it only runs the tests.
+name: Dashboard nightly update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'nightly/**'
+      - 'api/shared/dashboard.js'
+      - '.github/workflows/dashboard-nightly.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Tests
+        run: |
+          node dev/api-tests/nightly.test.js api
+          node --check nightly/src/functions/refresh.js
+      - name: Put the dashboard's rules beside the job, and install what it needs
+        run: |
+          cp api/shared/dashboard.js nightly/lib/dashboard.js
+          cd nightly
+          npm ci --omit=dev --no-audit --no-fund
+          rm -f azure-setup.sh print-queries.js README.md
+      - name: The job loads
+        run: node -e "require('./nightly/lib/refresh'); require('./nightly/node_modules/mssql'); require('./nightly/node_modules/@azure/cosmos'); require('./nightly/node_modules/@azure/identity'); require('./nightly/node_modules/@azure/functions'); console.log('ok')"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nightly
+          path: nightly
+
+  deploy:
+    needs: build
+    if: ${{ vars.NIGHTLY_APP_NAME != '' && vars.AZURE_CLIENT_ID != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nightly
+          path: package
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ vars.NIGHTLY_APP_NAME }}
+          package: package

@@ -18,8 +18,9 @@
 // WHERE THE FIGURES COME FROM
 // ---------------------------
 // The accounting system (Vista) cannot be reached from this app's server, so its figures
-// arrive as one "facts" document (id 'dashboard-facts'), loaded by an executive: see
-// dev/dashboard/README.md for the queries. Safety is worked
+// arrive as one "facts" document (id 'dashboard-facts'). A separate function app reads
+// Vista every night and saves it (nightly/, which uses cleanFacts and factsDoc from this
+// file); an executive can also load a file by hand. See dev/dashboard/README.md. Safety is worked
 // out live from the app's own incident reports, JHAs and toolbox talks.
 //   facts = { v, asOf:'YYYY-MM-DD', books:{ glClosed, subClosed, payroll },
 //     pl:    [{ m:'YYYY-MM', s:'CA'|'TX'|'CO', rev, cost, ovh, oth }]   CO = corporate
@@ -407,7 +408,15 @@ function cleanFacts(raw) {
   return { facts };
 }
 
+// The document the figures are kept in. The load before is kept (`prev`) so a bad one can
+// be seen and undone. auto = it came from the nightly update, not from somebody's file.
+function factsDoc(old, facts, by, now, auto) {
+  return { id: DOC_ID, ownerId: DOC_PK, type: 'dashboard_facts', facts, loadedAt: now, loadedBy: by, auto: !!auto,
+    prev: old && old.facts ? { facts: old.facts, loadedAt: old.loadedAt || '', loadedBy: old.loadedBy || '', auto: !!old.auto } : null };
+}
+const NOTE_ID = 'dashboard-refresh';   // what the nightly update last did: { at, ok, error, asOf }
+
 // Job number -> state: the last pair of digits is the division (02 California, 03 Texas).
 const jobState = (code) => { const m = /-(0[23])-?$/.exec(String(code || '').trim()); return m ? (m[1] === '02' ? 'CA' : 'TX') : 'CO'; };
 
-module.exports = { DOC_ID, DOC_PK, SCOPES, RULES, canSee, buildView, cleanFacts, judgeJob, jobState, workdays, lastMonths };
+module.exports = { DOC_ID, DOC_PK, NOTE_ID, SCOPES, RULES, canSee, buildView, cleanFacts, factsDoc, judgeJob, jobState, workdays, lastMonths };

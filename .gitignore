@@ -13,3 +13,8 @@ Desktop.ini
 # CEO Dashboard: figures files and screenshots hold the company's books
 dashboard-figures-*.json
 CEO Dashboard - *.jpg
+
+# the nightly job gets the dashboard rules copied in when it is deployed
+nightly/lib/dashboard.js
+nightly/node_modules/
+nightly/local.settings.json

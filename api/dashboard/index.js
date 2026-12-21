@@ -1,14 +1,14 @@
 // /api/dashboard — the CEO Dashboard (see shared/dashboard.js). Every call is refused
 // unless the account is an executive; being an admin is not enough.
 //
-// GET  ?scope=ALL|CA|TX -> the view for that scope: { scope, asOf, loadedAt, loadedBy, overall,
+// GET  ?scope=ALL|CA|TX -> the view for that scope: { scope, asOf, loadedAt, loadedBy, auto, refresh, overall,
 //         alerts: [{ sev, area, title, text, detail }], areas: [{ key, title, status, value, fmt, … }] }
 // POST { mode:'load', facts } -> replace the accounting figures. The one before is kept (`prev`) so a bad load can be seen and undone.
 const { getContainers, getPrincipal, ensureUser, json } = require('../shared/auth');
-const { DOC_ID, DOC_PK, SCOPES, canSee, buildView, cleanFacts, jobState } = require('../shared/dashboard');
+const { DOC_ID, DOC_PK, NOTE_ID, SCOPES, canSee, buildView, cleanFacts, factsDoc, jobState } = require('../shared/dashboard');
 
-async function readDoc(records) {
-  try { return (await records.item(DOC_ID, DOC_PK).read()).resource || null; }
+async function readDoc(records, id) {
+  try { return (await records.item(id || DOC_ID, DOC_PK).read()).resource || null; }
   catch (e) { if (e.code !== 404) throw e; return null; }
 }
 
@@ -39,10 +39,12 @@ module.exports = async function (context, req) {
   try {
     if (method === 'GET') {
       const scope = SCOPES.includes(String((req.query && req.query.scope) || '').toUpperCase()) ? String(req.query.scope).toUpperCase() : 'ALL';
-      const [doc, safety] = await Promise.all([readDoc(records), safetyRecords(records)]);
+      const [doc, note, safety] = await Promise.all([readDoc(records), readDoc(records, NOTE_ID), safetyRecords(records)]);
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
       const view = buildView(doc && doc.facts, scope, safety, today);
-      return json(context, 200, Object.assign(view, { loadedAt: (doc && doc.loadedAt) || '', loadedBy: (doc && doc.loadedBy) || '', canLoad: true }));
+      // auto = the figures come from the nightly update; refresh = what it did last (null before its first night)
+      return json(context, 200, Object.assign(view, { loadedAt: (doc && doc.loadedAt) || '', loadedBy: (doc && doc.loadedBy) || '', auto: !!(doc && doc.auto), canLoad: true,
+        refresh: note ? { at: String(note.at || ''), ok: note.ok === true, error: note.ok === true ? '' : String(note.error || '').slice(0, 300) } : null }));
     }
     if (method !== 'POST') return json(context, 405, { error: 'Method not allowed.' });
     let body = req.body;
@@ -50,10 +52,8 @@ module.exports = async function (context, req) {
     if (!body || body.mode !== 'load') return json(context, 400, { error: 'Unknown mode.' });
     const got = cleanFacts(body.facts);
     if (got.error) return json(context, 400, { error: got.error });
-    const old = await readDoc(records), now = new Date().toISOString();
-    const doc = { id: DOC_ID, ownerId: DOC_PK, type: 'dashboard_facts', facts: got.facts, loadedAt: now, loadedBy: me.name || me.email,
-      prev: old && old.facts ? { facts: old.facts, loadedAt: old.loadedAt || '', loadedBy: old.loadedBy || '' } : null };
-    await records.items.upsert(doc);
+    const now = new Date().toISOString();
+    await records.items.upsert(factsDoc(await readDoc(records), got.facts, me.name || me.email, now, false));
     return json(context, 200, { ok: true, asOf: got.facts.asOf, loadedAt: now, jobs: got.facts.jobs.length, months: new Set(got.facts.pl.map((x) => x.m)).size });
   } catch (e) {
     context.log.error('dashboard', e);

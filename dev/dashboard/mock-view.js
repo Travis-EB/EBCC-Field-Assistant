@@ -13,4 +13,5 @@ const safety = [
   { kind: 'incident', date: ago(70), s: 'CA', job: '25-902-02', name: 'MADE-UP INDUSTRIAL', types: ['Injury'] },
   { kind: 'jha', date: ago(1), s: 'TX', job: '26-901-03', name: '' }, { kind: 'jha', date: ago(2), s: 'CA', job: '25-902-02', name: '' }, { kind: 'toolbox', date: ago(4), s: 'TX', job: '', name: '' },
 ];
-process.stdout.write(JSON.stringify(Object.assign(D.buildView(got.facts, scope, safety, today), { loadedAt: today + 'T15:00:00Z', loadedBy: 'Travis Pecoy', canLoad: true })));
+process.stdout.write(JSON.stringify(Object.assign(D.buildView(got.facts, scope, safety, today), { loadedAt: today + 'T15:00:00Z', loadedBy: process.env.DASH_FAILED ? 'the nightly update' : 'Travis Pecoy', auto: !!process.env.DASH_FAILED, canLoad: true,
+  refresh: process.env.DASH_FAILED ? { at: today + 'T09:00:00Z', ok: false, error: 'The accounting system could not be reached. Check that its address is allowed and the settings are right.' } : null })));

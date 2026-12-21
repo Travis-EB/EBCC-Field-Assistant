@@ -9149,9 +9149,11 @@ function jbLoadProjects() {
   function draw() {
     const v = view; if (!v) return;
     document.querySelectorAll('#dash-scope [data-dash-scope]').forEach(b => b.classList.toggle('on', b.getAttribute('data-dash-scope') === scope));
-    const old = v.asOf ? Math.round((Date.now() - Date.parse(v.asOf)) / 86400000) : 0;
-    $('dash-asof').innerHTML = v.hasFacts ? 'Accounting figures as of <b' + (old > 10 ? ' class="is-old"' : '') + '>' + escHTML(day(v.asOf)) + '</b>' + (old > 10 ? ' <b class="is-old">(' + old + ' days old)</b>' : '') + '. Safety is live.'
-      : '<b class="is-old">The accounting figures have not been loaded yet.</b> Safety is live.';
+    // Figures that update themselves every night are old after 2 days; loaded by hand, after 10.
+    const old = v.asOf ? Math.round((Date.now() - Date.parse(v.asOf)) / 86400000) : 0, limit = v.auto || v.refresh ? 2 : 10;
+    const failed = v.refresh && !v.refresh.ok ? '<div><b class="is-old">Last night\u2019s automatic update did not work' + (v.hasFacts ? ', so these are the last good figures' : '') + '.</b> ' + escHTML(v.refresh.error || '') + '</div>' : '';
+    $('dash-asof').innerHTML = (v.hasFacts ? 'Accounting figures as of <b' + (old > limit ? ' class="is-old"' : '') + '>' + escHTML(day(v.asOf)) + '</b>' + (old > limit ? ' <b class="is-old">(' + old + ' days old)</b>' : '') + (v.auto ? ', updated every night' : '') + '. Safety is live.'
+      : '<b class="is-old">The accounting figures have not been loaded yet.</b> Safety is live.') + failed;
     const o = v.overall;
     $('dash-pills').innerHTML = [['red', o.red], ['yellow', o.yellow], ['green', o.green]].map(x => '<span class="dash-pill s-' + x[0] + '"><i class="dash-dot"></i>' + x[1] + ' ' + x[0] + '</span>').join('');
     const a = openKey && v.areas.find(x => x.key === openKey);

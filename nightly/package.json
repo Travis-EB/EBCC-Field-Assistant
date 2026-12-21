@@ -1,0 +1,14 @@
+{
+  "name": "ebcc-dashboard-nightly",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nightly update of the CEO Dashboard's accounting figures (Azure Functions, timer).",
+  "main": "src/functions/*.js",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@azure/cosmos": "^4.1.1",
+    "@azure/functions": "^4.5.0",
+    "@azure/identity": "^4.4.1",
+    "mssql": "^11.0.1"
+  }
+}
