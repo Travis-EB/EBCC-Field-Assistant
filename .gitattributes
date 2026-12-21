@@ -1,0 +1,2 @@
+# Shell scripts are run in Azure Cloud Shell (Linux): keep their line endings as they are
+*.sh text eol=lf
