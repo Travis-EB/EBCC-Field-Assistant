@@ -1079,6 +1079,14 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .dash-table td.w { min-width: 170px; font-size: 12.5px; }
 .dash-table .dash-dot { display: inline-block; margin-right: 7px; vertical-align: 0; }
 .dash-foot { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--gray); margin: 4px 0 20px; }
+.dash-card-g { display: flex; gap: 7px; align-items: baseline; font-size: 12.5px; font-weight: 600; line-height: 1.35; margin-top: 6px; }
+.dash-card-g .dash-dot { width: 9px; height: 9px; }
+.dash-goal-edit { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; font-size: 12.5px; color: var(--gray); }
+.dash-goalform { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; max-width: 430px; }
+.dash-goalrow { display: grid; grid-template-columns: 1fr 180px; gap: 10px; align-items: center; margin-top: 8px; font-size: 14px; font-weight: 600; }
+.dash-goalrow input { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-weight: 500; text-align: right; background: var(--card, #fff); color: inherit; font-variant-numeric: tabular-nums; }
+.dash-goalbtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; font-size: 12.5px; }
+.dash-chart text.v { font-size: 10px; font-weight: 600; fill: currentColor; }
 .jb-new-form {
   display: grid;
   grid-template-columns: 160px 1fr auto;
@@ -9094,7 +9102,7 @@ function jbLoadProjects() {
   const $ = id => document.getElementById(id);
   const WORD = { green: 'GREEN', yellow: 'YELLOW', red: 'RED', none: 'NO DATA' };
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  let scope = 'ALL', view = null, openKey = '', allAlerts = false, seq = 0;
+  let scope = 'ALL', view = null, openKey = '', allAlerts = false, seq = 0, goalEdit = false;
   const money = v => { const a = Math.abs(v), s = v < 0 ? '\u2212' : ''; return s + '$' + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M' : a >= 1e4 ? Math.round(a / 1e3) + 'K' : Math.round(a).toLocaleString('en-US')); };
   const day = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MON[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : (d || ''); };
   function show(v, fmt) {
@@ -9104,6 +9112,8 @@ function jbLoadProjects() {
     if (v == null || !isFinite(v)) return '\u2014';
     if (fmt === 'usd') return money(v);
     if (fmt === 'usd0') return (v < 0 ? '\u2212' : '') + '$' + Math.round(Math.abs(v)).toLocaleString('en-US');
+    if (fmt === 'usd2') return Math.abs(v) >= 1e6 ? (v < 0 ? '\u2212' : '') + '$' + (Math.abs(v) / 1e6).toFixed(2) + 'M' : money(v);
+    if (fmt === 'pct1') return (v < 0 ? '\u2212' : '') + (Math.round(Math.abs(v) * 1000) / 10) + '%';
     if (fmt === 'pct') return Math.round(v * 100) + '%';
     if (fmt === 'dec') return (Math.round(v * 10) / 10).toFixed(1);
     if (fmt === 'days') return Math.round(v) + (Math.round(v) === 1 ? ' day' : ' days');
@@ -9128,6 +9138,71 @@ function jbLoadProjects() {
     return '<div class="dash-h">' + escHTML(c.title) + '</div><div class="dash-chart">' + out + '</div>' +
       (k > 1 ? '<div class="dash-legend">' + c.series.map((s, i) => '<span><i style="background:' + col[i] + '"></i>' + escHTML(s.name) + '</span>').join('') + '</div>' : '');
   }
+  // Goal against actual, a pair of bars a year. Drawn at the width it is shown at, so the
+  // years and amounts stay readable on a phone; a year with no actual yet has one bar.
+  function goalChart(c) {
+    const box = $('dash-detail'), W = Math.max(280, Math.min(760, ((box && box.clientWidth) || 672) - 26)), H = 200, L = 2, B = 22, T = 20;
+    const pts = c.series[0].points, n = pts.length, k = c.series.length, col = ['var(--dash-none)', 'var(--orange)'];
+    const max = Math.max(1, Math.max.apply(null, [].concat.apply([], c.series.map(s => s.points.map(p => p.v || 0)))));
+    const y = v => T + (H - T - B) * (max - v) / max, slot = (W - L * 2) / n, bw = Math.min(52, (slot - 8) / k);
+    const lab = v => bw >= 46 ? show(v, 'usd2') : bw >= 38 ? money(v) : '';
+    let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escAttr(c.title) + '">';
+    c.series.forEach((s, si) => s.points.forEach((p, i) => {
+      if (p.v == null) return;
+      const x = L + slot * i + (slot - bw * k) / 2 + bw * si, h = Math.max(1, y(0) - y(p.v));
+      out += '<rect x="' + x.toFixed(1) + '" y="' + y(p.v).toFixed(1) + '" width="' + (bw - 4).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + col[si] + '"><title>' + escHTML(s.name + ', ' + p.l + ': ' + show(p.v, 'usd0')) + '</title></rect>' +
+        (lab(p.v) ? '<text class="v" x="' + (x + (bw - 4) / 2).toFixed(1) + '" y="' + (y(p.v) - 4).toFixed(1) + '" text-anchor="middle">' + escHTML(lab(p.v)) + '</text>' : '');
+    }));
+    out += '<line x1="' + L + '" x2="' + (W - L) + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" stroke="var(--border)"/>';
+    pts.forEach((p, i) => { out += '<text x="' + (L + slot * i + slot / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + escHTML(p.l) + '</text>'; });
+    return '<div class="dash-h">' + escHTML(c.title) + '</div><div class="dash-chart" style="max-width:' + W + 'px">' + out + '</svg></div>' +
+      '<div class="dash-legend">' + c.series.map((s, i) => '<span><i style="background:' + col[i] + '"></i>' + escHTML(s.name) + '</span>').join('') + '</div>' + (c.foot ? '<div class="dash-note" style="margin-top:4px">' + escHTML(c.foot) + '</div>' : '');
+  }
+  const metrics = list => '<div class="dash-metrics">' + list.map(m => '<div class="dash-metric"><small>' + (m.status ? dot(m.status) : '') + escHTML(m.label) + '</small><b>' + escHTML(show(m.value, m.fmt)) + '</b>' + (m.hint ? '<em>' + escHTML(m.hint) + '</em>' : '') + '</div>').join('') + '</div>';
+  // The company's revenue goals, inside Financial performance. Any executive can change them.
+  const amount = v => Math.round(v).toLocaleString('en-US');
+  function goalForm(e) {
+    return '<div class="dash-goalform"><div class="dash-note" style="margin-top:0">Type the goal for each year that has one. A year left empty is worked out from the year before it and the growth goal.</div>' +
+      '<label class="dash-goalrow"><span>Growth goal a year (%)</span><input id="dash-goal-growth" inputmode="decimal" autocomplete="off" value="' + escAttr(e.growth ? String(Math.round(e.growth * 10000) / 100) : '') + '" placeholder="0"></label>' +
+      e.years.map(r => '<label class="dash-goalrow"><span>' + r.y + '</span><input data-goal-y="' + r.y + '" inputmode="decimal" autocomplete="off" value="' + (r.goal ? amount(r.goal) : '') + '" placeholder="' + (r.auto ? amount(r.auto) : '') + '"></label>').join('') +
+      '<div class="dash-goalbtns"><button type="button" class="btn btn-primary aj-mini" id="dash-goal-save">Save goals</button><button type="button" class="btn aj-mini" id="dash-goal-cancel">Cancel</button><span id="dash-goal-msg"></span></div></div>';
+  }
+  function goals(g) {
+    const h = '<div class="dash-h">Revenue goals</div>';
+    if (g.state) return h + '<div class="dash-note" style="margin-top:0">The revenue goals are set for the company as a whole. Open Company to see them.</div>';
+    return h + (g.set ? (g.metrics.length ? metrics(g.metrics) : '') + goalChart(g.chart) + table(g.table) : '<div class="dash-note" style="margin-top:0">No revenue goals have been set yet.</div>') +
+      (goalEdit ? goalForm(g.edit) : '<div class="dash-goal-edit"><button type="button" class="btn aj-mini" id="dash-goal-open">' + (g.set ? 'Change the goals' : 'Set the revenue goals') + '</button>' +
+        (g.set && g.setBy ? '<span>Set by ' + escHTML(g.setBy) + (g.setAt ? ' on ' + escHTML(day(g.setAt.slice(0, 10))) : '') + '.</span>' : '') + '</div>');
+  }
+  // an amount as typed: 12,500,000 or $12.5M or 900k; '' = none; NaN = not an amount
+  function typedAmount(s) {
+    const t = String(s || '').trim().toLowerCase().replace(/[$,\s]/g, ''); if (!t) return '';
+    const m = /^(\d+(?:\.\d+)?|\.\d+)(m|k)?$/.exec(t);
+    return m ? Math.round(parseFloat(m[1]) * (m[2] === 'm' ? 1e6 : m[2] === 'k' ? 1e3 : 1)) : NaN;
+  }
+  // while the goals are being typed, the empty years show what they would come to
+  function goalHints() {
+    const gr = parseFloat($('dash-goal-growth').value) / 100 || 0; let last = null, from = 0;
+    document.querySelectorAll('#dash-detail [data-goal-y]').forEach(i => {
+      const yr = +i.getAttribute('data-goal-y'), v = typedAmount(i.value);
+      i.placeholder = last == null ? '' : amount(last * Math.pow(1 + gr, yr - from));
+      if (v > 0) { last = v; from = yr; }
+    });
+  }
+  function saveGoals() {
+    const msg = $('dash-goal-msg'), say = t => { msg.style.color = 'var(--red)'; msg.textContent = t; };
+    const gt = $('dash-goal-growth').value.trim().replace(/%$/, ''), gr = gt === '' ? 0 : Number(gt), years = [];
+    if (!isFinite(gr) || gr < -90 || gr > 500) return say('The growth goal is not a percentage.');
+    for (const i of document.querySelectorAll('#dash-detail [data-goal-y]')) {
+      const v = typedAmount(i.value);
+      if (v !== '' && !(v >= 0)) { i.focus(); return say('The goal for ' + i.getAttribute('data-goal-y') + ' is not an amount.'); }
+      if (v) years.push({ y: +i.getAttribute('data-goal-y'), goal: v });
+    }
+    msg.style.color = ''; msg.textContent = 'Saving\u2026'; $('dash-goal-save').disabled = true;
+    fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'goals', goals: { growth: gr / 100, years: years } }) })
+      .then(r => r.json().catch(() => ({}))).then(j => { if (!j.ok) throw j.error || 'Could not save the goals.'; goalEdit = false; load(); })
+      .catch(x => { if ($('dash-goal-save')) $('dash-goal-save').disabled = false; if ($('dash-goal-msg')) say(typeof x === 'string' ? x : 'Could not reach the app\'s server. Check your connection and try again.'); });
+  }
   function table(t) {
     if (!t.rows.length) return '<div class="dash-h">' + escHTML(t.title) + '</div><div class="dash-note">Nothing to list.</div>';
     const numeric = c => c.fmt && c.fmt !== 'month' && c.fmt !== 'date' && c.fmt !== 'text';
@@ -9141,7 +9216,7 @@ function jbLoadProjects() {
       '<h3 style="margin:14px 0 0">' + escHTML(a.title) + ' \u00b7 ' + escHTML(view.scopeName) + '</h3>' +
       '<div class="dash-card-v">' + escHTML(show(a.value, a.fmt)) + '</div><div class="dash-card-s">' + escHTML(a.sub) + '</div>' +
       ((a.why || []).length ? '<ul class="dash-why s-' + a.status + '">' + a.why.map(w => '<li>' + escHTML(w) + '</li>').join('') + '</ul>' : '') +
-      '<div class="dash-metrics">' + a.metrics.map(m => '<div class="dash-metric"><small>' + (m.status ? dot(m.status) : '') + escHTML(m.label) + '</small><b>' + escHTML(show(m.value, m.fmt)) + '</b>' + (m.hint ? '<em>' + escHTML(m.hint) + '</em>' : '') + '</div>').join('') + '</div>' +
+      metrics(a.metrics) + (a.goals ? goals(a.goals) : '') +
       (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table) : '') +
       '<div class="dash-h">How this is judged</div><div class="dash-note" style="margin-top:0">' + escHTML(a.how) + '</div>' +
       (a.note ? '<div class="dash-note">' + escHTML(a.note) + '</div>' : '');
@@ -9168,7 +9243,7 @@ function jbLoadProjects() {
         (v.alerts.length > few ? '<button type="button" class="aj-link dash-more" id="dash-all">' + (allAlerts ? 'Show fewer' : 'Show all ' + v.alerts.length) + '</button>' : '')
         : '<div class="dash-note" style="margin-top:0">Nothing is red or yellow.</div>';
       $('dash-grid').innerHTML = v.areas.map(x => '<button type="button" class="dash-card s-' + x.status + '" data-dash-open="' + escAttr(x.key) + '"><div class="dash-card-t"><span>' + escHTML(x.title) + '</span><span class="dash-word s-' + x.status + '">' + WORD[x.status] + '</span></div>' +
-        '<div class="dash-card-v">' + escHTML(x.status === 'none' && x.value == null ? '\u2014' : show(x.value, x.fmt)) + '</div><div class="dash-card-s">' + escHTML(x.sub) + '</div>' + ((x.why || [])[0] ? '<div class="dash-card-w">' + escHTML(x.why[0]) + '</div>' : '') + '</button>').join('');
+        '<div class="dash-card-v">' + escHTML(x.status === 'none' && x.value == null ? '\u2014' : show(x.value, x.fmt)) + '</div><div class="dash-card-s">' + escHTML(x.sub) + '</div>' + (x.goalLine ? '<div class="dash-card-g">' + dot(x.goalLine.status) + '<span>' + escHTML(x.goalLine.text) + '</span></div>' : '') + ((x.why || [])[0] ? '<div class="dash-card-w">' + escHTML(x.why[0]) + '</div>' : '') + '</button>').join('');
     }
     $('dash-foot').innerHTML = (v.loadedAt ? '<span>Figures loaded ' + escHTML(day(v.loadedAt.slice(0, 10))) + (v.loadedBy ? ' by ' + escHTML(v.loadedBy) : '') + '.</span>' : '') +
       (v.canLoad ? '<button type="button" class="btn aj-mini" id="dash-load">Load new figures</button><span id="dash-load-msg"></span>' : '');
@@ -9188,12 +9263,15 @@ function jbLoadProjects() {
   const tab = $('tab-dashboard');
   tab.addEventListener('click', e => {
     const sc = e.target.closest('[data-dash-scope]'), op = e.target.closest('[data-dash-open]');
-    if (sc) { scope = sc.getAttribute('data-dash-scope'); allAlerts = false; load(); if (view) { document.querySelectorAll('#dash-scope [data-dash-scope]').forEach(b => b.classList.toggle('on', b === sc)); } return; }
-    if (op) { openKey = op.getAttribute('data-dash-open'); draw(); window.scrollTo(0, 0); return; }
-    if (e.target.id === 'dash-back') { openKey = ''; draw(); window.scrollTo(0, 0); return; }
+    if (sc) { scope = sc.getAttribute('data-dash-scope'); allAlerts = false; goalEdit = false; load(); if (view) { document.querySelectorAll('#dash-scope [data-dash-scope]').forEach(b => b.classList.toggle('on', b === sc)); } return; }
+    if (op) { openKey = op.getAttribute('data-dash-open'); goalEdit = false; draw(); window.scrollTo(0, 0); return; }
+    if (e.target.id === 'dash-back') { openKey = ''; goalEdit = false; draw(); window.scrollTo(0, 0); return; }
+    if (e.target.id === 'dash-goal-open' || e.target.id === 'dash-goal-cancel') { goalEdit = e.target.id === 'dash-goal-open'; draw(); if (goalEdit) { goalHints(); const fm = document.querySelector('#dash-detail .dash-goalform'); if (fm) fm.scrollIntoView({ block: 'nearest' }); } return; }
+    if (e.target.id === 'dash-goal-save') { saveGoals(); return; }
     if (e.target.id === 'dash-all') { allAlerts = !allAlerts; draw(); return; }
     if (e.target.id === 'dash-load') $('dash-file').click();
   });
+  tab.addEventListener('input', e => { if (e.target.closest('.dash-goalform')) goalHints(); });
   // An executive loads a new set of accounting figures: the file dev/dashboard makes.
   $('dash-file').addEventListener('change', e => {
     const f = e.target.files[0], msg = () => $('dash-load-msg'); e.target.value = '';
@@ -9206,7 +9284,7 @@ function jbLoadProjects() {
     }).catch(x => { if (msg()) { msg().style.color = 'var(--red)'; msg().textContent = typeof x === 'string' ? x : 'Could not load the figures.'; } });
   });
   const btn = document.querySelector('.tab[data-tab="dashboard"]');
-  if (btn) btn.addEventListener('click', () => { openKey = ''; load(); });
+  if (btn) btn.addEventListener('click', () => { openKey = ''; goalEdit = false; load(); });
 })();
 
 // ---- Sync equipment from Clue (admins; under the Schedule board) ----

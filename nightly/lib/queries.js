@@ -22,6 +22,7 @@ function dates(asOf) {
     ASOF: asOf,
     CUR: monthStart(asOf, 0),                      // the month in progress
     P1: (+asOf.slice(0, 4) - 1) + '-01-01',        // January of the year before
+    Y0: (+asOf.slice(0, 4) - 7) + '-01-01',        // how far back yearly revenue goes (for the revenue goals)
     D12: monthStart(asOf, 12),                     // the same month a year back
     Q: monthStart(asOf, 2),                        // two months back: "the last 3 months" of job cost
     Q1: monthStart(asOf, 3),
@@ -37,8 +38,14 @@ const GLSTATE = (expr) => "CASE " + expr + " WHEN '01' THEN 'CA' WHEN '02' THEN 
 function queries(asOf) {
   const d = dates(asOf);
   return [
-    { name: 'profit and loss', cols: ['pl'], sql: `
-SELECT STRING_AGG(CAST(CONCAT(FORMAT(x.Mth,'yyyy-MM'),'|',x.s,'|',x.rev,'|',x.cost,'|',x.ovh,'|',x.oth) AS varchar(max)), ';') WITHIN GROUP (ORDER BY x.Mth, x.s) pl
+    // pl: every month from January of last year. yr: revenue by year for the years before that.
+    { name: 'profit and loss', cols: ['pl', 'yr'], sql: `
+SELECT (SELECT STRING_AGG(CAST(CONCAT(z.y,'|',z.s,'|',z.rev) AS varchar(max)), ';') WITHIN GROUP (ORDER BY z.y, z.s)
+        FROM (SELECT YEAR(b.Mth) y, ${GLSTATE('a.Part2')} s, CAST(SUM(-b.NetActivity) AS bigint) rev
+              FROM bGLAC a JOIN bGLBL b ON b.GLCo=a.GLCo AND b.GLAcct=a.GLAcct
+              WHERE a.GLCo=1 AND a.AcctType IN ('I','E') AND a.Part1 LIKE '4%' AND b.Mth >= '${d.Y0}' AND b.Mth < '${d.P1}'
+              GROUP BY YEAR(b.Mth), ${GLSTATE('a.Part2')}) z) yr,
+       STRING_AGG(CAST(CONCAT(FORMAT(x.Mth,'yyyy-MM'),'|',x.s,'|',x.rev,'|',x.cost,'|',x.ovh,'|',x.oth) AS varchar(max)), ';') WITHIN GROUP (ORDER BY x.Mth, x.s) pl
 FROM (SELECT b.Mth, ${GLSTATE('a.Part2')} s,
         CAST(SUM(CASE WHEN a.Part1 LIKE '4%' THEN -b.NetActivity ELSE 0 END) AS bigint) rev,
         CAST(SUM(CASE WHEN a.Part1 LIKE '5%' THEN b.NetActivity ELSE 0 END) AS bigint) cost,

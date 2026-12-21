@@ -4,8 +4,9 @@
 // GET  ?scope=ALL|CA|TX -> the view for that scope: { scope, asOf, loadedAt, loadedBy, auto, refresh, overall,
 //         alerts: [{ sev, area, title, text, detail }], areas: [{ key, title, status, value, fmt, … }] }
 // POST { mode:'load', facts } -> replace the accounting figures. The one before is kept (`prev`) so a bad load can be seen and undone.
+// POST { mode:'goals', goals:{ years:[{ y, goal }], growth } } -> set the company's revenue goals (growth is a fraction: 0.16).
 const { getContainers, getPrincipal, ensureUser, json } = require('../shared/auth');
-const { DOC_ID, DOC_PK, NOTE_ID, SCOPES, canSee, buildView, cleanFacts, factsDoc, jobState } = require('../shared/dashboard');
+const { DOC_ID, DOC_PK, NOTE_ID, GOALS_ID, SCOPES, canSee, buildView, cleanFacts, factsDoc, cleanGoals, goalsDoc, jobState } = require('../shared/dashboard');
 
 async function readDoc(records, id) {
   try { return (await records.item(id || DOC_ID, DOC_PK).read()).resource || null; }
@@ -39,9 +40,10 @@ module.exports = async function (context, req) {
   try {
     if (method === 'GET') {
       const scope = SCOPES.includes(String((req.query && req.query.scope) || '').toUpperCase()) ? String(req.query.scope).toUpperCase() : 'ALL';
-      const [doc, note, safety] = await Promise.all([readDoc(records), readDoc(records, NOTE_ID), safetyRecords(records)]);
+      const [doc, note, safety, set] = await Promise.all([readDoc(records), readDoc(records, NOTE_ID), safetyRecords(records), readDoc(records, GOALS_ID)]);
+      const goals = set && set.goals ? Object.assign({}, set.goals, { at: set.setAt || '', by: set.setBy || '' }) : null;
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-      const view = buildView(doc && doc.facts, scope, safety, today);
+      const view = buildView(doc && doc.facts, scope, safety, today, goals);
       // auto = the figures come from the nightly update; refresh = what it did last (null before its first night)
       return json(context, 200, Object.assign(view, { loadedAt: (doc && doc.loadedAt) || '', loadedBy: (doc && doc.loadedBy) || '', auto: !!(doc && doc.auto), canLoad: true,
         refresh: note ? { at: String(note.at || ''), ok: note.ok === true, error: note.ok === true ? '' : String(note.error || '').slice(0, 300) } : null }));
@@ -49,10 +51,16 @@ module.exports = async function (context, req) {
     if (method !== 'POST') return json(context, 405, { error: 'Method not allowed.' });
     let body = req.body;
     if (typeof body === 'string') { try { body = JSON.parse(body); } catch (_) { body = null; } }
+    const now = new Date().toISOString();
+    if (body && body.mode === 'goals') {
+      const g = cleanGoals(body.goals);
+      if (g.error) return json(context, 400, { error: g.error });
+      await records.items.upsert(goalsDoc(g.goals, me.name || me.email, now));
+      return json(context, 200, { ok: true, years: Object.keys(g.goals.years).length });
+    }
     if (!body || body.mode !== 'load') return json(context, 400, { error: 'Unknown mode.' });
     const got = cleanFacts(body.facts);
     if (got.error) return json(context, 400, { error: got.error });
-    const now = new Date().toISOString();
     await records.items.upsert(factsDoc(await readDoc(records), got.facts, me.name || me.email, now, false));
     return json(context, 200, { ok: true, asOf: got.facts.asOf, loadedAt: now, jobs: got.facts.jobs.length, months: new Set(got.facts.pl.map((x) => x.m)).size });
   } catch (e) {

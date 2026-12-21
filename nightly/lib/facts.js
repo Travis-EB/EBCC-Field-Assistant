@@ -5,7 +5,7 @@ const rows = (s) => String(s || '').split(';').filter(Boolean).map((r) => r.spli
 const n = (v) => Math.round(Number(v) || 0);
 const trim = (job) => String(job || '').trim().replace(/-$/, '');   // Vista writes 26-027-03-
 
-// raw = { asOf, books?, glClosed?, subClosed?, payroll?, pl, bal, cashTrend, ap, aging, late, jobs, cats, top12, hrsM, maintM, labor }
+// raw = { asOf, books?, glClosed?, subClosed?, payroll?, pl, yr?, bal, cashTrend, ap, aging, late, jobs, cats, top12, hrsM, maintM, labor }
 // (an older raw file carries dec2025 + cashMove in place of cashTrend)
 function factsFromRaw(raw) {
   const bal = {}; rows(raw.bal).forEach(([acct, name, v]) => { bal[acct] = { name, v: n(v) }; });
@@ -37,6 +37,7 @@ function factsFromRaw(raw) {
     eqM,
     eqTop: rows(raw.top12).map(([unit, name, maint365, hrs365]) => ({ unit, name, maint365: n(maint365), hrs365: n(hrs365) })),
     labor: rows(raw.labor).map(([m, s, reg, ot, amt, people]) => ({ m, s, reg: n(reg), ot: n(ot), amt: n(amt), people: n(people) })),
+    yr: rows(raw.yr).map(([y, s, rev]) => ({ y: n(y), s, rev: n(rev) })),
   };
 }
 

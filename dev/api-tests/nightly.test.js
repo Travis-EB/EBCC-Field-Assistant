@@ -16,6 +16,7 @@ const NOW = new Date('2026-12-21T09:00:00Z');
 const months = Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(2025, i, 1)).toISOString().slice(0, 7));
 const last13 = months.slice(11);
 const answers = () => ({
+  yr: '2024|CA|9000000;2024|TX|30000000',
   pl: months.map((m) => [m + '|CA|900000|760000|30000|0', m + '|CO|0|0|180000|-10000', m + '|TX|3000000|2500000|60000|-5000'].join(';')).join(';'),
   bal: '1003-|Operating|600000;1016-|Money market|6400000;1120-|Receivables|5200000;1160-|Retentions|2100000;1350-|Costs in excess|150000;2010-|Payables|-1500000;2700-|Billings in excess|-8200000',
   cashTrend: last13.map((m, i) => m + '|' + (6000000 + i * 90000)).join(';'),
@@ -48,22 +49,25 @@ function world(a, opts) {
 (async () => {
   await ok('the queries only read, and every date in them is worked out from the day', async () => {
     const qs = queries('2026-12-21');
-    assert.deepStrictEqual(qs.map((q) => q.cols.join(',')), ['pl', 'bal,cashTrend,ap', 'aging,late', 'jobs', 'cats,top12,hrsM,maintM', 'labor', 'glClosed,subClosed,payroll']);
+    assert.deepStrictEqual(qs.map((q) => q.cols.join(',')), ['pl,yr', 'bal,cashTrend,ap', 'aging,late', 'jobs', 'cats,top12,hrsM,maintM', 'labor', 'glClosed,subClosed,payroll']);
     qs.forEach((q) => {
       assert.ok(/^(SELECT|WITH)\b/.test(q.sql), q.name + ' starts with SELECT or WITH');
       assert.ok(!/\b(INSERT|UPDATE|DELETE|MERGE|EXEC|EXECUTE|DROP|ALTER|CREATE|TRUNCATE|GRANT|INTO)\b/i.test(q.sql), q.name + ' changes nothing');
       assert.ok(!/;/.test(q.sql.replace(/'[^']*'/g, '')), q.name + ' is one statement');
       assert.ok(!/\$\{|undefined|NaN/.test(q.sql), q.name + ' has every date filled in');
     });
-    assert.deepStrictEqual(dates('2026-12-21'), { ASOF: '2026-12-21', CUR: '2026-12-01', P1: '2025-01-01', D12: '2025-12-01', Q: '2026-10-01', Q1: '2026-09-01', T90: '2026-09-22', T365: '2025-12-21' });
+    assert.deepStrictEqual(dates('2026-12-21'), { ASOF: '2026-12-21', CUR: '2026-12-01', P1: '2025-01-01', Y0: '2019-01-01', D12: '2025-12-01', Q: '2026-10-01', Q1: '2026-09-01', T90: '2026-09-22', T365: '2025-12-21' });
     assert.deepStrictEqual([dates('2027-01-05').CUR, dates('2027-01-05').P1, dates('2027-01-05').D12, dates('2027-01-05').Q], ['2027-01-01', '2026-01-01', '2026-01-01', '2026-11-01'], 'across the year end');
     assert.strictEqual(dates('2027-03-31').Q, '2027-01-01'); assert.strictEqual(dates('2028-02-29').D12, '2027-02-01');
     assert.throws(() => queries("2026-12-21'; DROP TABLE x --")); assert.throws(() => queries(''));
     assert.ok(/BeginMth <= '2026-01-01'/.test(queries('2027-01-05')[1].sql), 'balances start from a fiscal year that exists');
+    assert.ok(/b\.Mth >= '2020-01-01' AND b\.Mth < '2026-01-01'/.test(queries('2027-01-05')[0].sql), 'the years before the monthly figures come as yearly revenue');
   });
   await ok('the answers become the figures the dashboard reads', async () => {
     const f = factsFromRaw(Object.assign({ asOf: '2026-12-21' }, answers()));
     assert.deepStrictEqual(f.books, { glClosed: '2026-06', subClosed: '2026-09', payroll: '2026-12-12' });
+    assert.deepStrictEqual(f.yr, [{ y: 2024, s: 'CA', rev: 9000000 }, { y: 2024, s: 'TX', rev: 30000000 }]);
+    assert.deepStrictEqual(factsFromRaw(Object.assign({ asOf: '2026-12-21' }, answers(), { yr: '' })).yr, [], 'no earlier years is not an error');
     assert.deepStrictEqual(f.cash.bank, [{ name: 'Operating', bal: 600000 }, { name: 'Money market', bal: 6400000 }]);
     assert.deepStrictEqual([f.cash.ar, f.cash.ret, f.cash.ap, f.cash.under, f.cash.over, f.cash.trend.length], [5200000, 2100000, 1500000, 150000, 8200000, 13]);
     assert.strictEqual(f.jobs[0].job, '26-901-03', 'without the trailing dash'); assert.strictEqual(f.jobs[1].close, '');

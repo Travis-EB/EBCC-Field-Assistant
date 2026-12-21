@@ -30,10 +30,20 @@
 //     jobs:  [{ job, name, s, pm, contract, orig, billed, recd, retain, cost, est, origEst, cost90, start, close }]
 //     eq:    [{ cat, name, units, idle, hrs90, hrs365, maint365 }]
 //     eqM:   [{ m, s, hrs, maint }]      eqTop: [{ unit, name, maint365, hrs365 }]
-//     labor: [{ m, s, reg, ot, amt, people }] }
+//     labor: [{ m, s, reg, ot, amt, people }]
+//     yr:    [{ y, s, rev }] }   revenue of the years before the ones `pl` covers
 // Money is whole dollars. A month that has not been closed in the books can still change:
 // the view says which months those are.
+//
+// REVENUE GOALS
+// -------------
+// The company's revenue goals are typed in by an executive on the dashboard and kept in
+// their own document (id 'dashboard-goals'), never in this repository:
+//   goals = { years: { '2025': <dollars>, … }, growth: 0.16 }
+// A year with no goal of its own grows from the last year that has one. They are the
+// company's goals: a state's view does not show them.
 const DOC_ID = 'dashboard-facts';
+const GOALS_ID = 'dashboard-goals';
 const DOC_PK = '__shared__';
 const SCOPES = ['ALL', 'CA', 'TX'];
 const SCOPE_NAME = { ALL: 'Company', CA: 'California', TX: 'Texas' };
@@ -42,7 +52,7 @@ const canSee = (user) => !!user && user.role === 'executive';
 
 // THE RULES. Fractions are of 1 (0.12 = 12%). Change a number here to move a line.
 const RULES = {
-  fin: { netRed: 0.02, netYellow: 0.06, drop: 0.05 },                       // margin after overhead, last 3 full months; drop = points below the last 12
+  fin: { netRed: 0.02, netYellow: 0.06, drop: 0.05, goal: 0.05, goalMonths: 3 },   // margin after overhead, last 3 full months; drop = points below the last 12; goal = how far behind the revenue goal to date is yellow, once goalMonths of the year are in
   job: { red: 0.03, yellow: 0.10, over: 0.02, fade: 0.05, under: 0.10, share: 0.25, small: 100000, gap: 50000 },   // small = a contract too small to raise a yellow; gap = the least unbilled work worth a flag
   cash: { monthsRed: 1, monthsYellow: 2, lateRed: 0.25, lateYellow: 0.10 },
   equip: { utilRed: 0.40, utilYellow: 0.55, dropRed: 0.30, dropYellow: 0.15 },
@@ -68,13 +78,70 @@ function workdays(m) {
   return n;
 }
 const pct = (v) => (v == null ? 'n/a' : Math.round(v * 100) + '%');
+const pct1 = (v) => (v == null ? 'n/a' : (Math.round(v * 1000) / 10) + '%');
+const usd2 = (v) => (v < 0 ? '-' : '') + '$' + (Math.abs(v) / 1e6).toFixed(2) + 'M';
 const usd = (v) => { const a = Math.abs(v), s = v < 0 ? '-' : ''; return s + '$' + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M' : a >= 1e3 ? Math.round(a / 1e3) + 'K' : Math.round(a)); };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthName = (m) => (m ? MONTHS[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4) : '');
 const dayName = (d) => (d ? MONTHS[+d.slice(5, 7) - 1] + ' ' + (+d.slice(8, 10)) + ', ' + d.slice(0, 4) : '');
 
+// ---------- revenue goals ----------
+const goalYears = (g) => Object.keys((g && g.years) || {}).map(Number).filter((y) => num(g.years[y]) > 0).sort((a, b) => a - b);
+// The goal for year y: its own, or the last one before it grown by the growth goal. own:false leaves its own out.
+function goalFor(g, y, own) {
+  const ys = goalYears(g).filter((k) => (own === false ? k < y : k <= y));
+  if (!ys.length) return null;
+  const from = ys[ys.length - 1];
+  return Math.round(num(g.years[from]) * Math.pow(1 + num(g.growth), y - from));
+}
+// Revenue of the first n months of year y, for the company; null when the figures do not reach that far.
+function revenueOf(f, y, n) {
+  const want = Array.from({ length: n }, (_, i) => y + '-' + String(i + 1).padStart(2, '0'));
+  const rows = (f.pl || []).filter((x) => want.includes(x.m));
+  if (new Set(rows.map((x) => x.m)).size === n) return sum(rows, (x) => x.rev);
+  const old = (f.yr || []).filter((x) => x.y === y);
+  return n === 12 && old.length ? sum(old, (x) => x.rev) : null;
+}
+// What the Financial performance area shows about the goals. Revenue is counted through the
+// last full month; in January, before any month of the new year is in, it is last year's result.
+function revenueGoals(f, cur, goals) {
+  const R = RULES.fin, year = +cur.slice(0, 4), full = +cur.slice(5, 7) - 1, ys = goalYears(goals), growth = num(goals && goals.growth);
+  const span = (a, b) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
+  const edit = { growth, years: span(ys.length ? Math.min(ys[0], year - 1) : year - 1, year + 4).map((y) => ({ y, goal: ys.includes(y) ? num(goals.years[y]) : null, auto: goalFor(goals, y, false) })) };
+  if (!ys.length) return { set: false, edit };
+  const hy = full > 0 ? year : year - 1, hn = full > 0 ? full : 12;
+  const actual = revenueOf(f, hy, hn), goalYear = goalFor(goals, hy), head = actual != null && goalYear != null;
+  const toDate = head ? Math.round(goalYear * hn / 12) : null, over = head ? actual - toDate : null, share = head ? div(over, toDate) : null;
+  const period = hn === 12 ? String(hy) : hn === 1 ? 'January ' + hy : 'January to ' + LONG[hn - 1] + ' ' + hy;
+  const behind = head && hn >= R.goalMonths && share != null && share < -R.goal, side = hn === 12 ? ' the goal' : ' the goal to date';
+  const act = (y) => (y < year ? revenueOf(f, y, 12) : y === year && full > 0 ? revenueOf(f, y, full) : null);
+  const years = span(Math.max(ys[0], year - 4), year + 4), last = ys[ys.length - 1];
+  const row = (label, goal, got) => { const s = goal && got != null ? got / goal - 1 : null; return { label, goal, actual: got, share: s, status: s == null ? undefined : s >= 0 ? 'green' : 'yellow' }; };
+  const rows = [];
+  years.forEach((y) => {
+    const goal = goalFor(goals, y);
+    if (y === year && full > 0) { rows.push(row(y + ', ' + (full === 1 ? 'Jan' : 'Jan to ' + MONTHS[full - 1]), goal == null ? null : Math.round(goal * full / 12), act(y))); rows.push({ label: y + ', full year', goal, actual: null, share: null }); }
+    else rows.push(row(String(y), goal, act(y)));
+  });
+  return {
+    set: true, edit, behind, setAt: String((goals && goals.at) || ''), setBy: String((goals && goals.by) || ''),
+    why: behind ? 'Revenue for ' + period + ' is ' + pct1(-share) + ' behind' + side + ' (' + usd(-over) + ' short).' : '',
+    card: head ? { text: 'Revenue ' + usd2(actual) + ', ' + pct1(Math.abs(share)) + (over >= 0 ? ' above' : ' below') + side, status: over >= 0 ? 'green' : behind ? 'yellow' : 'none' } : null,
+    metrics: !head ? [] : [
+      { label: 'Revenue, ' + period, value: actual, fmt: 'usd2' },
+      { label: hn === 12 ? 'Goal for ' + hy : 'Goal to date', value: toDate, fmt: 'usd2', hint: hn === 12 ? '' : hn + ' of 12 months of the ' + hy + ' goal' },
+      { label: 'Over (under)' + side, value: over, fmt: 'usd2', status: over >= 0 ? 'green' : behind ? 'yellow' : undefined, hint: pct1(Math.abs(share)) + (over >= 0 ? ' above' : ' below') },
+    ].concat(hn === 12 ? [] : [{ label: 'Goal for all of ' + hy, value: goalYear, fmt: 'usd2', hint: actual >= goalYear ? 'already passed' : usd(goalYear - actual) + ' to go' }])
+      .concat(year + 4 > last ? [{ label: 'Growth goal a year', value: growth, fmt: 'pct1', hint: 'for the years after ' + last }] : []),
+    chart: { title: 'Revenue against the goal, by year', fmt: 'usd2', foot: full > 0 ? year + ' is ' + (full === 1 ? 'January' : 'January to ' + LONG[full - 1]) + ' so far.' : '',
+      series: [{ name: 'Goal', points: years.map((y) => ({ l: String(y), v: goalFor(goals, y) })) }, { name: 'Actual', points: years.map((y) => ({ l: String(y), v: act(y) })) }] },
+    table: { title: 'Goals by year', cols: [{ k: 'label', label: 'Year' }, { k: 'goal', label: 'Revenue goal', fmt: 'usd0' }, { k: 'actual', label: 'Actual revenue', fmt: 'usd0' }, { k: 'share', label: 'Above (below)', fmt: 'pct1' }], rows },
+  };
+}
+
 // ---------- the areas ----------
-function financial(f, scope, cur) {
+function financial(f, scope, cur, goals) {
   const rows = (f.pl || []).filter(inScope(scope));
   const over = (months) => { const r = rows.filter((x) => months.includes(x.m)); const rev = sum(r, (x) => x.rev), cost = sum(r, (x) => x.cost), ovh = sum(r, (x) => x.ovh), oth = sum(r, (x) => x.oth); return { rev, cost, ovh: ovh + oth, gp: rev - cost, net: rev - cost - ovh - oth, gm: div(rev - cost, rev), nm: div(rev - cost - ovh - oth, rev) }; };
   const t3 = over(lastMonths(cur, 3)), t12 = over(lastMonths(cur, 12));
@@ -84,15 +151,21 @@ function financial(f, scope, cur) {
   let status = 'green';
   if (t3.rev > 0 && (t3.net < 0 || t3.nm < R.netRed)) { status = 'red'; why.push(t3.net < 0 ? 'The last 3 months lost ' + usd(-t3.net) + '.' : net + ' over the last 3 months is ' + pct(t3.nm) + '.'); }
   else if (t3.rev > 0 && (t3.nm < R.netYellow || (t12.nm != null && t3.nm < t12.nm - R.drop))) { status = 'yellow'; why.push(net + ' over the last 3 months is ' + pct(t3.nm) + ', against ' + pct(t12.nm) + ' over the last 12.'); }
-  if (!rows.length) status = 'none';
   const open = f.books && f.books.subClosed ? lastMonths(cur, 12).concat([cur]).filter((m) => m > f.books.subClosed) : [];
   const soft = lastMonths(cur, 3).filter((m) => open.includes(m)).length;
   if (why.length && soft) why[0] += ' ' + (soft === 3 ? 'All 3' : soft + ' of the 3') + ' months are still open in the books, so this can change.';
+  // the revenue goals are the company's; behind them is worth a discussion (yellow), never red by itself
+  const g = scope === 'ALL' ? revenueGoals(f, cur, goals) : null;
+  if (g && g.behind) { why.push(g.why); if (status === 'green') status = 'yellow'; }
+  if (!rows.length) status = 'none';
   const months = lastMonths(cur, 12).concat([cur]);
   const corp = scope === 'ALL' ? '' : ' Corporate overhead is not included in a state\'s figures.';
   return {
     key: 'financial', title: 'Financial performance', status, value: ytd.net, fmt: 'usd', sub: 'Net income, ' + year + ' so far' + (scope === 'ALL' ? '' : ', before corporate overhead'),
-    why, how: 'Judged on the last 3 full months, after overhead: red when they lost money or the margin is under ' + pct(R.netRed) + ', yellow when it is under ' + pct(R.netYellow) + ' or ' + Math.round(R.drop * 100) + ' points below the last 12 months.',
+    why, how: 'Judged on the last 3 full months, after overhead: red when they lost money or the margin is under ' + pct(R.netRed) + ', yellow when it is under ' + pct(R.netYellow) + ' or ' + Math.round(R.drop * 100) + ' points below the last 12 months.' +
+      (g && g.set ? ' Also yellow when revenue is more than ' + pct(R.goal) + ' behind the goal to date, once ' + R.goalMonths + ' full months of the year are in.' : ''),
+    goalLine: g && g.card ? g.card : undefined,
+    goals: g ? { set: g.set, edit: g.edit, setAt: g.setAt, setBy: g.setBy, metrics: g.metrics, chart: g.chart, table: g.table } : goalYears(goals).length ? { state: true } : undefined,
     note: 'Job cost in the books includes equipment and indirect charges at set rates; what jobs were charged above or below the real cost shows up in overhead. That is why the judgement is made after overhead.' + (open.length ? ' The books are closed through ' + monthName(f.books.subClosed) + '. Later months are still open and can change.' : '') + corp,
     metrics: [
       { label: 'Revenue, ' + year, value: ytd.rev, fmt: 'usd', hint: prev.rev ? (ytd.rev >= prev.rev ? 'up ' : 'down ') + pct(Math.abs(ytd.rev / prev.rev - 1)) + ' on the same months last year' : '' },
@@ -363,9 +436,10 @@ function safety(records, scope, today) {
 }
 
 // Everything one scope shows. today = 'YYYY-MM-DD' (defaults to the day the facts are from).
-function buildView(facts, scope, safetyRecords, today) {
+// goals = the revenue goals ({ years, growth, at, by }) or nothing.
+function buildView(facts, scope, safetyRecords, today, goals) {
   const f = facts || {}, day = today || f.asOf || new Date().toISOString().slice(0, 10), cur = (f.asOf || day).slice(0, 7);
-  const areas = [financial(f, scope, cur), projects(f, scope), cash(f, scope, cur), backlog(f, scope, cur), production(f, scope, cur, f.asOf || day), labor(f, scope, cur), equipment(f, scope, cur), maintenance(f, scope, cur), safety(safetyRecords, scope, day)];
+  const areas = [financial(f, scope, cur, goals), projects(f, scope), cash(f, scope, cur), backlog(f, scope, cur), production(f, scope, cur, f.asOf || day), labor(f, scope, cur), equipment(f, scope, cur), maintenance(f, scope, cur), safety(safetyRecords, scope, day)];
   const alerts = [];
   areas.forEach((a) => {
     // an area that is red or yellow speaks first, then the particular jobs, invoices and machines behind it
@@ -403,6 +477,7 @@ function cleanFacts(raw) {
     eqM: list(r.eqM, 200, (x) => (month(x.m) ? { m: month(x.m), s: st(x.s), hrs: int(x.hrs), maint: int(x.maint) } : null)),
     eqTop: list(r.eqTop, 30, (x) => ({ unit: text(x.unit, 20), name: text(x.name, 60), maint365: int(x.maint365), hrs365: int(x.hrs365) })),
     labor: list(r.labor, 200, (x) => (month(x.m) ? { m: month(x.m), s: st(x.s), reg: int(x.reg), ot: int(x.ot), amt: int(x.amt), people: int(x.people) } : null)),
+    yr: list(r.yr, 60, (x) => (int(x.y) >= 2000 && int(x.y) <= 2100 ? { y: int(x.y), s: st(x.s), rev: int(x.rev) } : null)),
   };
   if (!facts.pl.length && !facts.jobs.length) return { error: 'The figures are empty.' };
   return { facts };
@@ -416,7 +491,25 @@ function factsDoc(old, facts, by, now, auto) {
 }
 const NOTE_ID = 'dashboard-refresh';   // what the nightly update last did: { at, ok, error, asOf }
 
+// The revenue goals as typed -> { goals } or { error }. years: [{ y, goal }] or { year: goal };
+// a year with no amount is left out (it is worked out from the growth goal). growth is a fraction.
+function cleanGoals(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {}, years = {};
+  const rows = Array.isArray(r.years) ? r.years : Object.keys(r.years || {}).map((y) => ({ y, goal: r.years[y] }));
+  for (const x of rows.slice(0, 60)) {
+    const y = Number(x && x.y), goal = Number(x && x.goal);
+    if (x == null || x.goal == null || x.goal === '' || goal === 0) continue;
+    if (!Number.isInteger(y) || y < 2000 || y > 2100) return { error: 'A goal needs the year it is for.' };
+    if (!Number.isFinite(goal) || goal < 0 || goal > 1e11) return { error: 'The goal for ' + y + ' is not an amount.' };
+    years[y] = Math.round(goal);
+  }
+  const growth = r.growth == null || r.growth === '' ? 0 : Number(r.growth);
+  if (!Number.isFinite(growth) || growth < -0.9 || growth > 5) return { error: 'The growth goal is not a percentage.' };
+  return { goals: { years, growth: Math.round(growth * 10000) / 10000 } };
+}
+const goalsDoc = (goals, by, now) => ({ id: GOALS_ID, ownerId: DOC_PK, type: 'dashboard_goals', goals, setAt: now, setBy: by });
+
 // Job number -> state: the last pair of digits is the division (02 California, 03 Texas).
 const jobState = (code) => { const m = /-(0[23])-?$/.exec(String(code || '').trim()); return m ? (m[1] === '02' ? 'CA' : 'TX') : 'CO'; };
 
-module.exports = { DOC_ID, DOC_PK, NOTE_ID, SCOPES, RULES, canSee, buildView, cleanFacts, factsDoc, judgeJob, jobState, workdays, lastMonths };
+module.exports = { DOC_ID, DOC_PK, NOTE_ID, GOALS_ID, SCOPES, RULES, canSee, buildView, cleanFacts, factsDoc, cleanGoals, goalsDoc, goalFor, judgeJob, jobState, workdays, lastMonths };

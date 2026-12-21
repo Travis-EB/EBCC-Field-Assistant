@@ -17,7 +17,7 @@ role **executive**: everything an admin has, plus this. It shows two kinds of fi
 
    ```json
    { "asOf": "2026-12-21", "glClosed": "2026-06", "subClosed": "2026-09", "payroll": "2026-12-12",
-     "pl": "…", "bal": "…", "cashTrend": "…", "ap": "…", "aging": "…", "late": "…",
+     "pl": "…", "yr": "…", "bal": "…", "cashTrend": "…", "ap": "…", "aging": "…", "late": "…",
      "jobs": "…", "cats": "…", "top12": "…", "hrsM": "…", "maintM": "…", "labor": "…" }
    ```
 
@@ -27,6 +27,17 @@ role **executive**: everything an admin has, plus this. It shows two kinds of fi
 
 Never commit a raw or figures file: they are the company's books (`.gitignore` covers
 `dashboard-figures-*.json`). `sample-facts.js` is made up, for the tests and the local preview.
+
+## Revenue goals
+
+The company's revenue goals are not accounting figures and are not in this repository. An executive
+types them into the dashboard (Financial performance, Company, "Set the revenue goals"): a goal for
+the years that have one, and a growth goal a year for the years after. They are kept in their own
+document (`dashboard-goals`). Revenue is counted through the last full month and compared with
+that many twelfths of the year's goal; in January, before a month of the new year is in, last
+year's result is shown. More than 5% behind the goal to date turns the area yellow, once 3 full
+months are in (`RULES.fin.goal`, `goalMonths`). `pl` reaches back to January of last year;
+`yr` carries the revenue of the years before that, so an old year keeps its bar on the chart.
 
 ## What each figure is
 
@@ -44,3 +55,4 @@ Never commit a raw or figures file: they are the company's books (`.gitignore` c
 `dev/static-server.ps1` answers `/api/dashboard` by running the real rules (`mock-view.js`) over the
 made-up figures, or over `.claude/dashboard-facts.local.json` when that file is there (not in git).
 `/_dash?on=0` makes the preview account an admin (no dashboard), `?on=1` an executive again.
+Revenue goals saved in the preview are kept until the preview server stops.

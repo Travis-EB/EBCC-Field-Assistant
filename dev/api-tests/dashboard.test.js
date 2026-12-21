@@ -16,6 +16,7 @@ let passed = 0;
 const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; console.log('  ok  ' + name); }, (e) => { console.log('  FAIL ' + name + '\n' + (e && e.stack || e)); process.exitCode = 1; });
 const get = (u, scope) => h.call('dashboard', u, { method: 'GET', query: scope ? { scope } : {} });
 const load = (u, facts) => h.call('dashboard', u, { method: 'POST', body: { mode: 'load', facts } });
+const setGoals = (u, goals) => h.call('dashboard', u, { method: 'POST', body: { mode: 'goals', goals } });
 const area = (v, key) => v.areas.find((a) => a.key === key);
 const metric = (a, label) => a.metrics.find((m) => m.label.indexOf(label) === 0);
 
@@ -94,6 +95,48 @@ const metric = (a, label) => a.metrics.find((m) => m.label.indexOf(label) === 0)
     assert.ok(tx.why.concat(['']).join(' ').length && /No JHA/.test(area((await get(boss, 'TX')).body, 'safety').why.join(' ')) === false, 'red speaks for itself');
     assert.ok(all.alerts[0].sev === 'red' && all.alerts.some((a) => a.area === 'safety' && /Injury reported at SAMPLE LOGISTICS PARK/.test(a.text)));
     assert.strictEqual(area(all, 'safety').table.rows.length, 2);
+  });
+  await ok('revenue goals: an executive sets them, later years grow from the last one, and falling behind is yellow', async () => {
+    const before = area((await get(boss)).body, 'financial');
+    assert.deepStrictEqual([before.goals.set, before.goalLine, before.goals.edit.years.map((x) => x.y)], [false, undefined, [2025, 2026, 2027, 2028, 2029, 2030]], 'none yet, and the form offers last year to four years on');
+    assert.strictEqual((await setGoals(admin, { years: [{ y: 2026, goal: 1 }] })).status, 403, 'not an admin');
+    for (const bad of [{ years: [{ y: 'soon', goal: 5 }] }, { years: [{ y: 2026, goal: 'lots' }] }, { years: [{ y: 2026, goal: -5 }] }, { years: [{ y: 2026, goal: 5 }], growth: 9 }]) assert.strictEqual((await setGoals(boss, bad)).status, 400);
+    const r = await setGoals(boss, { years: [{ y: 2025, goal: 30000000 }, { y: 2026, goal: 40000000 }, { y: 2027, goal: '' }, { y: 2028, goal: 0 }], growth: 0.1, junk: 'x' });
+    assert.deepStrictEqual([r.status, r.body.years], [200, 2]);
+    const doc = (await h.records.item('dashboard-goals', '__shared__').read()).resource;
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(doc.goals)), { years: { 2025: 30000000, 2026: 40000000 }, growth: 0.1 }); assert.strictEqual(doc.setBy, 'Chris Exec');
+    assert.deepStrictEqual([2024, 2025, 2026, 2027, 2028].map((y) => D.goalFor(doc.goals, y)), [null, 30000000, 40000000, 44000000, 48400000], 'a year without a goal grows from the last one');
+    const f = sample(), rev = (y, n) => f.pl.filter((x) => x.m.slice(0, 4) === String(y) && +x.m.slice(5) <= n).reduce((t, x) => t + x.rev, 0);
+    const v = (await get(boss)).body, fin = area(v, 'financial'), g = fin.goals, m = (label) => g.metrics.find((x) => x.label.indexOf(label) === 0);
+    assert.strictEqual(m('Revenue, January to November 2026').value, rev(2026, 11), 'counted through the last full month');
+    assert.strictEqual(m('Goal to date').value, Math.round(40000000 * 11 / 12));
+    assert.deepStrictEqual([m('Over (under)').value, m('Over (under)').status], [rev(2026, 11) - Math.round(40000000 * 11 / 12), 'green']);
+    assert.deepStrictEqual([m('Goal for all of 2026').value, m('Growth goal').value, g.setBy], [40000000, 0.1, 'Chris Exec']);
+    assert.deepStrictEqual(g.table.rows.map((x) => x.label), ['2025', '2026, Jan to Nov', '2026, full year', '2027', '2028', '2029', '2030']);
+    assert.deepStrictEqual([g.table.rows[0].goal, g.table.rows[0].actual, g.table.rows[0].status, g.table.rows[3].goal, g.table.rows[3].actual], [30000000, rev(2025, 12), 'green', 44000000, null]);
+    assert.deepStrictEqual(g.chart.series[0].points.map((p) => p.v), [30000000, 40000000, 44000000, 48400000, 53240000, 58564000]);
+    assert.deepStrictEqual(g.chart.series[1].points.map((p) => p.v), [rev(2025, 12), rev(2026, 11), null, null, null, null]);
+    assert.ok(fin.goalLine.status === 'green' && /above the goal to date/.test(fin.goalLine.text));
+    assert.deepStrictEqual([fin.status, fin.why], [before.status, before.why], 'ahead of the goal changes no colour');
+    const tx = area((await get(boss, 'TX')).body, 'financial');
+    assert.deepStrictEqual([tx.goals, tx.goalLine], [{ state: true }, undefined], 'the goals are the company\'s, not a state\'s');
+    // far behind: yellow, said in the reasons and in Needs attention
+    await setGoals(boss, { years: [{ y: 2026, goal: 80000000 }], growth: 0.1 });
+    const late = (await get(boss)).body, lf = area(late, 'financial');
+    assert.ok(lf.why.some((t) => /is \d+(\.\d)?% behind the goal to date/.test(t))); assert.strictEqual(lf.status, before.status === 'green' ? 'yellow' : before.status);
+    assert.ok(late.alerts.some((a) => a.area === 'financial' && /behind the goal/.test(a.text))); assert.ok(/behind the goal to date/.test(lf.how));
+    assert.strictEqual(lf.goals.metrics.find((x) => /^Over/.test(x.label)).status, 'yellow');
+    // in January no month of the new year is in yet: last year's result is shown
+    const goals = { years: { 2026: 80000000 }, growth: 0.1 }, jan = area(D.buildView(Object.assign(sample(), { asOf: '2027-01-10' }), 'ALL', [], '2027-01-10', goals), 'financial').goals;
+    assert.deepStrictEqual(jan.metrics.slice(0, 2).map((x) => x.label), ['Revenue, 2026', 'Goal for 2026']); assert.strictEqual(jan.metrics[0].value, rev(2026, 12));
+    assert.deepStrictEqual(jan.table.rows.map((x) => x.label), ['2026', '2027', '2028', '2029', '2030', '2031']);
+    // a year the monthly figures no longer reach comes from the yearly totals
+    const old = Object.assign(sample(), { yr: [{ y: 2025, s: 'TX', rev: 20000000 }, { y: 2025, s: 'CA', rev: 5000000 }, { y: 'x', rev: 1 }] }); old.pl = old.pl.filter((x) => x.m >= '2026-01');
+    assert.deepStrictEqual(D.cleanFacts(old).facts.yr, [{ y: 2025, s: 'TX', rev: 20000000 }, { y: 2025, s: 'CA', rev: 5000000 }]);
+    const row = (facts) => area(D.buildView(facts, 'ALL', [], '2026-12-21', { years: { 2025: 30000000 }, growth: 0 }), 'financial').goals.table.rows[0];
+    assert.deepStrictEqual([row(D.cleanFacts(old).facts).actual, row(Object.assign(old, { yr: [] })).actual], [25000000, null]);
+    // and they can be taken away
+    assert.strictEqual((await setGoals(boss, { years: [] })).status, 200); assert.strictEqual(area((await get(boss)).body, 'financial').goals.set, false);
   });
   await ok('only an executive makes an executive, or changes one; an executive does what an admin does', async () => {
     await h.users.items.upsert(Object.assign({}, hand)); await h.users.items.upsert(Object.assign({}, lead)); await h.users.items.upsert(Object.assign({}, admin));
