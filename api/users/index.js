@@ -10,12 +10,12 @@
 //          { userId, sched: ['TX','CA'] } — the states whose schedules the user may
 //          change ([] = view only). Schedule editing is its own permission, not part
 //          of admin; an account nobody has set uses the default list in shared/schedule.js.
-const { getContainers, getPrincipal, ensureUser, isAdmin, json, realName, contactName } = require('../shared/auth');
+const { getContainers, getPrincipal, ensureUser, isAdmin, isExecutive, json, realName, contactName } = require('../shared/auth');
 const { schedStates, cleanStates } = require('../shared/schedule');
 const { cleanCell, TITLE_LEN } = require('../shared/accountCells');
 const { allSubs } = require('../shared/push');
 
-const VALID_ROLES = new Set(['admin', 'user', 'disabled']);
+const VALID_ROLES = new Set(['executive', 'admin', 'user', 'disabled']);
 
 module.exports = async function (context, req) {
   const principal = getPrincipal(req);
@@ -79,14 +79,18 @@ module.exports = async function (context, req) {
       }
       const cell = hasPhone ? cleanCell(body.phone) : '';
       if (hasPhone && body.phone.trim() && !cell) return json(context, 400, { error: 'Enter a ten-digit cell number, like (214) 555-0100.' });
-      if (hasRole && body.userId === me.id && body.role !== 'admin') {
-        return json(context, 400, { error: 'You cannot remove your own admin access.' });
+      if (hasRole && body.userId === me.id && body.role !== me.role) {
+        if (isExecutive(me)) return json(context, 400, { error: 'You cannot remove your own executive access.' });
+        if (body.role !== 'executive') return json(context, 400, { error: 'You cannot remove your own admin access.' });
       }
+      // The executive role opens the company's books: only an executive gives it or takes it away.
+      if (hasRole && body.role === 'executive' && !isExecutive(me)) return json(context, 403, { error: 'Only an executive can make somebody an executive.' });
       let target;
       try {
         const { resource } = await users.item(body.userId, body.userId).read();
         target = resource;
       } catch (e) { if (e.code === 404) return json(context, 404, { error: 'User not found.' }); throw e; }
+      if (hasRole && target.role === 'executive' && body.role !== 'executive' && !isExecutive(me)) return json(context, 403, { error: 'Only an executive can change an executive\'s role.' });
       if (hasRole) target.role = body.role;
       if (hasSched) target.sched = cleanStates(body.sched);
       if (hasPm) target.pm = cleanStates(body.pm);

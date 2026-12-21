@@ -173,6 +173,8 @@
     if (me.disabled) { showDisabled(me); return; }
     ME = me;
     window.EBCC_ME = me; // page features (e.g. JHA "Prepared By") read the signed-in name
+    // The CEO Dashboard is only in the menu for executives (the server checks every figure).
+    if (me.dash) document.querySelectorAll('.dash-only').forEach(function (el) { el.style.display = ''; });
     maybeRequireName(me);
 
     renderAccountMenu(me);
@@ -532,7 +534,7 @@
           '<div style="font-weight:650;font-size:16px">' + esc(me.name || me.email) + '</div>' +
           (me.title ? '<div style="font-size:13.5px;font-weight:600">' + esc(me.title) + '</div>' : '') +
           '<div style="font-size:13px;color:var(--gray)">' + esc(me.email) + '</div>' +
-          '<div style="font-size:12px;color:var(--gray);margin-top:2px">Role: ' + esc(me.isAdmin ? 'Admin' : (me.role || 'user')) + '</div>' +
+          '<div style="font-size:12px;color:var(--gray);margin-top:2px">Role: ' + esc(me.role === 'executive' ? 'Executive' : me.isAdmin ? 'Admin' : (me.role || 'user')) + '</div>' +
         '</div>' +
       '</div>' +
       '<div id="profile-sync-status" style="font-size:12px;color:#059669;margin-bottom:14px;padding:8px 10px;background:var(--soft,#f4f5f7);border-radius:8px">All changes saved</div>' +
@@ -559,7 +561,7 @@
       '<button id="acct-btn" title="' + esc(me.email) + '" style="width:34px;height:34px;border-radius:50%;border:none;background:#23272e;color:#fff;font-weight:600;cursor:pointer;font-family:inherit">' + esc(initials) + '</button>' +
       '<div id="acct-pop" style="display:none;position:absolute;right:12px;margin-top:6px;background:var(--card,#fff);color:var(--ink,#1f2937);border:1px solid var(--border,#e5e7eb);border-radius:12px;box-shadow:0 8px 24px rgba(16,24,40,.16);padding:10px;min-width:200px;z-index:50">' +
         '<div style="font-weight:600;font-size:14px">' + esc(me.name || '') + '</div>' +
-        '<div style="font-size:12px;color:var(--gray,#6b7280);margin-bottom:8px">' + esc(me.email) + (me.isAdmin ? ' · Admin' : '') + '</div>' +
+        '<div style="font-size:12px;color:var(--gray,#6b7280);margin-bottom:8px">' + esc(me.email) + (me.role === 'executive' ? ' · Executive' : me.isAdmin ? ' · Admin' : '') + '</div>' +
         '<div id="sync-status" style="font-size:11px;color:#059669;margin-bottom:8px">All changes saved</div>' +
         '<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;font-weight:600;margin:0 0 10px;cursor:pointer">Dark mode' +
           '<input type="checkbox" id="theme-toggle"' + (isDark ? ' checked' : '') + ' style="width:18px;height:18px;accent-color:var(--orange,#2563eb);cursor:pointer">' +
@@ -1111,7 +1113,9 @@
     }).join('') + '</select>';
   }
   function admRoleSelect(u) {
-    return '<select data-role-for="' + esc(u.id) + '" aria-label="Role">' + ['admin', 'user', 'disabled'].map(function (r) {
+    // Only an executive can make somebody an executive, or change an executive's role.
+    var exec = !!(ME && ME.role === 'executive'), roles = exec ? ['executive', 'admin', 'user', 'disabled'] : u.role === 'executive' ? ['executive'] : ['admin', 'user', 'disabled'];
+    return '<select data-role-for="' + esc(u.id) + '" aria-label="Role"' + (u.role === 'executive' && !exec ? ' disabled title="Only an executive can change this"' : '') + '>' + roles.map(function (r) {
       return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r + '</option>';
     }).join('') + '</select>';
   }
@@ -1173,7 +1177,7 @@
       all: function () { return true; },
       today: admActiveToday,
       records: function (u) { return admTotal(u) > 0; },
-      admin: function (u) { return u.role === 'admin'; },
+      admin: function (u) { return u.role === 'admin' || u.role === 'executive'; },
       disabled: function (u) { return u.role === 'disabled'; }
     };
     // Filter pills carry live counts so it's clear what each one holds.
@@ -1204,7 +1208,7 @@
         chip('EWT', c.ewt_records) + chip('JHA', c.jha_records) + chip('Incidents', c.incident_reports) + chip('Tailgate talks', c.toolbox_records) +
         chip('Spreads', (c.cpy_posts || 0) + (c.flat_posts || 0)) +
         chip('Calcs', (c.lime_posts || 0) + (c.flexbase_posts || 0));
-      var badge = u.role === 'admin' ? '<span class="adm-badge">Admin</span>' : (u.role === 'disabled' ? '<span class="adm-badge off">Disabled</span>' : '') +
+      var badge = u.role === 'executive' ? '<span class="adm-badge">Executive</span>' : u.role === 'admin' ? '<span class="adm-badge">Admin</span>' : (u.role === 'disabled' ? '<span class="adm-badge off">Disabled</span>' : '') +
         ((u.pm || []).length ? '<span class="adm-badge">PM ' + esc(admStates(u.pm).replace(',', ' + ')) + '</span>' : '');
       return '<div class="adm-user-card' + (u.role === 'disabled' ? ' is-off' : '') + '" role="button" tabindex="0" data-view-for="' + esc(u.id) + '">' +
         '<div class="adm-avatar' + (admActiveToday(u) ? ' live' : '') + '">' + esc(admInitials(u)) + '</div>' +
@@ -1321,6 +1325,7 @@
       var sel = box.querySelector('select[data-role-for]');
       sel.addEventListener('change', function () {
         var prev = u.role;
+        if (sel.value === 'executive' && !confirm('Make ' + name + ' an executive? Executives can do everything an admin can, and see the CEO Dashboard: the company\'s finances, job margins, cash and payroll totals.')) { sel.value = prev; return; }
         apiFetch('/api/users', { method: 'PATCH', body: { userId: userId, role: sel.value } })
           .then(function (r) { return r.json(); })
           .then(function (out) {

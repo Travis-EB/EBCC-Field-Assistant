@@ -1022,6 +1022,63 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .jb-clue-rows input { width: 20px; height: 20px; flex-shrink: 0; margin: 0; accent-color: var(--orange); }
 .jb-clue-rows div { min-width: 0; overflow-wrap: anywhere; }
 .jb-clue-rows small { display: block; font-size: 12px; color: var(--gray); }
+/* ---- CEO Dashboard ---- */
+#tab-dashboard { --dash-green: var(--green); --dash-yellow: #d97706; --dash-red: var(--red); --dash-none: #9aa2ad; }
+.dash-top { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.dash-top h3 { margin: 0; }
+.dash-top .seg { margin: 0; min-width: min(100%, 330px); }
+.dash-asof { font-size: 12.5px; color: var(--gray); margin-top: 8px; line-height: 1.45; }
+.dash-asof b.is-old { color: var(--dash-yellow); }
+.dash-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.dash-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; font-weight: 650; background: var(--card, #fff); }
+.dash-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; background: var(--dash-none); }
+.dash-dot.s-green, .s-green > .dash-dot { background: var(--dash-green); }
+.dash-dot.s-yellow, .s-yellow > .dash-dot { background: var(--dash-yellow); }
+.dash-dot.s-red, .s-red > .dash-dot { background: var(--dash-red); }
+.dash-alert { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 10px 2px; border: 0; border-bottom: 1px solid var(--hairline); background: none; color: inherit; font: inherit; cursor: pointer; }
+.dash-alert:last-child { border-bottom: 0; }
+.dash-alert .dash-dot { margin-top: 5px; }
+.dash-alert b { display: block; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.dash-alert span { display: block; font-size: 12.5px; color: var(--gray); line-height: 1.4; overflow-wrap: anywhere; }
+.dash-alert i { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--gray); }
+.dash-more { margin-top: 8px; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.dash-card { display: block; text-align: left; padding: 14px 14px 13px; border: 1px solid var(--border); border-left: 6px solid var(--dash-none); border-radius: 12px; background: var(--card, #fff); color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.dash-card.s-green { border-left-color: var(--dash-green); }
+.dash-card.s-yellow { border-left-color: var(--dash-yellow); }
+.dash-card.s-red { border-left-color: var(--dash-red); }
+.dash-card:hover, .dash-card:focus-visible { border-color: var(--orange); border-left-color: var(--orange); outline: none; }
+.dash-card-t { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--gray); }
+.dash-card-v { font-size: 27px; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+.dash-card-s { font-size: 12.5px; color: var(--gray); line-height: 1.35; }
+.dash-card-w { font-size: 12.5px; font-weight: 600; line-height: 1.35; margin-top: 8px; }
+.s-red > .dash-card-w { color: var(--dash-red); }
+.s-yellow > .dash-card-w { color: var(--dash-yellow); }
+.dash-word { font-size: 11px; font-weight: 800; letter-spacing: .05em; }
+.dash-word.s-green { color: var(--dash-green); } .dash-word.s-yellow { color: var(--dash-yellow); } .dash-word.s-red { color: var(--dash-red); }
+.dash-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 12px 0 4px; }
+.dash-metric { padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; min-width: 0; }
+.dash-metric small { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--gray); font-weight: 600; }
+.dash-metric b { display: block; font-size: 20px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.dash-metric em { display: block; font-style: normal; font-size: 12px; color: var(--gray); line-height: 1.35; margin-top: 2px; }
+.dash-why { margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.dash-why.s-red { color: var(--dash-red); } .dash-why.s-yellow { color: var(--dash-yellow); }
+.dash-note { font-size: 12.5px; color: var(--gray); line-height: 1.45; margin-top: 10px; }
+.dash-h { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--gray); margin: 18px 0 6px; }
+.dash-chart svg { display: block; width: 100%; height: auto; }
+.dash-chart text { font-size: 10px; fill: var(--gray); font-family: inherit; }
+.dash-legend { display: flex; gap: 14px; font-size: 12px; color: var(--gray); margin-top: 4px; }
+.dash-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.dash-tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; }
+.dash-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.dash-table th { text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--gray); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dash-table td { padding: 8px 10px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+.dash-table tr:last-child td { border-bottom: 0; }
+.dash-table .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash-table td:first-child { min-width: 150px; overflow-wrap: anywhere; }
+.dash-table td.w { min-width: 170px; font-size: 12.5px; }
+.dash-table .dash-dot { display: inline-block; margin-right: 7px; vertical-align: 0; }
+.dash-foot { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--gray); margin: 4px 0 20px; }
 .jb-new-form {
   display: grid;
   grid-template-columns: 160px 1fr auto;
@@ -2489,6 +2546,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 <nav class="tabs" id="side-nav" role="tablist">
   <div class="nav-title">EBCC Field Assistant</div>
   <button type="button" class="nav-collapse" id="nav-collapse" aria-label="Collapse menu" title="Collapse menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg><span>Collapse</span></button>
+  <div class="nav-group dash-only" id="nav-exec" style="display:none">
+    <div class="nav-group-label">Executive</div>
+    <button class="tab" data-tab="dashboard" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5h17"/><rect x="5" y="12" width="3.4" height="6" rx=".7"/><rect x="10.3" y="6.5" width="3.4" height="11.5" rx=".7"/><rect x="15.6" y="9.5" width="3.4" height="8.5" rx=".7"/></svg>CEO Dashboard</button>
+  </div>
   <div class="nav-group">
     <div class="nav-group-label">Calculations</div>
     <button class="tab active" data-tab="calculator" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6.5v11"/><path d="M15 9.2c-.5-1-1.7-1.7-3-1.7-1.7 0-3 .9-3 2.2 0 2.9 6 1.6 6 4.5 0 1.3-1.3 2.2-3 2.2-1.3 0-2.5-.7-3-1.7"/></svg>Cost Per Yard</button>
@@ -3206,6 +3267,31 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     <div class="ewt-hint">Everything unfinished on your account, organized by tab. Extra Work Ticket drafts sync across your devices; calculator setups and the load-count day live on this device until you post or send them.</div>
     <div id="profile-drafts"></div>
   </div>
+</section>
+
+<section class="tab-content" id="tab-dashboard">
+  <div class="ewt-section">
+    <div class="dash-top">
+      <h3>CEO Dashboard</h3>
+      <div class="seg" id="dash-scope" role="group" aria-label="Which part of the company">
+        <button type="button" data-dash-scope="ALL" class="on">Company</button>
+        <button type="button" data-dash-scope="CA">California</button>
+        <button type="button" data-dash-scope="TX">Texas</button>
+      </div>
+    </div>
+    <div class="dash-asof" id="dash-asof"></div>
+    <div class="dash-pills" id="dash-pills"></div>
+  </div>
+  <div id="dash-home">
+    <div class="ewt-section" id="dash-alerts-box" style="display:none">
+      <h3 id="dash-alerts-h">Needs attention</h3>
+      <div id="dash-alerts"></div>
+    </div>
+    <div class="dash-grid" id="dash-grid"></div>
+  </div>
+  <div class="ewt-section" id="dash-detail" style="display:none"></div>
+  <div class="dash-foot" id="dash-foot"></div>
+  <input type="file" id="dash-file" accept=".json,application/json" style="display:none">
 </section>
 
 <section class="tab-content active has-rail" id="tab-calculator">
@@ -3941,7 +4027,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <button type="button" class="adm-cat on" data-adm-filter="all">All <b>0</b></button>
       <button type="button" class="adm-cat" data-adm-filter="today">Active today <b>0</b></button>
       <button type="button" class="adm-cat" data-adm-filter="records">Has records <b>0</b></button>
-      <button type="button" class="adm-cat" data-adm-filter="admin">Admins <b>0</b></button>
+      <button type="button" class="adm-cat" data-adm-filter="admin" title="Admins and executives">Admins <b>0</b></button>
       <button type="button" class="adm-cat" data-adm-filter="disabled">Disabled <b>0</b></button>
     </div>
     <div id="adm-showing" class="adm-showing"></div>
@@ -8999,6 +9085,127 @@ function jbLoadProjects() {
     if (window.pfReady) { pfShowJob('ewt'); pfShowJob('lc'); }
   }).catch(() => {});
 }
+
+// ---- CEO Dashboard ----
+// One call (/api/dashboard?scope=) brings everything a scope shows: the areas with their
+// colour, the reasons, and the detail behind each. The server decides who may see it and
+// what is red or yellow (api/shared/dashboard.js); this only draws it.
+(function () {
+  const $ = id => document.getElementById(id);
+  const WORD = { green: 'GREEN', yellow: 'YELLOW', red: 'RED', none: 'NO DATA' };
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let scope = 'ALL', view = null, openKey = '', allAlerts = false, seq = 0;
+  const money = v => { const a = Math.abs(v), s = v < 0 ? '\u2212' : ''; return s + '$' + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M' : a >= 1e4 ? Math.round(a / 1e3) + 'K' : Math.round(a).toLocaleString('en-US')); };
+  const day = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MON[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : (d || ''); };
+  function show(v, fmt) {
+    if (fmt === 'month') return v ? MON[+String(v).slice(5, 7) - 1] + ' ' + String(v).slice(0, 4) : '';
+    if (fmt === 'date') return v ? day(v) : '\u2014';
+    if (!fmt || fmt === 'text') return v == null ? '\u2014' : String(v);
+    if (v == null || !isFinite(v)) return '\u2014';
+    if (fmt === 'usd') return money(v);
+    if (fmt === 'usd0') return (v < 0 ? '\u2212' : '') + '$' + Math.round(Math.abs(v)).toLocaleString('en-US');
+    if (fmt === 'pct') return Math.round(v * 100) + '%';
+    if (fmt === 'dec') return (Math.round(v * 10) / 10).toFixed(1);
+    if (fmt === 'days') return Math.round(v) + (Math.round(v) === 1 ? ' day' : ' days');
+    return Math.round(v).toLocaleString('en-US');
+  }
+  const dot = s => '<i class="dash-dot s-' + (s || 'none') + '"></i>';
+
+  function chart(c) {
+    const W = 640, H = 190, L = 6, B = 22, T = 12, pts = c.series[0].points, n = pts.length, k = c.series.length;
+    const all = [].concat.apply([], c.series.map(s => s.points.map(p => p.v || 0)));
+    const max = Math.max(1, Math.max.apply(null, all)), min = Math.min(0, Math.min.apply(null, all)), span = max - min;
+    const y = v => T + (H - T - B) * (max - v) / span, slot = (W - L * 2) / n, bw = Math.min(26, (slot - 6) / k);
+    const col = ['var(--orange)', 'var(--dash-green)'];
+    let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escAttr(c.title) + '">';
+    c.series.forEach((s, si) => s.points.forEach((p, i) => {
+      const v = p.v || 0, x = L + slot * i + (slot - bw * k) / 2 + bw * si, top = Math.min(y(v), y(0)), h = Math.max(1, Math.abs(y(v) - y(0)));
+      out += '<rect x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + (bw - 1.5).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + (v < 0 ? 'var(--dash-red)' : col[si]) + '"><title>' + escHTML(s.name + ', ' + show(p.m, 'month') + ': ' + show(v, c.fmt)) + '</title></rect>';
+    }));
+    out += '<line x1="' + L + '" x2="' + (W - L) + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" stroke="var(--border)"/>';
+    pts.forEach((p, i) => { out += '<text x="' + (L + slot * i + slot / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + MON[+p.m.slice(5, 7) - 1] + '</text>'; });
+    out += '<text x="' + L + '" y="9">' + escHTML(show(max, c.fmt)) + '</text></svg>';
+    return '<div class="dash-h">' + escHTML(c.title) + '</div><div class="dash-chart">' + out + '</div>' +
+      (k > 1 ? '<div class="dash-legend">' + c.series.map((s, i) => '<span><i style="background:' + col[i] + '"></i>' + escHTML(s.name) + '</span>').join('') + '</div>' : '');
+  }
+  function table(t) {
+    if (!t.rows.length) return '<div class="dash-h">' + escHTML(t.title) + '</div><div class="dash-note">Nothing to list.</div>';
+    const numeric = c => c.fmt && c.fmt !== 'month' && c.fmt !== 'date' && c.fmt !== 'text';
+    return '<div class="dash-h">' + escHTML(t.title) + '</div><div class="dash-tablewrap"><table class="dash-table"><thead><tr>' +
+      t.cols.map(c => '<th' + (numeric(c) ? ' class="n"' : '') + '>' + escHTML(c.label) + '</th>').join('') + '</tr></thead><tbody>' +
+      t.rows.map(r => '<tr>' + t.cols.map((c, i) => '<td class="' + (numeric(c) ? 'n' : c.k === 'why' ? 'w' : '') + '">' + (i === 0 && r.status ? dot(r.status) : '') + escHTML(show(r[c.k], c.fmt)) + '</td>').join('') + '</tr>').join('') +
+      '</tbody></table></div>';
+  }
+  function detail(a) {
+    return '<div class="dash-top"><button type="button" class="btn" id="dash-back">&larr; Dashboard</button><span class="dash-word s-' + a.status + '">' + WORD[a.status] + '</span></div>' +
+      '<h3 style="margin:14px 0 0">' + escHTML(a.title) + ' \u00b7 ' + escHTML(view.scopeName) + '</h3>' +
+      '<div class="dash-card-v">' + escHTML(show(a.value, a.fmt)) + '</div><div class="dash-card-s">' + escHTML(a.sub) + '</div>' +
+      ((a.why || []).length ? '<ul class="dash-why s-' + a.status + '">' + a.why.map(w => '<li>' + escHTML(w) + '</li>').join('') + '</ul>' : '') +
+      '<div class="dash-metrics">' + a.metrics.map(m => '<div class="dash-metric"><small>' + (m.status ? dot(m.status) : '') + escHTML(m.label) + '</small><b>' + escHTML(show(m.value, m.fmt)) + '</b>' + (m.hint ? '<em>' + escHTML(m.hint) + '</em>' : '') + '</div>').join('') + '</div>' +
+      (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table) : '') +
+      '<div class="dash-h">How this is judged</div><div class="dash-note" style="margin-top:0">' + escHTML(a.how) + '</div>' +
+      (a.note ? '<div class="dash-note">' + escHTML(a.note) + '</div>' : '');
+  }
+  function draw() {
+    const v = view; if (!v) return;
+    document.querySelectorAll('#dash-scope [data-dash-scope]').forEach(b => b.classList.toggle('on', b.getAttribute('data-dash-scope') === scope));
+    const old = v.asOf ? Math.round((Date.now() - Date.parse(v.asOf)) / 86400000) : 0;
+    $('dash-asof').innerHTML = v.hasFacts ? 'Accounting figures as of <b' + (old > 10 ? ' class="is-old"' : '') + '>' + escHTML(day(v.asOf)) + '</b>' + (old > 10 ? ' <b class="is-old">(' + old + ' days old)</b>' : '') + '. Safety is live.'
+      : '<b class="is-old">The accounting figures have not been loaded yet.</b> Safety is live.';
+    const o = v.overall;
+    $('dash-pills').innerHTML = [['red', o.red], ['yellow', o.yellow], ['green', o.green]].map(x => '<span class="dash-pill s-' + x[0] + '"><i class="dash-dot"></i>' + x[1] + ' ' + x[0] + '</span>').join('');
+    const a = openKey && v.areas.find(x => x.key === openKey);
+    $('dash-home').style.display = a ? 'none' : ''; $('dash-detail').style.display = a ? '' : 'none';
+    if (a) { $('dash-detail').innerHTML = detail(a); }
+    else {
+      // every red, and at least the first four, before "Show all"
+      const few = Math.max(4, v.alerts.filter(x => x.sev === 'red').length), list = allAlerts ? v.alerts : v.alerts.slice(0, few);
+      $('dash-alerts-box').style.display = '';
+      $('dash-alerts-h').textContent = v.alerts.length ? 'Needs attention (' + v.alerts.length + ')' : 'Needs attention';
+      $('dash-alerts').innerHTML = v.alerts.length ? list.map(x => '<button type="button" class="dash-alert" data-dash-open="' + escAttr(x.area) + '">' + dot(x.sev) + '<div><i>' + escHTML(x.title) + '</i><b>' + escHTML(x.text) + '</b>' + (x.detail ? '<span>' + escHTML(x.detail) + '</span>' : '') + '</div></button>').join('') +
+        (v.alerts.length > few ? '<button type="button" class="aj-link dash-more" id="dash-all">' + (allAlerts ? 'Show fewer' : 'Show all ' + v.alerts.length) + '</button>' : '')
+        : '<div class="dash-note" style="margin-top:0">Nothing is red or yellow.</div>';
+      $('dash-grid').innerHTML = v.areas.map(x => '<button type="button" class="dash-card s-' + x.status + '" data-dash-open="' + escAttr(x.key) + '"><div class="dash-card-t"><span>' + escHTML(x.title) + '</span><span class="dash-word s-' + x.status + '">' + WORD[x.status] + '</span></div>' +
+        '<div class="dash-card-v">' + escHTML(x.status === 'none' && x.value == null ? '\u2014' : show(x.value, x.fmt)) + '</div><div class="dash-card-s">' + escHTML(x.sub) + '</div>' + ((x.why || [])[0] ? '<div class="dash-card-w">' + escHTML(x.why[0]) + '</div>' : '') + '</button>').join('');
+    }
+    $('dash-foot').innerHTML = (v.loadedAt ? '<span>Figures loaded ' + escHTML(day(v.loadedAt.slice(0, 10))) + (v.loadedBy ? ' by ' + escHTML(v.loadedBy) : '') + '.</span>' : '') +
+      (v.canLoad ? '<button type="button" class="btn aj-mini" id="dash-load">Load new figures</button><span id="dash-load-msg"></span>' : '');
+  }
+  function say(html) { $('dash-home').style.display = ''; $('dash-detail').style.display = 'none'; $('dash-alerts-box').style.display = 'none'; $('dash-pills').innerHTML = ''; $('dash-asof').innerHTML = ''; $('dash-foot').innerHTML = ''; $('dash-grid').innerHTML = '<div class="empty" style="grid-column:1/-1">' + html + '</div>'; }
+  function load() {
+    const mine = ++seq;
+    if (!view) say('Loading\u2026');
+    fetch('/api/dashboard?scope=' + scope).then(r => {
+      if (r.status === 403) throw 'The CEO Dashboard is for executives only.';
+      // a sign-in that has run out is answered with the sign-in page, not JSON
+      if (!/json/i.test(r.headers.get('content-type') || '')) throw r.ok ? 'Your sign-in has run out. Reload the app and sign in again.' : 'The app\'s server did not answer (' + r.status + '). Try again in a minute.';
+      return r.json().then(j => { if (!r.ok) throw (j && j.error) || 'Server error.'; return j; });
+    }).then(j => { if (mine !== seq) return; view = j; draw(); })
+      .catch(e => { if (mine !== seq) return; view = null; say(escHTML(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); });
+  }
+  const tab = $('tab-dashboard');
+  tab.addEventListener('click', e => {
+    const sc = e.target.closest('[data-dash-scope]'), op = e.target.closest('[data-dash-open]');
+    if (sc) { scope = sc.getAttribute('data-dash-scope'); allAlerts = false; load(); if (view) { document.querySelectorAll('#dash-scope [data-dash-scope]').forEach(b => b.classList.toggle('on', b === sc)); } return; }
+    if (op) { openKey = op.getAttribute('data-dash-open'); draw(); window.scrollTo(0, 0); return; }
+    if (e.target.id === 'dash-back') { openKey = ''; draw(); window.scrollTo(0, 0); return; }
+    if (e.target.id === 'dash-all') { allAlerts = !allAlerts; draw(); return; }
+    if (e.target.id === 'dash-load') $('dash-file').click();
+  });
+  // An executive loads a new set of accounting figures: the file dev/dashboard makes.
+  $('dash-file').addEventListener('change', e => {
+    const f = e.target.files[0], msg = () => $('dash-load-msg'); e.target.value = '';
+    if (!f) return;
+    f.text().then(t => {
+      let facts; try { facts = JSON.parse(t); } catch (x) { throw 'That file is not a figures file.'; }
+      if (!confirm('Replace the dashboard\'s accounting figures with the ones in ' + f.name + (facts && facts.asOf ? ' (as of ' + day(facts.asOf) + ')' : '') + '?')) throw '';
+      msg().textContent = 'Loading\u2026';
+      return fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'load', facts: facts }) }).then(r => r.json().catch(() => ({}))).then(j => { if (!j.ok) throw j.error || 'Could not load the figures.'; load(); });
+    }).catch(x => { if (msg()) { msg().style.color = 'var(--red)'; msg().textContent = typeof x === 'string' ? x : 'Could not load the figures.'; } });
+  });
+  const btn = document.querySelector('.tab[data-tab="dashboard"]');
+  if (btn) btn.addEventListener('click', () => { openKey = ''; load(); });
+})();
 
 // ---- Sync equipment from Clue (admins; under the Schedule board) ----
 // The server reads Clue's assets and says what the Schedule's machine list would become

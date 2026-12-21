@@ -5,6 +5,7 @@
 // user-set name is authoritative: nothing overwrites it afterwards.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
 const { schedStates, cleanStates } = require('../shared/schedule');
+const { canSee } = require('../shared/dashboard');
 
 const cleanName = (v) => String(v == null ? '' : v).replace(/[^\p{L}\p{M} .,'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
@@ -76,6 +77,7 @@ module.exports = async function (context, req) {
       // the states whose schedules this account may change ([] = view only)
       sched: schedStates(user),
       pm: cleanStates(user.pm),   // the states this person is a project manager for
+      dash: canSee(user),         // an executive: may open the CEO Dashboard (shared/dashboard.js)
     });
   } catch (e) {
     context.log.error('me error', e);

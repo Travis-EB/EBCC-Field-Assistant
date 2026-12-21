@@ -9,3 +9,7 @@ node_modules/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# CEO Dashboard: figures files and screenshots hold the company's books
+dashboard-figures-*.json
+CEO Dashboard - *.jpg

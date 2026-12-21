@@ -10,11 +10,21 @@
 // Authorization (admin vs user) comes from OUR `users` container, not from the
 // token, so Travis can manage roles at runtime. Seed admins via the
 // ADMIN_EMAILS app setting (defaults to travis@earthbasics.net).
+//
+// ROLES: 'user', 'admin', 'executive', 'disabled'. An executive can do everything an
+// admin can (isAdmin is true for both) and also sees the CEO Dashboard
+// (isExecutive; shared/dashboard.js). Only an executive can make somebody an
+// executive or take that away (api/users). Seed executives via EXECUTIVE_EMAILS
+// (defaults to travis@earthbasics.net): there is always at least that one.
 
 const { CosmosClient } = require('@azure/cosmos');
 
 const DB_NAME = 'ebcc';
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || 'travis@earthbasics.net')
+  .split(',')
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean);
+const EXECUTIVE_EMAILS = (process.env.EXECUTIVE_EMAILS || 'travis@earthbasics.net')
   .split(',')
   .map((s) => s.trim().toLowerCase())
   .filter(Boolean);
@@ -91,6 +101,7 @@ async function ensureUser(principal, displayName) {
 
   const now = new Date().toISOString();
   const seededAdmin = ADMIN_EMAILS.includes(principal.email);
+  const seededExec = EXECUTIVE_EMAILS.includes(principal.email);
   const claimName = realName(displayName, principal.email);
   const listName = contactName(principal.email);
 
@@ -100,7 +111,7 @@ async function ensureUser(principal, displayName) {
       email: principal.email,
       name: claimName || listName || principal.email || 'Unknown',
       nameSource: claimName ? 'claims' : (listName ? 'contacts' : 'email'),
-      role: seededAdmin ? 'admin' : 'user',
+      role: seededExec ? 'executive' : seededAdmin ? 'admin' : 'user',
       createdAt: now,
       lastActiveAt: now,
       counts: {},
@@ -112,15 +123,20 @@ async function ensureUser(principal, displayName) {
       if (claimName) { doc.name = claimName; doc.nameSource = 'claims'; }
       else if (!realName(doc.name, doc.email) && listName) { doc.name = listName; doc.nameSource = 'contacts'; }
     }
-    // Seeded admins are always at least admin (never silently demoted below admin).
-    if (seededAdmin && doc.role !== 'admin') doc.role = 'admin';
+    // Seeded admins are always at least admin (never silently demoted below admin),
+    // and seeded executives are always executives.
+    if (seededExec) doc.role = 'executive';
+    else if (seededAdmin && !isAdmin(doc)) doc.role = 'admin';
   }
   const { resource } = await users.items.upsert(doc);
   return resource;
 }
 
 function isAdmin(userDoc) {
-  return !!userDoc && userDoc.role === 'admin';
+  return !!userDoc && (userDoc.role === 'admin' || userDoc.role === 'executive');
+}
+function isExecutive(userDoc) {
+  return !!userDoc && userDoc.role === 'executive';
 }
 
 function json(context, status, body) {
@@ -131,4 +147,4 @@ function json(context, status, body) {
   };
 }
 
-module.exports = { getContainers, getPrincipal, ensureUser, isAdmin, json, ADMIN_EMAILS, realName, contactName };
+module.exports = { getContainers, getPrincipal, ensureUser, isAdmin, isExecutive, json, ADMIN_EMAILS, EXECUTIVE_EMAILS, realName, contactName };
