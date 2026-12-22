@@ -234,13 +234,42 @@ function projects(f, scope) {
   };
 }
 
+// Where billing is ahead of cost, job by job. The books hold this as two balances only
+// (billings in excess of costs, costs in excess of billings), set by accounting's month-end
+// WIP adjustment as one total a state, never by job. So the jobs are worked out here:
+//   earned = contract x cost so far / the larger of cost so far and the estimate
+//   ahead  = billed - earned
+// It shows which jobs the balance sits on. It is NOT the books' figure and does not tie to
+// it to the dollar: the adjustment is as of a month end and uses accounting's own view of a job.
+const AHEAD_ROWS = 15, BILLED_OUT = 0.97;
+function billedAhead(f, scope) {
+  const jobs = (f.jobs || []).filter(inScope(scope)).filter((j) => num(j.contract) > 0).map((j) => {
+    const contract = num(j.contract), cost = num(j.cost), end = Math.max(cost, num(j.est)), done = end ? cost / end : 0, billed = num(j.billed);
+    return { name: j.job + ' ' + j.name, ahead: Math.round(billed - contract * done), billed, billedPct: div(billed, contract), cost, est: num(j.est), costPct: done };
+  });
+  const over = jobs.filter((j) => j.ahead > 0).sort((a, b) => b.ahead - a.ahead), under = jobs.filter((j) => j.ahead < 0);
+  if (!over.length && !under.length) return null;
+  const many = (n, one, more) => n + ' ' + (n === 1 ? one : more), tot = (xs) => sum(xs, (j) => j.ahead);
+  const rest = over.slice(AHEAD_ROWS), out = over.filter((j) => j.billedPct >= BILLED_OUT), rows = over.slice(0, AHEAD_ROWS);
+  if (rest.length) rows.push({ name: many(rest.length, 'other job', 'other jobs') + ' billed ahead of cost', ahead: tot(rest), dim: true });
+  if (under.length) rows.push({ name: many(under.length, 'job', 'jobs') + ' with cost ahead of billing', ahead: tot(under), dim: true });
+  return {
+    title: 'Billed ahead of cost, by job',
+    lead: over.length ? many(over.length, 'job is', 'jobs are') + ' billed ' + usd(tot(over)) + ' ahead of cost by this measure.' +
+      (out.length ? ' ' + usd(tot(out)) + ' of it is on ' + many(out.length, 'job that is', 'jobs that are') + ' ' + pct(BILLED_OUT) + ' or more billed: cost there is below the estimate, so that amount turns into profit unless more cost comes in.' : '') : '',
+    cols: [{ k: 'name', label: 'Job' }, { k: 'ahead', label: 'Billed ahead', fmt: 'usd' }, { k: 'billedPct', label: 'Billed', fmt: 'pct' }, { k: 'costPct', label: 'Done by cost', fmt: 'pct' }, { k: 'billed', label: 'Billed to date', fmt: 'usd' }, { k: 'cost', label: 'Cost to date', fmt: 'usd' }, { k: 'est', label: 'Estimate', fmt: 'usd' }],
+    rows, foot: [{ name: 'Total, ' + many(over.length + under.length, 'job', 'jobs'), ahead: tot(over) + tot(under) }],
+    note: 'Worked out here from each job as of ' + dayName(f.asOf) + ': what has been billed, less the contract times the share of the job done by cost (cost to date against the estimate). The books carry this as one total, from accounting\'s month-end adjustment, not job by job, so this list shows where it sits but does not match the books to the dollar.',
+  };
+}
+
 function cash(f, scope, cur) {
   const c = f.cash || {}, R = RULES.cash, bank = sum(c.bank || [], (b) => b.bal);
   const spendRows = (f.pl || []).filter((x) => lastMonths(cur, 3).includes(x.m)), spend = sum(spendRows, (x) => x.cost + x.ovh) / 3;
   const months = div(bank, spend);
   const ar = (f.ar || []).filter(inScope(scope)), billed = sum(ar, (a) => a.cur + a.d30 + a.d60 + a.d90 + a.old), late = sum(ar, (a) => a.d90 + a.old), lateShare = div(late, billed) || 0;
   const credits = scope === 'ALL' ? sum(f.ar || [], (a) => a.credits) : sum(ar, (a) => a.credits);
-  const ret = scope === 'ALL' ? num(c.ret) : sum(ar, (a) => a.ret), ap = f.ap || {}, apAll = num(ap.cur) + num(ap.d30) + num(ap.d60) + num(ap.old), ahead = num(c.over) - num(c.under);
+  const ret = scope === 'ALL' ? num(c.ret) : sum(ar, (a) => a.ret), ap = f.ap || {}, apAll = num(ap.cur) + num(ap.d30) + num(ap.d60) + num(ap.old);
   const why = [];
   let status = 'green';
   if (months != null && months < R.monthsRed) { status = 'red'; why.push('Cash covers ' + months.toFixed(1) + ' months of spending.'); }
@@ -248,15 +277,15 @@ function cash(f, scope, cur) {
   if (status !== 'red') {
     if (months != null && months < R.monthsYellow) why.push('Cash covers ' + months.toFixed(1) + ' months of spending.');
     if (lateShare > R.lateYellow) why.push(usd(late) + ' of receivables is more than 60 days past due.');
-    if (scope === 'ALL' && ahead > bank && bank > 0) why.push('Jobs are billed ' + usd(ahead) + ' ahead of the work done, which is more than the ' + usd(bank) + ' in the bank.');
     if (why.length) status = 'yellow';
   }
   if (!f.cash) status = 'none';
-  const lateRows = (f.arLate || []).filter(inScope(scope));
+  const lateRows = (f.arLate || []).filter(inScope(scope)), ahead = billedAhead(f, scope);
   return {
     key: 'cash', title: 'Cash flow', status, value: bank, fmt: 'usd', sub: 'Cash in the bank' + (scope === 'ALL' ? '' : ' (one account for the whole company)'), why,
-    how: 'Red: cash covers less than ' + R.monthsRed + ' month of spending, or over ' + pct(R.lateRed) + ' of receivables is 60+ days past due. Yellow: under ' + R.monthsYellow + ' months, over ' + pct(R.lateYellow) + ' past due, or billings ahead of the work are more than the cash on hand.',
-    note: scope === 'ALL' ? '' : 'Cash, payables and billings ahead of the work are company figures. Receivables are this state\'s.',
+    how: 'Red: cash covers less than ' + R.monthsRed + ' month of spending, or over ' + pct(R.lateRed) + ' of receivables is 60+ days past due. Yellow: under ' + R.monthsYellow + ' months, or over ' + pct(R.lateYellow) + ' past due. Billings in excess of costs are shown for information and do not change the colour.',
+    note: 'Billings in excess of costs and costs in excess of billings are balances in the books, set by accounting\'s month-end WIP adjustment. Revenue on a job is counted as its cost is spent against its estimate; what has been billed beyond that waits in billings in excess of costs until the cost catches up or the job is closed out. It grows when a job is billed ahead of its cost, when a job costs less than its estimate, or when cost reaches the books after the bill.' +
+      (scope === 'ALL' ? '' : ' Cash, payables and those two balances are company figures. Receivables and the list of jobs are this state\'s.'),
     metrics: [
       { label: 'Cash in the bank', value: bank, fmt: 'usd' },
       { label: 'Months of spending covered', value: months, fmt: 'dec', status: months != null && months < R.monthsYellow ? (months < R.monthsRed ? 'red' : 'yellow') : undefined, hint: 'at ' + usd(spend) + ' a month' },
@@ -264,11 +293,13 @@ function cash(f, scope, cur) {
       { label: 'More than 60 days past due', value: late, fmt: 'usd', status: lateShare > R.lateRed ? 'red' : lateShare > R.lateYellow ? 'yellow' : undefined, hint: pct(lateShare) + ' of receivables' },
       { label: 'Retainage held by customers', value: ret, fmt: 'usd' },
       { label: 'Payables', value: apAll, fmt: 'usd', hint: usd(num(ap.d60) + num(ap.old)) + ' over 30 days past due' },
-      { label: 'Billed ahead of the work', value: ahead, fmt: 'usd', status: scope === 'ALL' && ahead > bank && bank > 0 ? 'yellow' : undefined, hint: 'billings in excess of costs, less costs in excess of billings' },
+      { label: 'Billings in excess of costs', value: num(c.over), fmt: 'usd', hint: 'billed, not yet counted as revenue' },
+      { label: 'Costs in excess of billings', value: num(c.under), fmt: 'usd', hint: 'counted as revenue, not yet billed' },
     ].concat(credits ? [{ label: 'Credits not applied to an invoice', value: -credits, fmt: 'usd', hint: 'payments and credits sitting in receivables' }] : []),
     chart: (c.trend || []).length ? { title: 'Cash at month end', fmt: 'usd', series: [{ name: 'Cash', points: c.trend.map((t) => ({ m: t.m, v: num(t.bal) })) }] } : null,
     table: { title: 'Largest past-due invoices', cols: [{ k: 'cust', label: 'Customer' }, { k: 'job', label: 'Job' }, { k: 'amt', label: 'Amount', fmt: 'usd' }, { k: 'days', label: 'Days past due', fmt: 'num' }],
       rows: lateRows.map((r) => Object.assign({}, r, { status: r.days > 60 ? 'red' : r.days > 30 ? 'yellow' : undefined })) },
+    tables: ahead ? [ahead] : [],
     alerts: lateRows.filter((r) => r.days > 60 && r.amt >= 25000).slice(0, 5).map((r) => ({ sev: r.days > 90 ? 'red' : 'yellow', text: r.cust + ' owes ' + usd(r.amt), detail: r.days + ' days past due' + (r.job ? ' on ' + r.job : '') + '.' })),
   };
 }

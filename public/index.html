@@ -1078,6 +1078,9 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .dash-table td:first-child { min-width: 150px; overflow-wrap: anywhere; }
 .dash-table td.w { min-width: 170px; font-size: 12.5px; }
 .dash-table .dash-dot { display: inline-block; margin-right: 7px; vertical-align: 0; }
+.dash-table tr.dim td { color: var(--gray); }
+.dash-table tfoot td { font-weight: 700; border-top: 1px solid var(--border); border-bottom: 0; }
+.dash-lead { font-size: 13.5px; line-height: 1.45; margin: 0 0 10px; }
 .dash-foot { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--gray); margin: 4px 0 20px; }
 .dash-card-g { display: flex; gap: 7px; align-items: baseline; font-size: 12.5px; font-weight: 600; line-height: 1.35; margin-top: 6px; }
 .dash-card-g .dash-dot { width: 9px; height: 9px; }
@@ -9297,10 +9300,13 @@ function jbLoadProjects() {
   function table(t) {
     if (!t.rows.length) return '<div class="dash-h">' + escHTML(t.title) + '</div><div class="dash-note">Nothing to list.</div>';
     const numeric = c => c.fmt && c.fmt !== 'month' && c.fmt !== 'date' && c.fmt !== 'text';
-    return '<div class="dash-h">' + escHTML(t.title) + '</div><div class="dash-tablewrap"><table class="dash-table"><thead><tr>' +
+    // a row that sums up other rows (dim) or the whole table (foot) leaves empty what it has no figure for
+    const cell = (r, c, i) => '<td class="' + (numeric(c) ? 'n' : c.k === 'why' ? 'w' : '') + '">' + (i === 0 && r.status ? dot(r.status) : '') + escHTML(r[c.k] === undefined && (r.dim || r.foot) ? '' : show(r[c.k], c.fmt)) + '</td>';
+    return '<div class="dash-h">' + escHTML(t.title) + '</div>' + (t.lead ? '<div class="dash-lead">' + escHTML(t.lead) + '</div>' : '') + '<div class="dash-tablewrap"><table class="dash-table"><thead><tr>' +
       t.cols.map(c => '<th' + (numeric(c) ? ' class="n"' : '') + '>' + escHTML(c.label) + '</th>').join('') + '</tr></thead><tbody>' +
-      t.rows.map(r => '<tr>' + t.cols.map((c, i) => '<td class="' + (numeric(c) ? 'n' : c.k === 'why' ? 'w' : '') + '">' + (i === 0 && r.status ? dot(r.status) : '') + escHTML(show(r[c.k], c.fmt)) + '</td>').join('') + '</tr>').join('') +
-      '</tbody></table></div>';
+      t.rows.map(r => '<tr' + (r.dim ? ' class="dim"' : '') + '>' + t.cols.map((c, i) => cell(r, c, i)).join('') + '</tr>').join('') +
+      '</tbody>' + ((t.foot || []).length ? '<tfoot>' + t.foot.map(r => '<tr>' + t.cols.map((c, i) => cell(Object.assign({ foot: true }, r), c, i)).join('') + '</tr>').join('') + '</tfoot>' : '') + '</table></div>' +
+      (t.note ? '<div class="dash-note">' + escHTML(t.note) + '</div>' : '');
   }
   function detail(a) {
     return '<div class="dash-top"><button type="button" class="btn" id="dash-back">&larr; Dashboard</button><span class="dash-word s-' + a.status + '">' + WORD[a.status] + '</span></div>' +
@@ -9308,7 +9314,7 @@ function jbLoadProjects() {
       '<div class="dash-card-v">' + escHTML(show(a.value, a.fmt)) + '</div><div class="dash-card-s">' + escHTML(a.sub) + '</div>' +
       ((a.why || []).length ? '<ul class="dash-why s-' + a.status + '">' + a.why.map(w => '<li>' + escHTML(w) + '</li>').join('') + '</ul>' : '') +
       metrics(a.metrics) +
-      (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table) : '') + (a.goals ? goals(a.goals) : '') +
+      (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table) : '') + (a.tables || []).map(table).join('') + (a.goals ? goals(a.goals) : '') +
       '<div class="dash-h">How this is judged</div><div class="dash-note" style="margin-top:0">' + escHTML(a.how) + '</div>' +
       (a.note ? '<div class="dash-note">' + escHTML(a.note) + '</div>' : '');
   }

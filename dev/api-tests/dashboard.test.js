@@ -78,12 +78,38 @@ const metric = (a, label) => a.metrics.find((m) => m.label.indexOf(label) === 0)
     assert.strictEqual(area(v, 'labor').status, 'yellow', 'Texas overtime climbed'); assert.ok(/Overtime is 2\d%/.test(area(v, 'labor').why[0]));
     assert.strictEqual(area(v, 'maintenance').status, 'yellow'); assert.ok(v.alerts.some((a) => /657-9001/.test(a.text)), 'one machine far over the fleet');
     const c = area(v, 'cash');
-    assert.strictEqual(metric(c, 'Cash in the bank').value, 7000000); assert.strictEqual(c.status, 'yellow'); assert.ok(c.why.some((t) => /ahead of the work/.test(t)));
+    assert.strictEqual(metric(c, 'Cash in the bank').value, 7000000);
+    // billings in excess of costs are the books' two balances, shown as they are, and never change the colour
+    assert.deepStrictEqual([c.status, c.why], ['green', []], 'more billed ahead than there is cash is not a flag');
+    assert.deepStrictEqual([metric(c, 'Billings in excess of costs').value, metric(c, 'Costs in excess of billings').value, metric(c, 'Billings in excess of costs').status], [8200000, 150000, undefined]);
+    assert.ok(!v.alerts.some((a) => /ahead of the work/.test(a.text)) && !/cash on hand/.test(c.how));
     assert.strictEqual(metric(c, 'More than 60 days').value, 440000);
     assert.ok(area(v, 'production').table.rows.some((r) => /EXAMPLE DATA CENTER PAD/.test(r.name)), 'past its planned finish');
     assert.strictEqual(area(v, 'backlog').value, 4500000 + 3000000 + 1700000 + 600000);
     assert.strictEqual(area(v, 'equipment').fmt, 'pct'); assert.ok(v.alerts.some((a) => /no hours in 90 days/.test(a.text)));
     assert.strictEqual(v.overall.red + v.overall.yellow + v.overall.green + v.areas.filter((a) => a.status === 'none').length, 9);
+  });
+  await ok('billed ahead of cost is listed job by job, as an estimate that adds up to its own total', async () => {
+    const t = area((await get(boss)).body, 'cash').tables[0], row = (name) => t.rows.find((r) => r.name.indexOf(name) === 0);
+    // 9.0M contract, 3.6M of a 7.6M estimate spent: 4,263,158 earned against 4.5M billed
+    assert.deepStrictEqual([t.rows[0].name, t.rows[0].ahead, Math.round(t.rows[0].costPct * 100)], ['26-901-03 SAMPLE LOGISTICS PARK', 236842, 47], 'largest first');
+    assert.strictEqual(row('25-902-02').ahead, 25000);
+    assert.ok(!row('24-905-03'), 'a job billed and earned in full is not listed');
+    // cost past the estimate counts as all done: 5.0M earned against 2.0M billed, and 1,058,824 against 0.3M
+    const under = row('2 jobs with cost ahead of billing');
+    assert.deepStrictEqual([under.ahead, under.dim, under.billed], [-3000000 - 758824, true, undefined]);
+    assert.deepStrictEqual(t.foot, [{ name: 'Total, 4 jobs', ahead: 236842 + 25000 - 3758824 }]);
+    assert.ok(/2 jobs are billed \$262K ahead of cost/.test(t.lead) && /does not match the books to the dollar/.test(t.note));
+    const tx = area((await get(boss, 'TX')).body, 'cash'), ca = area((await get(boss, 'CA')).body, 'cash');
+    assert.deepStrictEqual([tx.tables[0].rows.length, ca.tables[0].rows.length, ca.tables[0].foot[0].name], [2, 1, 'Total, 1 job'], 'a state lists its own jobs');
+    assert.ok(/list of jobs are this state/.test(tx.note) && /WIP adjustment/.test(ca.note));
+    // a long list keeps its largest 15 and sums the rest; jobs 97% or more billed are called out
+    const f = sample(); f.jobs = Array.from({ length: 20 }, (_, i) => ({ job: '26-9' + String(i).padStart(2, '0') + '-03', name: 'MADE-UP JOB ' + i, s: 'TX', contract: 1000000, billed: i < 3 ? 1000000 : 600000, cost: 400000, est: 800000 + i * 1000 }));
+    const many = area(D.buildView(f, 'ALL', [], f.asOf, null), 'cash').tables[0];
+    assert.deepStrictEqual([many.rows.length, many.rows[15].name, many.rows[15].dim], [16, '5 other jobs billed ahead of cost', true]);
+    assert.strictEqual(many.rows.reduce((n, r) => n + r.ahead, 0), many.foot[0].ahead, 'the rows add up to the total');
+    assert.ok(/on 3 jobs that are 97% or more billed/.test(many.lead));
+    f.jobs = []; assert.deepStrictEqual(area(D.buildView(f, 'ALL', [], f.asOf, null), 'cash').tables, [], 'no jobs, no list');
   });
   await ok('safety is read live from the app: an injury this week is red, by state', async () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
