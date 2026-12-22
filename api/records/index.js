@@ -9,8 +9,14 @@
 // ISOLATION: a normal user can only read/write their OWN records. Only an admin
 // may pass ?userId=<id> to read another user's records. Ownership is derived
 // from the trusted client-principal, never from the request body.
+//
+// DELETING A SENT EXTRA WORK TICKET (Manage Users, admins only):
+//   POST ?userId=<owner>  { action: 'ewt-remove' | 'ewt-restore', ticketNo, date }
+// The one thing an admin may change on somebody else's records. Nothing is destroyed:
+// the ticket is marked `removed: { at, by }` and left out of what people see, its PDF
+// stays in storage, and 'ewt-restore' takes the mark off again.
 const { getContainers, getPrincipal, ensureUser, isAdmin, json } = require('../shared/auth');
-const { mergeEwtRecords, mergeEwtDrafts, mergeJhaRecords, mergeIncidentReports } = require('../shared/merge');
+const { liveEwt, mergeEwtRecords, mergeEwtDrafts, mergeJhaRecords, mergeIncidentReports } = require('../shared/merge');
 const { numberIncidents, stampAllIncidentNumbers, renameIncidentCopy, listUserArchive, userArchiveOrphans } = require('../shared/safety');
 const { getEwtContainer } = require('../shared/blob');
 const { readDoc } = require('../shared/projects');
@@ -90,10 +96,29 @@ module.exports = async function (context, req) {
     }
 
     if (method === 'POST') {
-      // Writing another user's data is not allowed even for admins (admins review, not edit).
-      if (ownerId !== me.id) return json(context, 403, { error: 'Cannot write to another user.' });
       let body = req.body;
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch (_) { body = null; } }
+      // An admin deletes one sent extra work ticket, or restores it (see the top of this file).
+      if (body && (body.action === 'ewt-remove' || body.action === 'ewt-restore')) {
+        if (!isAdmin(me)) return json(context, 403, { error: 'Only an admin can delete a ticket.' });
+        let doc = null;
+        try { doc = (await records.item(ownerId + ':ewt_records', ownerId).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
+        const list = doc && Array.isArray(doc.data) ? doc.data : [], same = (a, b) => String(a == null ? '' : a) === String(b == null ? '' : b);
+        const hits = list.filter((r) => r && same(r.ticketNo, body.ticketNo) && same(r.date, body.date));
+        if (!hits.length) return json(context, 404, { error: 'That ticket is not on this account any more. Go back and open the person again.' });
+        const at = new Date().toISOString();
+        hits.forEach((r) => { if (body.action === 'ewt-remove') r.removed = { at, by: String(me.name || me.email || '').slice(0, 80) }; else delete r.removed; });
+        doc.updatedAt = at;
+        await records.items.upsert(doc);
+        try {   // the count on the person's card in Manage Users
+          const owner = (await users.item(ownerId, ownerId).read()).resource;
+          if (owner) { owner.counts = owner.counts || {}; owner.counts.ewt_records = liveEwt(list).length; await users.items.upsert(owner); }
+        } catch (e) { context.log.warn('ewt count after ' + body.action + ': ' + (e.message || e)); }
+        context.log('ewt ticket ' + body.action + ' by ' + me.email + ' on ' + ownerId + ': ' + String(body.ticketNo || '').slice(0, 30) + ' ' + String(body.date || '').slice(0, 12));
+        return json(context, 200, { ok: true, updatedAt: at, data: list });
+      }
+      // Writing another user's data is otherwise not allowed, even for admins (admins review, not edit).
+      if (ownerId !== me.id) return json(context, 403, { error: 'Cannot write to another user.' });
       if (!body || !ALLOWED_TYPES.has(body.type)) {
         return json(context, 400, { error: 'Body must be { type, data } with a valid type.' });
       }
@@ -153,7 +178,7 @@ module.exports = async function (context, req) {
       // Light activity log: record counts + last active on the user doc.
       try {
         const count = Array.isArray(body.data)
-          ? body.data.length
+          ? (body.type === 'ewt_records' ? liveEwt(body.data) : body.data).length
           : (body.data && typeof body.data === 'object' ? 1 : 0);
         me.counts = me.counts || {};
         me.counts[body.type] = count;

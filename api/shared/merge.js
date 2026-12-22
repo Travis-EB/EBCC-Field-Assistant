@@ -9,6 +9,9 @@
 // the server (written by send-ewt or another device — the app has no EWT delete).
 // The same goes for who a ticket was emailed to: send-ewt writes it, the phone's copy
 // never has it, so the stored list stays when the incoming record brings none.
+// A ticket an admin has deleted (`removed: { at, by }`, see /api/records) stays deleted:
+// the phone that made it still holds its copy and pushes it on every sync. Nothing is
+// destroyed by a delete; the record and its PDF are kept so an admin can restore it.
 function mergeEwtRecords(prev, next) {
   const key = (r) => ((r && r.ticketNo) || '') + '|' + ((r && r.date) || '');
   const byKey = new Map();
@@ -20,6 +23,7 @@ function mergeEwtRecords(prev, next) {
     if (!r.pdfBlob && old.pdfBlob) { r.pdfBlob = old.pdfBlob; if (r.pdf) r.pdf = ''; }
     else if (!r.pdfBlob && !r.pdf && old.pdf) { r.pdf = old.pdf; }
     if (!(Array.isArray(r.emailedTo) && r.emailedTo.length) && Array.isArray(old.emailedTo) && old.emailedTo.length) r.emailedTo = old.emailedTo;
+    if (old.removed && !r.removed) r.removed = old.removed;
     return r;
   });
   byKey.forEach((r) => out.push(r));
@@ -132,4 +136,7 @@ function mergeIncidentReports(prev, next) {
   return out;
 }
 
-module.exports = { mergeEwtRecords, mergeEwtDrafts, mergeJhaRecords, mergeIncidentReports, cleanUpdates, IR_FROZEN };
+// The tickets people see: the ones no admin has deleted.
+const liveEwt = (list) => (Array.isArray(list) ? list : []).filter((r) => r && !r.removed);
+
+module.exports = { liveEwt, mergeEwtRecords, mergeEwtDrafts, mergeJhaRecords, mergeIncidentReports, cleanUpdates, IR_FROZEN };

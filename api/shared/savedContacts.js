@@ -50,7 +50,7 @@ function sentTo(docs) {
   (Array.isArray(docs) ? docs : []).forEach((d) => {
     if (!d || !SENT_TYPES.includes(d.type) || !Array.isArray(d.data)) return;
     d.data.forEach((r) => {
-      if (!r || !Array.isArray(r.emailedTo)) return;
+      if (!r || r.removed || !Array.isArray(r.emailedTo)) return;   // removed = a ticket an admin deleted
       const at = time(r.sentTs) || time(r.ts) || time(r.updatedAt);
       r.emailedTo.forEach((v) => { const e = address(v); if (e && (!by.has(e) || at > by.get(e))) by.set(e, at); });
     });

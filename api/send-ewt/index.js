@@ -111,7 +111,7 @@ module.exports = async function (context, req) {
       data: arr, updatedAt: new Date().toISOString(),
     });
     me.counts = me.counts || {};
-    me.counts.ewt_records = arr.length;
+    me.counts.ewt_records = arr.filter((r) => r && !r.removed).length;   // a ticket an admin deleted is not counted
     me.lastActiveAt = new Date().toISOString();
     await users.items.upsert(me);
   } catch (e) {

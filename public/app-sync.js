@@ -1318,7 +1318,7 @@
           S('Truck Tickets — sent reports (' + trkSends.length + ')', truckingSendsHtml(trkSends), !trkSends.length, trkSends.length),
           S('Load Count — current day' + updatedTag(rec.load_count), loadCountHtml(loadCount), !loadCount),
           S('Load Count — sent days (' + sends.length + ')', loadCountSendsHtml(sends), !sends.length, sends.length),
-          S('Extra Work Tickets (' + ewt.length + ')', ewtHtml(ewt), !ewt.length, ewt.length)
+          S('Extra Work Tickets (' + ewtLive(ewt).length + ')', ewtHtml(ewt), !ewt.length, ewtLive(ewt).length)
         ] },
         { id: 'safety', label: 'Safety', secs: [
           S('Tailgate Talks (' + (tbs.length + aTb.length) + ')' + updatedTag(rec.toolbox_records), both(tbs.length, tbAdminHtml(tbs), archiveHtml(aTb, 'talk')), !(tbs.length + aTb.length), tbs.length + aTb.length),
@@ -1611,21 +1611,62 @@
   });
   var ADMIN_EWT_CACHE = [];
   var ADMIN_EWT_OWNER = '';
+  // A ticket an admin has deleted is marked `removed` and kept (see /api/records). It is listed
+  // apart, under "Deleted tickets", where it can still be opened and restored.
+  function ewtLive(e) { return (Array.isArray(e) ? e : []).filter(function (x) { return x && !x.removed; }); }
+  var EWT_BTN = 'margin-left:6px;padding:2px 10px;border-radius:99px;background:transparent;font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;';
   function ewtHtml(e) {
     ADMIN_EWT_CACHE = Array.isArray(e) ? e : [];
     if (!ADMIN_EWT_CACHE.length) return '<em style="color:var(--gray)">None</em>';
-    return ADMIN_EWT_CACHE.map(function (x, i) {
-      return '<div class="adm-row" style="padding:6px 0;border-bottom:1px solid var(--light-gray)">Ticket ' + esc(x.ticketNo || '—') + ' · ' + esc(x.date || '') +
+    var live = [], gone = [];
+    ADMIN_EWT_CACHE.forEach(function (x, i) { if (x) (x.removed ? gone : live).push(ewtRow(x, i)); });
+    return (live.join('') || '<em style="color:var(--gray)">None</em>') +
+      (gone.length ? '<details class="adm-post" style="margin-top:10px"><summary>Deleted tickets (' + gone.length + ')</summary><div style="margin-top:2px">' + gone.join('') + '</div></details>' : '');
+  }
+  function ewtRow(x, i) {
+    var when = x.removed && x.removed.at ? new Date(x.removed.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    return '<div class="adm-row" style="padding:6px 0;border-bottom:1px solid var(--light-gray)">Ticket ' + esc(x.ticketNo || '—') + ' · ' + esc(x.date || '') +
         ' · ' + esc(x.customer || '') + (x.signed ? ' · signed' + (x.printName ? ' (' + esc(x.printName) + ')' : '') : (x.printName ? ' · ' + esc(x.printName) : '')) +
         ((x.pdf || x.pdfBlob)
           ? ' <button type="button" data-ewt-pdf="' + i + '" style="margin-left:6px;padding:2px 10px;border-radius:99px;border:none;background:var(--soft,#f4f5f7);color:var(--ink,#23272e);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer">Open PDF</button>'
           : ' <button type="button" data-ewt-rebuild="' + i + '" title="The original PDF was lost before it reached storage — rebuild it from the ticket data (signature not included)" style="margin-left:6px;padding:2px 10px;border-radius:99px;border:1px dashed var(--border,#e9ebee);background:transparent;color:var(--gray,#8b919b);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer">Rebuild PDF</button>') +
+        (x.removed
+          ? ' <button type="button" data-ewt-restore="' + i + '" style="' + EWT_BTN + 'border:1px solid var(--border,#e9ebee);color:var(--ink,#23272e)">Restore</button>'
+          : ' <button type="button" data-ewt-remove="' + i + '" title="Take this ticket off the list. It is kept under Deleted tickets and can be restored." style="' + EWT_BTN + 'border:1px solid var(--border,#e9ebee);color:var(--red,#dc2626)">Delete</button>') +
+        (x.removed ? '<br><span style="color:var(--gray)">Deleted' + (when ? ' ' + esc(when) : '') + (x.removed.by ? ' by ' + esc(x.removed.by) : '') + '</span>' : '') +
         '<br><span style="color:var(--gray)">' + esc((x.description || '').slice(0, 140)) + '</span>' +
         ((x.attachments || []).length ? '<div class="aj-files">' + x.attachments.map(function (f, n) {
           return '<span class="aj-file"><button type="button" class="aj-file-open" data-ewt-file="' + i + ':' + n + '" title="Open"><span>' + esc(f.name) + '</span></button></span>';
         }).join('') + '</div>' : '') + '</div>';
-    }).join('');
   }
+  // Delete or restore one sent ticket (admins, in Manage Users). The server marks it and
+  // answers with the person's whole list, which is drawn again in place.
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-ewt-remove],[data-ewt-restore]') : null;
+    if (!b) return;
+    var undo = b.hasAttribute('data-ewt-restore'), rec = ADMIN_EWT_CACHE[+b.getAttribute(undo ? 'data-ewt-restore' : 'data-ewt-remove')], owner = ADMIN_EWT_OWNER;
+    if (!rec || !owner) return;
+    var what = 'ticket ' + (rec.ticketNo || '(no number)') + (rec.date ? ' of ' + rec.date : '') + (rec.customer ? ' for ' + rec.customer : '');
+    if (!undo && !confirm('Delete ' + what + '?\n\nIt comes off this person\u2019s list. The ticket and its PDF are kept under \u201cDeleted tickets\u201d at the bottom of the list, where an admin can restore it.\n\nThe email that was already sent is not pulled back.')) return;
+    b.disabled = true;
+    apiFetch('/api/records?userId=' + encodeURIComponent(owner), { method: 'POST', body: { action: undo ? 'ewt-restore' : 'ewt-remove', ticketNo: rec.ticketNo || '', date: rec.date || '' } })
+      .then(function (r) {
+        if (!/json/i.test((r.headers && r.headers.get('content-type')) || '')) throw r.ok ? 'Your sign-in has run out. Reload the app and sign in again.' : '';
+        return r.json().then(function (j) { if (!r.ok || !j || !j.ok || !Array.isArray(j.data)) throw (j && j.error) || ''; return j.data; });
+      })
+      .then(function (list) {
+        if (ADMIN_EWT_OWNER !== owner) return;   // another person was opened meanwhile
+        var body = b.closest('.adm-sec-body'), sec = b.closest('.adm-sec'), pane = b.closest('[data-adm-pane]'), n = ewtLive(list).length;
+        var was = ewtLive(ADMIN_EWT_CACHE).length, open = !!(body && body.querySelector('details.adm-post[open]'));
+        if (body) { body.innerHTML = ewtHtml(list); var d = body.querySelector('details.adm-post'); if (d && open) d.open = true; }
+        else ADMIN_EWT_CACHE = list;
+        var sum = sec && sec.querySelector('summary'); if (sum) sum.textContent = 'Extra Work Tickets (' + n + ')';
+        var tab = pane && document.querySelector('[data-adm-cat="' + pane.getAttribute('data-adm-pane') + '"] b');
+        if (tab) { var t = Math.max(0, (+tab.getAttribute('data-n') || 0) + n - was); tab.setAttribute('data-n', t); tab.textContent = t; }
+        var u = ADMIN_USERS.filter(function (x) { return x.id === owner; })[0]; if (u) { u.counts = u.counts || {}; u.counts.ewt_records = n; }
+      })
+      .catch(function (e) { b.disabled = false; alert(typeof e === 'string' && e ? e : 'Could not ' + (undo ? 'restore' : 'delete') + ' the ticket. Check your connection and try again.'); });
+  });
   // A ticket's attachment, opened from its job book (admin drill-down)
   document.addEventListener('click', function (ev) {
     var b = ev.target && ev.target.closest ? ev.target.closest('[data-ewt-file]') : null;
