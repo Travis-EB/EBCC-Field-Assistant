@@ -1547,7 +1547,23 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .recip-add .recip-input { flex: 1; }
 .recip-add .btn { flex-shrink: 0; }
 .recip-msg { font-size: 12px; color: var(--red); min-height: 0; margin-top: 4px; }
+.recip-msg.ok { color: var(--gray); }
 .recip-msg:empty { display: none; }
+/* Saved contacts: Earth Basics or outside, and the list to take one off */
+.recip .seg button { min-height: 40px; }
+.recip-edit-btn {
+  margin-top: 6px; padding: 8px 0; border: none; background: none; color: var(--blue);
+  font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline;
+}
+.recip-edit { margin: 2px 0 14px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.recip-edit .recip-none { display: block; padding: 10px 12px; }
+.recip-saved { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 14px; color: var(--dark); border-top: 1px solid var(--border); }
+.recip-saved:first-child { border-top: none; }
+.recip-saved span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.recip-saved button {
+  flex-shrink: 0; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card, #fff); color: var(--red); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
 .ewt-actions {
   display: flex;
   gap: 8px;
@@ -5411,6 +5427,7 @@ document.addEventListener('click', (e) => {
 });
 
 // === Extra Work Ticket ===
+// The addresses built into the app. Each person's own saved contacts are added to them (recipSaved).
 const EWT_SAVED_CONTACTS = [
   'travis@earthbasics.net',
   'gpecoy@earthbasics.net',
@@ -5423,11 +5440,48 @@ const EWT_SAVED_CONTACTS = [
 
 // ---- Shared recipient picker — every Email / Send box uses this ----
 // recipMount('<prefix>') fills #<prefix>-recipients with: the chosen
-// recipients (removable chips), a dropdown of saved contacts, and an entry
-// field that takes any number of other addresses (Enter, comma, or Add —
-// pasting a list works too). recipGet('<prefix>') returns the chosen list.
+// recipients (removable chips), a dropdown of saved contacts (Earth Basics or
+// outside, by the two buttons above it), and an entry field that takes any
+// number of other addresses (Enter, comma, or Add — pasting a list works too).
+// recipGet('<prefix>') returns the chosen list.
+//
+// SAVED CONTACTS. An address typed into any Send box is saved for next time, for
+// this person only: [{ e, at, gone? }] under RECIP_SAVED_KEY. app-sync.js mirrors
+// it to the account, so it is the same list on the phone and the laptop, and the
+// first sync fills it with the addresses this person's past reports went to
+// (api/shared/savedContacts.js). gone = taken off in "Edit saved contacts"; that
+// hides a built-in address too. Typing an address again saves it again.
 var RECIP_STATE = {};
 const RECIP_EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+const RECIP_SAVED_KEY = 'ebcc_saved_contacts_v1', RECIP_GROUP_KEY = 'ebcc_recip_group', RECIP_ORG = '@earthbasics.net';
+var RECIP_DRAW = {};   // every picker's redraw: a contact saved in one shows in all of them
+function recipStored() {
+  try { const v = JSON.parse(localStorage.getItem(RECIP_SAVED_KEY) || '[]'); return Array.isArray(v) ? v.filter(c => c && c.e) : []; } catch (e) { return []; }
+}
+// -> { org: [addresses at Earth Basics], out: [everybody else] }, each in ABC order
+function recipSaved() {
+  const stored = recipStored(), gone = new Set(stored.filter(c => c.gone).map(c => c.e));
+  const all = [...new Set(EWT_SAVED_CONTACTS.concat(stored.filter(c => !c.gone).map(c => c.e)))].filter(e => !gone.has(e)).sort();
+  return { org: all.filter(e => e.endsWith(RECIP_ORG)), out: all.filter(e => !e.endsWith(RECIP_ORG)) };
+}
+function recipWrite(list) {
+  try { localStorage.setItem(RECIP_SAVED_KEY, JSON.stringify(list)); } catch (e) {}   // app-sync.js sends it to the account
+  recipRedrawAll();
+}
+// Saves the addresses that are not on the list yet; returns the ones it saved.
+function recipRemember(emails) {
+  const s = recipSaved(), have = new Set(s.org.concat(s.out)), fresh = [...new Set(emails)].filter(e => !have.has(e));
+  if (!fresh.length) return [];
+  const at = new Date().toISOString();
+  recipWrite(recipStored().filter(c => fresh.indexOf(c.e) === -1).concat(fresh.map(e => ({ e, at }))));
+  return fresh;
+}
+function recipForget(email) {
+  recipWrite(recipStored().filter(c => c.e !== email).concat([{ e: email, at: new Date().toISOString(), gone: true }]));
+}
+function recipGroup() { try { return localStorage.getItem(RECIP_GROUP_KEY) === 'out' ? 'out' : 'org'; } catch (e) { return 'org'; } }
+function recipRedrawAll() { Object.keys(RECIP_DRAW).forEach(k => { try { RECIP_DRAW[k](); } catch (e) {} }); }
+window.addEventListener('ebcc-contacts-updated', recipRedrawAll);   // another device saved one, or the first fill came in
 function recipMount(prefix) {
   const wrap = document.getElementById(prefix + '-recipients');
   if (!wrap) return;
@@ -5435,43 +5489,80 @@ function recipMount(prefix) {
   wrap.classList.add('recip');
   wrap.innerHTML =
     '<div class="recip-selected"></div>' +
+    '<div class="seg recip-filter" role="group" aria-label="Which saved contacts to show">' +
+      '<button type="button" data-recip-group="org"></button><button type="button" data-recip-group="out"></button>' +
+    '</div>' +
     '<select class="recip-select" aria-label="Add a saved contact"></select>' +
     '<div class="recip-add">' +
       '<input type="email" class="recip-input" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Add another email address" aria-label="Add another email address">' +
       '<button type="button" class="btn recip-add-btn">Add</button>' +
     '</div>' +
-    '<div class="recip-msg" aria-live="polite"></div>';
+    '<div class="recip-msg" aria-live="polite"></div>' +
+    '<button type="button" class="recip-edit-btn" aria-expanded="false"></button>' +
+    '<div class="recip-edit" hidden></div>';
   const selBox = wrap.querySelector('.recip-selected');
+  const editBtn = wrap.querySelector('.recip-edit-btn'), editBox = wrap.querySelector('.recip-edit');
+  let editing = false;
   const select = wrap.querySelector('.recip-select');
   const input = wrap.querySelector('.recip-input');
   const msg = wrap.querySelector('.recip-msg');
+  const say = (text, ok) => { msg.textContent = text; msg.classList.toggle('ok', !!ok); };
   const render = () => {
+    const saved = recipSaved(), group = recipGroup(), shown = saved[group], who = group === 'org' ? 'Earth Basics' : 'outside';
     selBox.innerHTML = list.length
       ? list.map((e, i) => '<span class="recip-chip">' + escHTML(e) + '<button type="button" data-recip-rm="' + i + '" aria-label="Remove ' + escAttr(e) + '">&times;</button></span>').join('')
       : '<span class="recip-none">No recipients yet</span>';
-    select.innerHTML = '<option value="">Add a saved contact…</option>' + EWT_SAVED_CONTACTS.map(e =>
-      '<option value="' + escAttr(e) + '"' + (list.indexOf(e) !== -1 ? ' disabled' : '') + '>' + escHTML(e) + (list.indexOf(e) !== -1 ? ' ✓' : '') + '</option>').join('');
-  };
-  // Adds every valid address in `text`; returns whatever could not be read as an email.
-  const addFrom = (text) => {
-    const bad = [];
-    String(text || '').split(/[\s,;]+/).map(t => t.trim().toLowerCase()).filter(Boolean).forEach(t => {
-      if (!RECIP_EMAIL_RE.test(t)) bad.push(t);
-      else if (list.indexOf(t) === -1) list.push(t);
+    wrap.querySelectorAll('[data-recip-group]').forEach(b => {
+      const g = b.getAttribute('data-recip-group');
+      b.textContent = (g === 'org' ? 'Earth Basics' : 'Outside') + ' (' + saved[g].length + ')';
+      b.classList.toggle('on', g === group); b.setAttribute('aria-pressed', g === group ? 'true' : 'false');
     });
+    select.innerHTML = '<option value="">' + (shown.length ? 'Add ' + (group === 'org' ? 'an Earth Basics' : 'an outside') + ' contact…' : 'No ' + who + ' contacts saved yet') + '</option>' + shown.map(e =>
+      '<option value="' + escAttr(e) + '"' + (list.indexOf(e) !== -1 ? ' disabled' : '') + '>' + escHTML(e) + (list.indexOf(e) !== -1 ? ' ✓' : '') + '</option>').join('');
+    select.disabled = !shown.length;
+    editBtn.textContent = editing ? 'Done' : 'Edit saved contacts';
+    editBtn.setAttribute('aria-expanded', editing ? 'true' : 'false');
+    editBox.hidden = !editing;
+    editBox.innerHTML = !editing ? '' : shown.length
+      ? shown.map(e => '<div class="recip-saved"><span>' + escHTML(e) + '</span><button type="button" data-recip-forget="' + escAttr(e) + '" aria-label="Take ' + escAttr(e) + ' off your saved contacts">Remove</button></div>').join('')
+      : '<span class="recip-none">No ' + who + ' contacts saved yet. An address you type below is saved for next time.</span>';
+  };
+  RECIP_DRAW[prefix] = render;
+  // Adds every valid address in `text`. typed = it came from the entry field, so new
+  // addresses are saved for next time. -> { bad: what could not be read as an email, kept: the ones just saved }
+  const addFrom = (text, typed) => {
+    const bad = [], good = [];
+    String(text || '').split(/[\s,;]+/).map(t => t.trim().toLowerCase()).filter(Boolean).forEach(t => {
+      if (!RECIP_EMAIL_RE.test(t)) { bad.push(t); return; }
+      good.push(t);
+      if (list.indexOf(t) === -1) list.push(t);
+    });
+    const kept = typed ? recipRemember(good) : [];
     render();
-    return bad;
+    return { bad, kept };
   };
   const commit = () => {
     if (!input.value.trim()) return true;
-    const bad = addFrom(input.value);
-    input.value = bad.join(', ');
-    msg.textContent = bad.length ? 'Not a valid email address: ' + bad.join(', ') : '';
-    return !bad.length;
+    const r = addFrom(input.value, true);
+    input.value = r.bad.join(', ');
+    if (r.bad.length) say('Not a valid email address: ' + r.bad.join(', '));
+    else say(r.kept.length ? 'Saved for next time: ' + r.kept.join(', ') : '', true);
+    return !r.bad.length;
   };
   wrap._recipCommit = commit;
-  wrap._recipRender = () => { render(); input.value = ''; msg.textContent = ''; };
-  select.addEventListener('change', () => { if (select.value) { addFrom(select.value); msg.textContent = ''; } });
+  wrap._recipRender = () => { render(); input.value = ''; say(''); };
+  select.addEventListener('change', () => { if (select.value) { addFrom(select.value); say(''); } });
+  wrap.querySelector('.recip-filter').addEventListener('click', e => {
+    const b = e.target.closest('[data-recip-group]');
+    if (!b) return;
+    try { localStorage.setItem(RECIP_GROUP_KEY, b.getAttribute('data-recip-group')); } catch (err) {}
+    recipRedrawAll();
+  });
+  editBtn.addEventListener('click', () => { editing = !editing; render(); });
+  editBox.addEventListener('click', e => {
+    const b = e.target.closest('[data-recip-forget]');
+    if (b) { recipForget(b.getAttribute('data-recip-forget')); say(''); }
+  });
   selBox.addEventListener('click', e => {
     const b = e.target.closest('[data-recip-rm]');
     if (b) { list.splice(+b.getAttribute('data-recip-rm'), 1); render(); }

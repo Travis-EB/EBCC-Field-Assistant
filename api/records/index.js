@@ -1,4 +1,7 @@
 // /api/records — per-user field records (Truck Tickets, Load Count, Extra Work Tickets).
+// Also the person's saved contacts (type 'saved_contacts', shared/savedContacts.js): a push
+// is merged with what is stored and the merged list comes back, so a push is also a pull.
+// The first push fills the list with the addresses the person's past reports went to.
 //
 // Storage shape: one document per (user, type), holding that type's whole blob
 // (mirrors the app's localStorage keys). id = `${ownerId}:${type}`.
@@ -11,6 +14,7 @@ const { mergeEwtRecords, mergeEwtDrafts, mergeJhaRecords, mergeIncidentReports }
 const { numberIncidents, stampAllIncidentNumbers, renameIncidentCopy, listUserArchive, userArchiveOrphans } = require('../shared/safety');
 const { getEwtContainer } = require('../shared/blob');
 const { readDoc } = require('../shared/projects');
+const { mergeContacts, seedContacts, SENT_TYPES, SEED } = require('../shared/savedContacts');
 
 const ALLOWED_TYPES = new Set([
   'trucking_tickets', 'load_count', 'load_count_sends', 'ewt_records', 'ewt_drafts',
@@ -19,6 +23,8 @@ const ALLOWED_TYPES = new Set([
   'cpy_posts', 'flat_posts', 'lime_posts', 'flexbase_posts',
   // Calculator tabs — synced so admins can review what's being priced out
   'cpy_state', 'flat_state', 'lime_state', 'flexbase_state',
+  // The addresses the Send boxes offer again
+  'saved_contacts',
 ]);
 
 module.exports = async function (context, req) {
@@ -104,6 +110,24 @@ module.exports = async function (context, req) {
           if (body.type === 'ewt_drafts' || body.type === 'jha_records' || body.type === 'incident_reports' || body.type === 'toolbox_records') merged = body.data;
         } catch (e) { context.log.warn(body.type + ' merge failed', e); }
       }
+      // Saved contacts: merged by address, and filled once from the person's past reports.
+      let seeded;
+      if (body.type === 'saved_contacts') {
+        let existing = null;
+        try { existing = (await records.item(me.id + ':saved_contacts', me.id).read()).resource; } catch (e) { if (e.code !== 404) throw e; }
+        let list = mergeContacts(existing && existing.data, body.data);
+        seeded = existing && existing.seeded;
+        if (seeded !== SEED) {
+          try {
+            const { resources } = await records.items
+              .query({ query: 'SELECT c.type, c.data FROM c WHERE c.ownerId = @o AND c.type IN (' + SENT_TYPES.map((t) => "'" + t + "'").join(', ') + ')', parameters: [{ name: '@o', value: me.id }] }, { partitionKey: me.id })
+              .fetchAll();
+            list = seedContacts(list, resources, new Date().toISOString());
+            seeded = SEED;
+          } catch (e) { context.log.warn('saved contacts first fill: ' + (e.message || e)); }   // the list is still saved; the fill is tried again on the next push
+        }
+        body.data = list; merged = list;
+      }
       // Incident reports: the number comes from the registry, never from the
       // phone — set it on every report, assigning one to any report new to it.
       let newlyNumbered = [];
@@ -121,6 +145,7 @@ module.exports = async function (context, req) {
         data: body.data,
         updatedAt: now,
       };
+      if (seeded != null) doc.seeded = seeded;
       await records.items.upsert(doc);
       // A report that just got its number: its Job Book copy takes the numbered name.
       for (const r of newlyNumbered.slice(0, 5)) await renameIncidentCopy(context.log, records, r);

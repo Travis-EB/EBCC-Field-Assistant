@@ -722,6 +722,20 @@ while ($listener.IsListening) {
           $extra = '{"id":"dSERVERONLY","savedAt":"2026-08-07T09:00:00Z","ticket":{"customer":"Merged From Server","jobNum":"26-013-03","labor":[],"equipment":[],"materials":[]}}'
           $arr = if ($arr -eq '[]') { '[' + $extra + ']' } else { $arr.Substring(0, $arr.Length - 1) + ',' + $extra + ']' }
           $json = '{"ok":true,"updatedAt":"2026-08-07T10:00:00Z","data":' + $arr + '}'
+        } elseif ($bodyTxt -like '*"saved_contacts"*') {
+          # Saved contacts: merged by address (the newer entry wins) and kept until the server stops.
+          # The first push is answered with three addresses "from past reports", as the real first fill does.
+          $by = @{}
+          foreach ($c in @($script:contacts)) { if ($c -and $c.e) { $by[[string]$c.e] = $c } }
+          $in = $null; try { $in = ($bodyTxt | ConvertFrom-Json).data } catch {}
+          foreach ($c in @($in)) { if ($c -and $c.e -and (-not $by.ContainsKey([string]$c.e) -or [string]$c.at -gt [string]$by[[string]$c.e].at)) { $by[[string]$c.e] = $c } }
+          if (-not $script:contactsSeeded) {
+            $script:contactsSeeded = $true
+            foreach ($e in @('super@example-gc.com', 'pm@example-gc.com', 'office@earthbasics.net')) { if (-not $by.ContainsKey($e)) { $by[$e] = [pscustomobject]@{ e = $e; at = '2026-12-01T10:00:00.000Z' } } }
+          }
+          $script:contacts = @($by.Keys | Sort-Object | ForEach-Object { $by[$_] })
+          $list = (@($script:contacts) | ForEach-Object { '{"e":"' + $_.e + '","at":"' + $_.at + '"' + $(if ($_.gone) { ',"gone":true' } else { '' }) + '}' }) -join ','
+          $json = '{"ok":true,"updatedAt":"2026-08-07T10:00:00Z","data":[' + $list + ']}'
         } else { $json = '{"ok":true,"updatedAt":"2026-08-07T10:00:00Z"}' }
       } elseif ($path -like '/api/records*') {
         # "Laptop" drafts already on the server for the signed-in user

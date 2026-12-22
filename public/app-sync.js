@@ -28,13 +28,16 @@
     'ebcc_cpy_state_v1': 'cpy_state',
     'ebcc_flat_state_v1': 'flat_state',
     'ebcc_lime_state_v1': 'lime_state',
-    'ebcc_flexbase_state_v1': 'flexbase_state'
+    'ebcc_flexbase_state_v1': 'flexbase_state',
+    // Saved contacts for the Send boxes — added on any device, so they merge like drafts
+    'ebcc_saved_contacts_v1': 'saved_contacts'
   };
   var EWT_KEY = 'ebcc_ewt_records_v1';
   var DRAFTS_KEY = 'ebcc_ewt_drafts_v1';
   var JHA_KEY = 'ebcc_jha_records_v1';
   var IR_KEY = 'ebcc_incident_reports_v1';
   var TB_KEY = 'ebcc_toolbox_records_v1';
+  var CONTACTS_KEY = 'ebcc_saved_contacts_v1';
   var PENDING_KEY = 'ebcc_sync_pending';
   var HYDRATED_FLAG = 'ebcc_hydrated_once';
 
@@ -728,6 +731,38 @@
   }
   window.addEventListener('ebcc-tb-pull', function () { pullTb(); });
 
+  // ---------- Saved contacts merge (the addresses the Send boxes offer again) ----------
+  // [{ e: address, at: when saved or taken off, gone?: taken off }] — for each address the
+  // newer entry wins, the same rule the server uses (api/shared/savedContacts.js). The
+  // server answers every push with its merged list, so a push is also a pull; the first
+  // one comes back with the addresses this person's past reports went to.
+  function mergeContacts(a, b) {
+    var by = {};
+    (Array.isArray(a) ? a : []).concat(Array.isArray(b) ? b : []).forEach(function (c) {
+      if (!c || !c.e) return;
+      var cur = by[c.e];
+      if (!cur || String(c.at || '') > String(cur.at || '')) by[c.e] = c;
+    });
+    return Object.keys(by).sort().map(function (e) { return by[e]; });
+  }
+  // The same list, whatever order it is in?
+  function contactsSame(a, b) {
+    var k = function (l) { return (Array.isArray(l) ? l : []).map(function (c) { return c.e + '|' + (c.at || '') + '|' + (c.gone ? 1 : 0); }).sort().join(','); };
+    return k(a) === k(b);
+  }
+  var contactsEcho = 0;   // pushes made only because the answer and this device disagreed
+  function readContactsLocal() {
+    try { var v = JSON.parse(localStorage.getItem(CONTACTS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function adoptContacts(merged) {
+    var before = localStorage.getItem(CONTACTS_KEY) || '[]';
+    var after = JSON.stringify(merged);
+    if (after === before) return false;
+    origSetItem(CONTACTS_KEY, after);   // the original setItem: this write must not queue another push
+    try { window.dispatchEvent(new CustomEvent('ebcc-contacts-updated')); } catch (e) {}
+    return true;
+  }
+
   // ---------- hydrate local from server (first device / cross-device) ----------
   function hydrateFromServer() {
     return apiFetch('/api/records').then(function (r) { return r.ok ? r.json() : null; }).then(function (res) {
@@ -743,6 +778,7 @@
         if (lsKey === JHA_KEY) { adoptJha(mergeJha(server.data, readJhaLocal())); return; }
         if (lsKey === IR_KEY) { adoptIr(mergeJha(server.data, readIrLocal())); return; }
         if (lsKey === TB_KEY) { adoptTb(mergeJha(server.data, readTbLocal())); return; }
+        if (lsKey === CONTACTS_KEY) { adoptContacts(mergeContacts(server.data, readContactsLocal())); return; }
         var local = localStorage.getItem(lsKey);
         var localEmpty = !local || local === '[]' || local === '{}' || local === 'null';
         // Only hydrate when local is empty — never clobber unsynced local edits.
@@ -773,8 +809,10 @@
     // Reconcile EVERY synced type at boot: anything written before this hook was
     // installed (fast user, slow network) has no pending flag and would otherwise
     // sit on the device forever. One small push per type guarantees consistency.
+    // Saved contacts are pushed even when this device has none: the answer is the
+    // account's list, filled the first time from this person's past reports.
     Object.keys(SYNC_MAP).forEach(function (k) {
-      if (localStorage.getItem(k)) queuePush(k);
+      if (localStorage.getItem(k) || k === CONTACTS_KEY) queuePush(k);
     });
     offloadPendingEwtPdfs();
     window.addEventListener('online', flushPending);
@@ -784,7 +822,7 @@
       // Coming BACK from the share sheet / mail app: retry anything the
       // phone killed while the app was backgrounded — including PDF offloads —
       // and pick up drafts written on another device in the meantime.
-      if (document.visibilityState === 'visible') { flushPending(); offloadPendingEwtPdfs(); pullDrafts(); pullJha(); pullIr(); pullTb(); }
+      if (document.visibilityState === 'visible') { flushPending(); offloadPendingEwtPdfs(); pullDrafts(); pullJha(); pullIr(); pullTb(); pushKey(CONTACTS_KEY); }
     });
   }
 
@@ -836,6 +874,7 @@
     var raw = localStorage.getItem(lsKey);
     var data;
     try { data = raw ? JSON.parse(raw) : null; } catch (e) { return; }
+    if (lsKey === CONTACTS_KEY && !Array.isArray(data)) data = [];
     // Enforce EWT retention caps at push time too — bundles saved under older,
     // looser caps can exceed the database's 2MB doc limit and fail every sync.
     if (lsKey === EWT_KEY && Array.isArray(data)) {
@@ -877,6 +916,17 @@
           if (lsKey === TB_KEY) {
             r.json().then(function (j) {
               if (j && Array.isArray(j.data)) adoptTb(mergeJha(j.data, readTbLocal()));
+            }).catch(function () {});
+          }
+          if (lsKey === CONTACTS_KEY) {
+            r.json().then(function (j) {
+              if (!j || !Array.isArray(j.data)) return;
+              // Something saved on this device while the push was in the air is not in
+              // the answer yet: keep it, and send it.
+              var merged = mergeContacts(j.data, readContactsLocal());
+              adoptContacts(merged);
+              if (contactsSame(merged, j.data)) contactsEcho = 0;
+              else if (++contactsEcho <= 3) queuePush(CONTACTS_KEY);   // never a loop, whatever the two sides hold
             }).catch(function () {});
           }
         } else {
