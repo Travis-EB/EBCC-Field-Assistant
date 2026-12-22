@@ -41,7 +41,7 @@
 // their own document (id 'dashboard-goals'), never in this repository:
 //   goals = { years: { '2025': <dollars>, … }, growth: 0.16 }
 // A year with no goal of its own grows from the last year that has one. They are the
-// company's goals: a state's view does not show them.
+// company's goals: a state's view shows its own revenue for the same months, with no goal.
 const DOC_ID = 'dashboard-facts';
 const GOALS_ID = 'dashboard-goals';
 const DOC_PK = '__shared__';
@@ -95,13 +95,18 @@ function goalFor(g, y, own) {
   const from = ys[ys.length - 1];
   return Math.round(num(g.years[from]) * Math.pow(1 + num(g.growth), y - from));
 }
-// Revenue of the first n months of year y, for the company; null when the figures do not reach that far.
-function revenueOf(f, y, n) {
-  const want = Array.from({ length: n }, (_, i) => y + '-' + String(i + 1).padStart(2, '0'));
+// Revenue of the first n months of year y, for the company or one state; null when the figures do not reach that far.
+function revenueOf(f, y, n, scope) {
+  const want = Array.from({ length: n }, (_, i) => y + '-' + String(i + 1).padStart(2, '0')), mine = inScope(scope || 'ALL');
   const rows = (f.pl || []).filter((x) => want.includes(x.m));
-  if (new Set(rows.map((x) => x.m)).size === n) return sum(rows, (x) => x.rev);
+  if (new Set(rows.map((x) => x.m)).size === n) return sum(rows.filter(mine), (x) => x.rev);
   const old = (f.yr || []).filter((x) => x.y === y);
-  return n === 12 && old.length ? sum(old, (x) => x.rev) : null;
+  return n === 12 && old.length ? sum(old.filter(mine), (x) => x.rev) : null;
+}
+// The months revenue is counted over: January through the last full month, or all of last year while it is still January.
+function revenueSpan(cur) {
+  const year = +cur.slice(0, 4), full = +cur.slice(5, 7) - 1, y = full > 0 ? year : year - 1, n = full > 0 ? full : 12;
+  return { y, n, long: n === 12 ? String(y) : n === 1 ? 'January ' + y : 'January to ' + LONG[n - 1] + ' ' + y, short: n === 12 ? String(y) : (n === 1 ? 'Jan ' : 'Jan to ' + MONTHS[n - 1] + ' ') + y };
 }
 // What the Financial performance area shows about the goals. Revenue is counted through the
 // last full month; in January, before any month of the new year is in, it is last year's result.
@@ -110,10 +115,10 @@ function revenueGoals(f, cur, goals) {
   const span = (a, b) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
   const edit = { growth, years: span(ys.length ? Math.min(ys[0], year - 1) : year - 1, year + 4).map((y) => ({ y, goal: ys.includes(y) ? num(goals.years[y]) : null, auto: goalFor(goals, y, false) })) };
   if (!ys.length) return { set: false, edit };
-  const hy = full > 0 ? year : year - 1, hn = full > 0 ? full : 12;
+  const sp = revenueSpan(cur), hy = sp.y, hn = sp.n;
   const actual = revenueOf(f, hy, hn), goalYear = goalFor(goals, hy), head = actual != null && goalYear != null;
   const toDate = head ? Math.round(goalYear * hn / 12) : null, over = head ? actual - toDate : null, share = head ? div(over, toDate) : null;
-  const period = hn === 12 ? String(hy) : hn === 1 ? 'January ' + hy : 'January to ' + LONG[hn - 1] + ' ' + hy;
+  const period = sp.long;
   const behind = head && hn >= R.goalMonths && share != null && share < -R.goal, side = hn === 12 ? ' the goal' : ' the goal to date';
   const act = (y) => (y < year ? revenueOf(f, y, 12) : y === year && full > 0 ? revenueOf(f, y, full) : null);
   const years = span(Math.max(ys[0], year - 4), year + 4), last = ys[ys.length - 1];
@@ -158,14 +163,17 @@ function financial(f, scope, cur, goals) {
   const g = scope === 'ALL' ? revenueGoals(f, cur, goals) : null;
   if (g && g.behind) { why.push(g.why); if (status === 'green') status = 'yellow'; }
   if (!rows.length) status = 'none';
+  // the tile's revenue line: against the goal for the company, the figure itself for a state (same months, so the states add up)
+  const sp = revenueSpan(cur), got = rows.length ? revenueOf(f, sp.y, sp.n, scope) : null, all = scope === 'ALL' ? null : revenueOf(f, sp.y, sp.n);
+  const mine = got == null || scope === 'ALL' ? [] : [{ label: 'Revenue, ' + sp.long, value: got, fmt: 'usd2', hint: all > 0 ? pct(got / all) + ' of the company' : '' }];
   const months = lastMonths(cur, 12).concat([cur]);
   const corp = scope === 'ALL' ? '' : ' Corporate overhead is not included in a state\'s figures.';
   return {
     key: 'financial', title: 'Financial performance', status, value: ytd.net, fmt: 'usd', sub: 'Net income, ' + year + ' so far' + (scope === 'ALL' ? '' : ', before corporate overhead'),
     why, how: 'Judged on the last 3 full months, after overhead: red when they lost money or the margin is under ' + pct(R.netRed) + ', yellow when it is under ' + pct(R.netYellow) + ' or ' + Math.round(R.drop * 100) + ' points below the last 12 months.' +
       (g && g.set ? ' Also yellow when revenue is more than ' + pct(R.goal) + ' behind the goal to date, once ' + R.goalMonths + ' full months of the year are in.' : ''),
-    goalLine: g && g.card ? g.card : undefined,
-    goals: g ? { set: g.set, edit: g.edit, setAt: g.setAt, setBy: g.setBy, metrics: g.metrics, chart: g.chart, table: g.table } : goalYears(goals).length ? { state: true } : undefined,
+    goalLine: g && g.card ? g.card : got != null ? { text: 'Revenue ' + usd2(got) + ', ' + sp.short } : undefined,
+    goals: g ? { set: g.set, edit: g.edit, setAt: g.setAt, setBy: g.setBy, metrics: g.metrics, chart: g.chart, table: g.table } : goalYears(goals).length ? { state: true, metrics: mine } : undefined,
     note: 'Job cost in the books includes equipment and indirect charges at set rates; what jobs were charged above or below the real cost shows up in overhead. That is why the judgement is made after overhead.' + (open.length ? ' The books are closed through ' + monthName(f.books.subClosed) + '. Later months are still open and can change.' : '') + corp,
     metrics: [
       { label: 'Revenue, ' + year, value: ytd.rev, fmt: 'usd', hint: prev.rev ? (ytd.rev >= prev.rev ? 'up ' : 'down ') + pct(Math.abs(ytd.rev / prev.rev - 1)) + ' on the same months last year' : '' },

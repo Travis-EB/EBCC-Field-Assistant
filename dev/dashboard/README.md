@@ -35,7 +35,8 @@ types them into the dashboard (Financial performance, Company, "Set the revenue 
 the years that have one, and a growth goal a year for the years after. They are kept in their own
 document (`dashboard-goals`). Revenue is counted through the last full month and compared with
 that many twelfths of the year's goal; in January, before a month of the new year is in, last
-year's result is shown. More than 5% behind the goal to date turns the area yellow, once 3 full
+year's result is shown. A state's view has no goal: its tile shows the state's revenue for the same
+months. More than 5% behind the goal to date turns the area yellow, once 3 full
 months are in (`RULES.fin.goal`, `goalMonths`). `pl` reaches back to January of last year;
 `yr` carries the revenue of the years before that, so an old year keeps its bar on the chart.
 

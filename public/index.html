@@ -9169,7 +9169,7 @@ function jbLoadProjects() {
   }
   function goals(g) {
     const h = '<div class="dash-h">Revenue goals</div>';
-    if (g.state) return h + '<div class="dash-note" style="margin-top:0">The revenue goals are set for the company as a whole. Open Company to see them.</div>';
+    if (g.state) return h + ((g.metrics || []).length ? metrics(g.metrics) + '<div class="dash-note">' : '<div class="dash-note" style="margin-top:0">') + 'The revenue goals are set for the company as a whole. Open Company to see them.</div>';
     return h + (g.set ? (g.metrics.length ? metrics(g.metrics) : '') + goalChart(g.chart) + table(g.table) : '<div class="dash-note" style="margin-top:0">No revenue goals have been set yet.</div>') +
       (goalEdit ? goalForm(g.edit) : '<div class="dash-goal-edit"><button type="button" class="btn aj-mini" id="dash-goal-open">' + (g.set ? 'Change the goals' : 'Set the revenue goals') + '</button>' +
         (g.set && g.setBy ? '<span>Set by ' + escHTML(g.setBy) + (g.setAt ? ' on ' + escHTML(day(g.setAt.slice(0, 10))) : '') + '.</span>' : '') + '</div>');
@@ -9243,7 +9243,7 @@ function jbLoadProjects() {
         (v.alerts.length > few ? '<button type="button" class="aj-link dash-more" id="dash-all">' + (allAlerts ? 'Show fewer' : 'Show all ' + v.alerts.length) + '</button>' : '')
         : '<div class="dash-note" style="margin-top:0">Nothing is red or yellow.</div>';
       $('dash-grid').innerHTML = v.areas.map(x => '<button type="button" class="dash-card s-' + x.status + '" data-dash-open="' + escAttr(x.key) + '"><div class="dash-card-t"><span>' + escHTML(x.title) + '</span><span class="dash-word s-' + x.status + '">' + WORD[x.status] + '</span></div>' +
-        '<div class="dash-card-v">' + escHTML(x.status === 'none' && x.value == null ? '\u2014' : show(x.value, x.fmt)) + '</div><div class="dash-card-s">' + escHTML(x.sub) + '</div>' + (x.goalLine ? '<div class="dash-card-g">' + dot(x.goalLine.status) + '<span>' + escHTML(x.goalLine.text) + '</span></div>' : '') + ((x.why || [])[0] ? '<div class="dash-card-w">' + escHTML(x.why[0]) + '</div>' : '') + '</button>').join('');
+        '<div class="dash-card-v">' + escHTML(x.status === 'none' && x.value == null ? '\u2014' : show(x.value, x.fmt)) + '</div><div class="dash-card-s">' + escHTML(x.sub) + '</div>' + (x.goalLine ? '<div class="dash-card-g">' + (x.goalLine.status ? dot(x.goalLine.status) : '') + '<span>' + escHTML(x.goalLine.text) + '</span></div>' : '') + ((x.why || [])[0] ? '<div class="dash-card-w">' + escHTML(x.why[0]) + '</div>' : '') + '</button>').join('');
     }
     $('dash-foot').innerHTML = (v.loadedAt ? '<span>Figures loaded ' + escHTML(day(v.loadedAt.slice(0, 10))) + (v.loadedBy ? ' by ' + escHTML(v.loadedBy) : '') + '.</span>' : '') +
       (v.canLoad ? '<button type="button" class="btn aj-mini" id="dash-load">Load new figures</button><span id="dash-load-msg"></span>' : '');

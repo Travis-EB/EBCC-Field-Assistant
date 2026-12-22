@@ -98,7 +98,9 @@ const metric = (a, label) => a.metrics.find((m) => m.label.indexOf(label) === 0)
   });
   await ok('revenue goals: an executive sets them, later years grow from the last one, and falling behind is yellow', async () => {
     const before = area((await get(boss)).body, 'financial');
-    assert.deepStrictEqual([before.goals.set, before.goalLine, before.goals.edit.years.map((x) => x.y)], [false, undefined, [2025, 2026, 2027, 2028, 2029, 2030]], 'none yet, and the form offers last year to four years on');
+    assert.deepStrictEqual([before.goals.set, before.goals.edit.years.map((x) => x.y)], [false, [2025, 2026, 2027, 2028, 2029, 2030]], 'none yet, and the form offers last year to four years on');
+    assert.ok(/^Revenue \$\d+\.\d\dM, Jan to Nov 2026$/.test(before.goalLine.text) && before.goalLine.status === undefined, 'with no goal the tile still says the revenue');
+    assert.strictEqual(area((await get(boss, 'TX')).body, 'financial').goals, undefined, 'and a state has nothing about goals to show');
     assert.strictEqual((await setGoals(admin, { years: [{ y: 2026, goal: 1 }] })).status, 403, 'not an admin');
     for (const bad of [{ years: [{ y: 'soon', goal: 5 }] }, { years: [{ y: 2026, goal: 'lots' }] }, { years: [{ y: 2026, goal: -5 }] }, { years: [{ y: 2026, goal: 5 }], growth: 9 }]) assert.strictEqual((await setGoals(boss, bad)).status, 400);
     const r = await setGoals(boss, { years: [{ y: 2025, goal: 30000000 }, { y: 2026, goal: 40000000 }, { y: 2027, goal: '' }, { y: 2028, goal: 0 }], growth: 0.1, junk: 'x' });
@@ -118,8 +120,13 @@ const metric = (a, label) => a.metrics.find((m) => m.label.indexOf(label) === 0)
     assert.deepStrictEqual(g.chart.series[1].points.map((p) => p.v), [rev(2025, 12), rev(2026, 11), null, null, null, null]);
     assert.ok(fin.goalLine.status === 'green' && /above the goal to date/.test(fin.goalLine.text));
     assert.deepStrictEqual([fin.status, fin.why], [before.status, before.why], 'ahead of the goal changes no colour');
-    const tx = area((await get(boss, 'TX')).body, 'financial');
-    assert.deepStrictEqual([tx.goals, tx.goalLine], [{ state: true }, undefined], 'the goals are the company\'s, not a state\'s');
+    // a state has no goal: its tile says its own revenue for the same months, and the states add up to the company
+    const st = (s) => f.pl.filter((x) => x.s === s && x.m.slice(0, 4) === '2026' && +x.m.slice(5) <= 11).reduce((t, x) => t + x.rev, 0), m2 = (v) => '$' + (v / 1e6).toFixed(2) + 'M';
+    const tx = area((await get(boss, 'TX')).body, 'financial'), ca = area((await get(boss, 'CA')).body, 'financial');
+    assert.deepStrictEqual([tx.goalLine, ca.goalLine], [{ text: 'Revenue ' + m2(st('TX')) + ', Jan to Nov 2026' }, { text: 'Revenue ' + m2(st('CA')) + ', Jan to Nov 2026' }]);
+    assert.ok(st('TX') > 0 && st('CA') > 0 && st('TX') + st('CA') <= rev(2026, 11));
+    assert.deepStrictEqual([tx.goals.state, tx.goals.set, tx.goals.metrics.length, tx.goals.metrics[0].label, tx.goals.metrics[0].value], [true, undefined, 1, 'Revenue, January to November 2026', st('TX')], 'the goals are the company\'s, not a state\'s');
+    assert.ok(/^\d+% of the company$/.test(tx.goals.metrics[0].hint));
     // far behind: yellow, said in the reasons and in Needs attention
     await setGoals(boss, { years: [{ y: 2026, goal: 80000000 }], growth: 0.1 });
     const late = (await get(boss)).body, lf = area(late, 'financial');
@@ -130,11 +137,15 @@ const metric = (a, label) => a.metrics.find((m) => m.label.indexOf(label) === 0)
     const goals = { years: { 2026: 80000000 }, growth: 0.1 }, jan = area(D.buildView(Object.assign(sample(), { asOf: '2027-01-10' }), 'ALL', [], '2027-01-10', goals), 'financial').goals;
     assert.deepStrictEqual(jan.metrics.slice(0, 2).map((x) => x.label), ['Revenue, 2026', 'Goal for 2026']); assert.strictEqual(jan.metrics[0].value, rev(2026, 12));
     assert.deepStrictEqual(jan.table.rows.map((x) => x.label), ['2026', '2027', '2028', '2029', '2030', '2031']);
+    const janTx = area(D.buildView(Object.assign(sample(), { asOf: '2027-01-10' }), 'TX', [], '2027-01-10', goals), 'financial');
+    assert.deepStrictEqual([janTx.goalLine.text, janTx.goals.metrics[0].label], ['Revenue ' + m2(f.pl.filter((x) => x.s === 'TX' && x.m.slice(0, 4) === '2026').reduce((t, x) => t + x.rev, 0)) + ', 2026', 'Revenue, 2026']);
     // a year the monthly figures no longer reach comes from the yearly totals
     const old = Object.assign(sample(), { yr: [{ y: 2025, s: 'TX', rev: 20000000 }, { y: 2025, s: 'CA', rev: 5000000 }, { y: 'x', rev: 1 }] }); old.pl = old.pl.filter((x) => x.m >= '2026-01');
     assert.deepStrictEqual(D.cleanFacts(old).facts.yr, [{ y: 2025, s: 'TX', rev: 20000000 }, { y: 2025, s: 'CA', rev: 5000000 }]);
     const row = (facts) => area(D.buildView(facts, 'ALL', [], '2026-12-21', { years: { 2025: 30000000 }, growth: 0 }), 'financial').goals.table.rows[0];
     assert.deepStrictEqual([row(D.cleanFacts(old).facts).actual, row(Object.assign(old, { yr: [] })).actual], [25000000, null]);
+    // a state with no figures at all shows no revenue line
+    assert.strictEqual(area(D.buildView(Object.assign(sample(), { pl: sample().pl.filter((x) => x.s !== 'CA') }), 'CA', [], '2026-12-21', goals), 'financial').goalLine, undefined);
     // and they can be taken away
     assert.strictEqual((await setGoals(boss, { years: [] })).status, 200); assert.strictEqual(area((await get(boss)).body, 'financial').goals.set, false);
   });
