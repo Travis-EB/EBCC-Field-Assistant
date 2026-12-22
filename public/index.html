@@ -9216,8 +9216,8 @@ function jbLoadProjects() {
       '<h3 style="margin:14px 0 0">' + escHTML(a.title) + ' \u00b7 ' + escHTML(view.scopeName) + '</h3>' +
       '<div class="dash-card-v">' + escHTML(show(a.value, a.fmt)) + '</div><div class="dash-card-s">' + escHTML(a.sub) + '</div>' +
       ((a.why || []).length ? '<ul class="dash-why s-' + a.status + '">' + a.why.map(w => '<li>' + escHTML(w) + '</li>').join('') + '</ul>' : '') +
-      metrics(a.metrics) + (a.goals ? goals(a.goals) : '') +
-      (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table) : '') +
+      metrics(a.metrics) +
+      (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table) : '') + (a.goals ? goals(a.goals) : '') +
       '<div class="dash-h">How this is judged</div><div class="dash-note" style="margin-top:0">' + escHTML(a.how) + '</div>' +
       (a.note ? '<div class="dash-note">' + escHTML(a.note) + '</div>' : '');
   }
