@@ -127,7 +127,7 @@ function world(a, opts) {
     const w = world(answers(), { facts: before, failOn: 'jobs' });
     const out = await refresh({ run: w.run, store: w.store, now: NOW });
     assert.strictEqual(out.ok, false); assert.strictEqual(w.docs.facts, before, 'yesterday\'s figures stay');
-    assert.deepStrictEqual([w.docs.note.ok, w.docs.note.error], [false, 'The accounting system refused the login.']);
+    assert.deepStrictEqual([w.docs.note.ok, w.docs.note.error], [false, 'Vista refused the login.']);
     assert.ok(!/hunter2|svc_dash|example-sql/.test(JSON.stringify(w.docs.note)));
     assert.ok(/could not be reached/.test(plain(new Error('Failed to connect to host:1433 in 30000ms'))));
     assert.ok(/VISTA_SQL_HOST is not set/.test(plain(new Error('VISTA_SQL_HOST is not set in the function app\'s settings.'))));

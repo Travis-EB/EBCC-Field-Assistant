@@ -2,7 +2,7 @@
 // Prints the view the real endpoint would send, from made-up figures unless a file is named.
 // What dev/static-server.ps1 passes in:
 //   DASH_GOALS   the last { mode:'goals', goals } the preview posted
-//   DASH_HOURS   '0' = no machine hours have been read from the database yet
+//   DASH_HOURS   '0' = no machine hours have been read from Clue yet
 //   DASH_ASKED   when "Update now" was tapped and is still waiting (ISO), or ''
 //   DASH_LOADED  when the figures were last updated (ISO)
 //   DASH_FAILED  set = the last update failed
@@ -25,9 +25,9 @@ let goals = null;
 try { const g = D.cleanGoals(JSON.parse(process.env.DASH_GOALS || '{}').goals); if (g.goals && Object.keys(g.goals.years).length) goals = Object.assign(g.goals, { at: today + 'T16:00:00Z', by: 'Travis Pecoy' }); } catch (e) { /* nothing posted */ }
 const hours = process.env.DASH_HOURS === '0' ? null : sample.hours();
 const asked = process.env.DASH_ASKED ? { at: process.env.DASH_ASKED, by: 'Travis Pecoy' } : null;
-// a made-up address, one for every job the way the server passes the database's budgets page (the preview has no database to link to)
+// a made-up address, one for every job the way the server passes Clue's budgets page (the preview has no Clue to link to)
 const links = 'https://example.com/projects-directory/budgets';
 process.stdout.write(JSON.stringify(Object.assign(D.buildView(got.facts, scope, safety, today, goals, hours, process.env.DASH_LINKS === '0' ? null : links), {
   loadedAt: process.env.DASH_LOADED || today + 'T09:02:00Z', loadedBy: 'the nightly update', auto: true, canUpdate: true, asked,
   hours: hours ? { at: hours.at, day: hours.day, stale: false, more: false, error: '' } : { at: '', day: '', stale: true, more: false, error: '' },
-  refresh: process.env.DASH_FAILED ? { at: today + 'T09:00:00Z', ok: false, error: 'The accounting system could not be reached. Check that its address is allowed and the settings are right.' } : { at: process.env.DASH_LOADED || today + 'T09:02:00Z', ok: true, error: '' } })));
+  refresh: process.env.DASH_FAILED ? { at: today + 'T09:00:00Z', ok: false, error: 'Vista could not be reached. Check that its address is allowed and the settings are right.' } : { at: process.env.DASH_LOADED || today + 'T09:02:00Z', ok: true, error: '' } })));

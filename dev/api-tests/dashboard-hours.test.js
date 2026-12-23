@@ -33,7 +33,7 @@ function clue(opts) {
   const o = opts || {}, asked = [];
   const read = async (list, key, what, size, filter) => {
     asked.push({ list, filter: filter || null });
-    if (o.fail === list) return { error: 'The database is busy. Try again in a minute.' };
+    if (o.fail === list) return { error: 'Clue is busy. Try again in a minute.' };
     if (list === 'equipment') return { rows: ASSETS };
     const ids = String(filter.id_equipment).split(','), rows = [];
     days(filter.start_date, filter.end_date).forEach((date) => ids.forEach((id) => {
@@ -75,7 +75,7 @@ function clue(opts) {
   await ok('the dashboard then counts those machines on Clue\'s hours, in the state of their division', async () => {
     const v = D.buildView(D.cleanFacts(sample()).facts, 'ALL', [], DAY, null, await stored()), e = v.areas.find((a) => a.key === 'equipment'), m = (l) => e.metrics.find((x) => x.label.indexOf(l) === 0);
     assert.strictEqual(m('Machines sending hours').value, '4 of 11');
-    // September to November: three machines run 2 hours a day (182 each), the one that stopped 122; the other machines are on accounting hours
+    // September to November: three machines run 2 hours a day (182 each), the one that stopped 122; the other machines are on Vista hours
     assert.strictEqual(m('Machine hours, last 3 months').value, 3 * 182 + 122 + 3 * (125 + 120 + 110));
     const ca = D.buildView(D.cleanFacts(sample()).facts, 'CA', [], DAY, null, await stored()).areas.find((a) => a.key === 'equipment');
     assert.deepStrictEqual(ca.metrics.find((x) => x.label === 'Owned heavy machines').value, 2);
@@ -107,9 +107,9 @@ function clue(opts) {
   await ok('a read that fails keeps the hours it had and says why; one with nothing to match asks Clue for no hours', async () => {
     const before = await stored();
     const out = await H.refreshHours(h.records, DAY, { read: clue({ fail: 'hours' }).read, clock: () => 5 });
-    assert.deepStrictEqual(out, { ok: false, error: 'The database is busy. Try again in a minute.' });
+    assert.deepStrictEqual(out, { ok: false, error: 'Clue is busy. Try again in a minute.' });
     const d = await stored();
-    assert.deepStrictEqual([d.units, d.at, d.day, d.hist, d.error, d.tried], [before.units, before.at, before.day, before.hist, 'The database is busy. Try again in a minute.', new Date(5).toISOString()]);
+    assert.deepStrictEqual([d.units, d.at, d.day, d.hist, d.error, d.tried], [before.units, before.at, before.day, before.hist, 'Clue is busy. Try again in a minute.', new Date(5).toISOString()]);
     assert.strictEqual((await H.refreshHours(h.records, DAY, { read: clue({ fail: 'equipment' }).read, clock: () => 5 })).ok, false);
     // figures from before machines came one by one: nothing to match, and nothing is written
     const f = sample(); delete f.eqU; await putFacts(f);
@@ -128,8 +128,8 @@ function clue(opts) {
     assert.strictEqual(H.hoursNote(doc, DAY, now + 7 * 3600000).stale, true); assert.strictEqual(H.hoursNote(doc, '2026-12-22', now + 3600000).stale, true);
     assert.strictEqual(H.hoursNote(Object.assign({}, doc, { hist: '2026-08' }), DAY, now + 60000).more, true);
     // a read that just failed is left alone for an hour, so every visit does not try again
-    const bad = Object.assign({}, doc, { at: '2026-12-20T15:00:00.000Z', error: 'The database is busy.', tried: at });
-    assert.deepStrictEqual([H.hoursNote(bad, DAY, now + 600000).stale, H.hoursNote(bad, DAY, now + 600000).error, H.hoursNote(bad, DAY, now + 2 * 3600000).stale], [false, 'The database is busy.', true]);
+    const bad = Object.assign({}, doc, { at: '2026-12-20T15:00:00.000Z', error: 'Clue is busy.', tried: at });
+    assert.deepStrictEqual([H.hoursNote(bad, DAY, now + 600000).stale, H.hoursNote(bad, DAY, now + 600000).error, H.hoursNote(bad, DAY, now + 2 * 3600000).stale], [false, 'Clue is busy.', true]);
   });
   await ok('"Update now": an executive asks once, the dashboard says it is waiting, and the next update answers it', async () => {
     assert.strictEqual((await h.call('dashboard', admin, { method: 'POST', body: { mode: 'refresh' } })).status, 403);

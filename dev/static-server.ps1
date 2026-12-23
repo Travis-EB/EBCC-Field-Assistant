@@ -74,7 +74,7 @@ $script:dash = $true
 $script:dashNode = Join-Path $env:LOCALAPPDATA 'Programs\node\node.exe'
 $script:dashGoals = ''   # the revenue goals last saved in the preview (the posted JSON)
 # /_dash?facts=sample uses the made-up figures even when a local figures file is there (=local goes back).
-# /_dash?hours=0 is the dashboard before any machine hours were read from the database (=1 goes back).
+# /_dash?hours=0 is the dashboard before any machine hours were read from Clue (=1 goes back).
 # "Update now" is answered as asked for; the new figures "arrive" 20 seconds later.
 $script:dashSample = $false
 $script:dashHours = $true
@@ -443,7 +443,7 @@ while ($listener.IsListening) {
         $plan = '{"found":10,"add":' + $add + ',"gone":' + $gone + ',"changed":[],"same":' + $(if ($first) { 0 } else { 10 }) + ',"left":{"other":[{"type":"On-road / Light","n":64},{"type":"Trailer","n":22},{"type":"Attachment","n":9}],"doubles":2,"unused":1}}'
         $none = '{"found":10,"add":[],"gone":[],"changed":[],"same":10,"left":{"other":[{"type":"On-road / Light","n":64}],"doubles":0,"unused":0}}'
         $cc = 200
-        if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"The database refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
+        if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
         elseif ($script:clueMode -eq 'none') { $cj = '{"ok":true,"dryRun":true,"sig":"e0","clue":' + $none + '}' }
         elseif ($eb.PSObject.Properties['dryRun'] -and $eb.dryRun) { $cj = '{"ok":true,"dryRun":true,"sig":"e1","clue":' + $plan + '}' }
         elseif ($script:clueMode -eq 'stale') { $script:clueMode = 'ok'; $cj = '{"ok":true,"stale":true,"sig":"e2","clue":' + $plan + '}' }
@@ -464,7 +464,7 @@ while ($listener.IsListening) {
           $cc = 200; $ctype = 'application/json'
           $cells = '"cells":{"found":[{"id":"u2","name":"Maria Lopez","phone":"(214) 555-0101","title":"Foreman"},{"id":"dev-admin","name":"Travis Pecoy","phone":"(214) 555-0177","title":"Fleet Manager","as":"Travis J Pecoy"}],"same":0,"kept":[],"missing":[{"name":"Ben Carter","why":"not found in Clue"}],"pms":[{"name":"Pam Sample","state":"TX"}]},'
           $plan = '{' + $cells + $plan.Substring(1)
-          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"The database refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
+          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
           elseif ($script:clueMode -eq 'none') { $cj = '{"ok":true,"dryRun":true,"sig":"s0","clue":' + $none + ',' + (Ops-Json) + '}' }
           elseif ($ob.PSObject.Properties['dryRun'] -and $ob.dryRun) { $cj = '{"ok":true,"dryRun":true,"sig":"s1","clue":' + $plan + ',' + (Ops-Json) + '}' }
           elseif ($script:clueMode -eq 'stale') { $script:clueMode = 'ok'; $cj = '{"ok":true,"stale":true,"sig":"s2","clue":' + $plan + ',' + (Ops-Json) + '}' }
@@ -600,7 +600,7 @@ while ($listener.IsListening) {
           $cp = '{"add":[{"code":"26-311-03","name":"SAMPLE LOGISTICS PARK","state":"TX"},{"code":"26-310-02","name":"EXAMPLE DISTRIBUTION CENTER BUILDING 4 AND SITE WORK","state":"CA"},{"code":"25-090-03","name":"TEST RETAIL PAD","state":"TX"}],"yards":[{"code":"00-001-02","name":"TX Shop","state":"TX"}],"rename":[{"code":"26-013-03","name":"CORE5 AT PLEASANT RUN","was":"CORE 5 PLEASANT RUN"}],"states":[],"same":3,"closedHere":[{"code":"26-086-03","name":"ACN 6 - SHELL"}],"deleted":[],"twice":[{"code":"25-090-03","names":["TEST RETAIL PAD","TEST RETAIL PH 2"]}],"left":{"closed":214,"yards":6,"noNumber":["OVERHEAD"]}}'
           $c0 = '{"add":[],"rename":[],"states":[],"same":4,"closedHere":[],"deleted":[],"twice":[],"left":{"closed":214,"yards":6,"noNumber":[]}}'
           $cc = 200
-          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"The database refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
+          if ($script:clueMode -eq 'token') { $cc = 503; $cj = '{"error":"Clue refused the token. Check CLUE_TOKEN_NAME and CLUE_TOKEN in the app''s Azure settings."}' }
           elseif ($script:clueMode -eq 'none') { $cj = '{"ok":true,"dryRun":true,"sig":"p0","clue":' + $c0 + '}' }
           elseif ($pb.PSObject.Properties['dryRun'] -and $pb.dryRun) { $cj = '{"ok":true,"dryRun":true,"sig":"p1","clue":' + $cp + '}' }
           elseif ($script:clueMode -eq 'stale') { $script:clueMode = 'ok'; $cj = '{"ok":true,"stale":true,"sig":"p2","clue":' + $cp + '}' }

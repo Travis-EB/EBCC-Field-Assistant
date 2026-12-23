@@ -26,8 +26,8 @@ const dayIn = (now, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'A
 // What to say when it fails: never a password, a server name or a whole stack.
 function plain(e) {
   const m = String((e && e.message) || e || 'Unknown error').replace(/\s+/g, ' ');
-  if (/login failed/i.test(m)) return 'The accounting system refused the login.';
-  if (/ETIMEOUT|ESOCKET|ECONNREFUSED|ENOTFOUND|failed to connect|timeout/i.test(m)) return 'The accounting system could not be reached. Check that its address is allowed and the settings are right.';
+  if (/login failed/i.test(m)) return 'Vista refused the login.';
+  if (/ETIMEOUT|ESOCKET|ECONNREFUSED|ENOTFOUND|failed to connect|timeout/i.test(m)) return 'Vista could not be reached. Check that its address is allowed and the settings are right.';
   if (/not set/i.test(m) || /^The figures/.test(m)) return m.slice(0, 200);
   if (/permission|denied/i.test(m)) return 'The login is not allowed to read what the dashboard needs.';
   return 'The update stopped on an error. The function\'s log has the detail.';

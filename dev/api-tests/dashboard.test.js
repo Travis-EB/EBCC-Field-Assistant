@@ -45,8 +45,8 @@ const metric = (a, label) => a.metrics.find((m) => m.label.indexOf(label) === 0)
     assert.strictEqual((await load(lead, { asOf: 'yesterday' })).status, 400);
     const v = (await get(boss)).body;
     assert.deepStrictEqual([v.auto, v.refresh, v.loadedBy], [false, null, 'Tess Lead'], 'loaded by hand; the nightly update has not run');
-    await h.records.items.upsert({ id: 'dashboard-refresh', ownerId: '__shared__', type: 'dashboard_refresh', at: '2026-12-22T09:00:05Z', ok: false, error: 'The accounting system refused the login.', asOf: '2026-12-22' });
-    assert.deepStrictEqual((await get(boss)).body.refresh, { at: '2026-12-22T09:00:05Z', ok: false, error: 'The accounting system refused the login.' }, 'a night that failed is passed on');
+    await h.records.items.upsert({ id: 'dashboard-refresh', ownerId: '__shared__', type: 'dashboard_refresh', at: '2026-12-22T09:00:05Z', ok: false, error: 'Vista refused the login.', asOf: '2026-12-22' });
+    assert.deepStrictEqual((await get(boss)).body.refresh, { at: '2026-12-22T09:00:05Z', ok: false, error: 'Vista refused the login.' }, 'a night that failed is passed on');
     await h.records.items.upsert({ id: 'dashboard-refresh', ownerId: '__shared__', type: 'dashboard_refresh', at: '2026-12-23T09:00:05Z', ok: true, error: 'stale text', asOf: '2026-12-23' });
     assert.deepStrictEqual((await get(boss)).body.refresh, { at: '2026-12-23T09:00:05Z', ok: true, error: '' });
   });

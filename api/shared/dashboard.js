@@ -310,7 +310,7 @@ function projects(f, scope, links) {
       { label: 'Yellow jobs', value: yellow.length, fmt: 'num', status: yellow.length ? 'yellow' : undefined },
     ],
     table: Object.assign({ title: 'Active jobs: red and yellow first, then the newest', limit: R.show, all: 'Show all ' + jobs.length + ' jobs' },
-      jobs.some(linkOf) ? { lead: typeof links === 'string' ? 'Tap a job\'s name to open the project budgets and job cost page in the database.' : 'Tap a job\'s name to open it in the database.' } : {}, {
+      jobs.some(linkOf) ? { lead: typeof links === 'string' ? 'Tap a job\'s name to open the project budgets and job cost page in Clue.' : 'Tap a job\'s name to open it in Clue.' } : {}, {
       cols: [{ k: 'name', label: 'Job' }, { k: 'why', label: 'Why' }, { k: 'margin', label: 'Margin', fmt: 'pct' }, { k: 'orig', label: 'At bid', fmt: 'pct' }, { k: 'contract', label: 'Contract', fmt: 'usd' }, { k: 'cost', label: 'Cost to date', fmt: 'usd' }, { k: 'est', label: 'Estimate', fmt: 'usd' }, { k: 'billedPct', label: 'Billed', fmt: 'pct' }, { k: 'retain', label: 'Retention held', fmt: 'usd' }, { k: 'start', label: 'Started', fmt: 'month' }, { k: 'pm', label: 'PM' }],
       rows: jobs.map((j) => Object.assign({}, j, { name: j.job + ' ' + j.name }, linkOf(j) ? { link: linkOf(j) } : {})) }),
     alerts: red.concat(yellow).map((j) => ({ sev: j.status, text: j.name + ' (' + j.job + ')', detail: j.why.charAt(0).toUpperCase() + j.why.slice(1) + '.' })),
@@ -455,24 +455,24 @@ function equipment(f, scope, cur, hours) {
   const type = (u) => names[u.cat] || u.cat || 'Other', byCat = new Map();
   mine.forEach((u) => { const k = type(u); if (!byCat.has(k)) byCat.set(k, []); byCat.get(k).push(u); });
   const cats = [...byCat].map(([name, list]) => { const h = hrs(m3, list), idle = list.filter((u) => !(u.h90 > 0)).length; return { name, units: list.length, idle, hrs90: h, per: div(h, list.length * 3), util: div(h, list.length * days * R.day), status: idle >= Math.max(2, list.length / 2) ? 'yellow' : undefined }; }).sort((a, b) => b.units - a.units || a.name.localeCompare(b.name));
-  const line = (u) => ({ name: u.unit + ' ' + u.name, type: type(u), last: u.last || '', from: u.src === 'db' ? 'the database' : 'accounting' });
+  const line = (u) => ({ name: u.unit + ' ' + u.name, type: type(u), last: u.last || '', from: u.src === 'db' ? 'Clue' : 'Vista' });
   const tables = [];
   if (still.length) tables.push({ title: 'No hours in 90 days', cols: [{ k: 'name', label: 'Machine' }, { k: 'type', label: 'Type' }, { k: 'last', label: 'Last day with hours', fmt: 'date' }, { k: 'from', label: 'Hours from' }], rows: still.map(line),
     note: 'A dash under Last day with hours means none on record in the last 13 months.' });
-  if (quiet.length) tables.push({ title: 'Machines on accounting hours', lead: many(quiet.length, 'machine sends', 'machines send') + ' no hours to the database, so the hours charged to jobs in the accounting system are used for ' + (quiet.length === 1 ? 'it' : 'them') + '. Those are posted once a month.',
-    cols: [{ k: 'name', label: 'Machine' }, { k: 'type', label: 'Type' }, { k: 'why', label: 'Why' }], rows: quiet.map((u) => Object.assign(line(u), { why: u.found ? 'In the database, but no hours from it in 13 months' : 'Not found in the database by unit number or serial number' })) });
+  if (quiet.length) tables.push({ title: 'Machines on Vista hours', lead: many(quiet.length, 'machine sends', 'machines send') + ' no hours to Clue, so the hours charged to jobs in Vista are used for ' + (quiet.length === 1 ? 'it' : 'them') + '. Those are posted once a month.',
+    cols: [{ k: 'name', label: 'Machine' }, { k: 'type', label: 'Type' }, { k: 'why', label: 'Why' }], rows: quiet.map((u) => Object.assign(line(u), { why: u.found ? 'In Clue, but no hours from it in 13 months' : 'Not found in Clue by unit number or serial number' })) });
   return {
     key: 'equipment', title: 'Equipment utilization', status, value: util, fmt: 'pct', sub: 'Of available hours worked, last 3 months', why,
     how: 'Hours each owned heavy machine ran, against ' + R.day + ' hours a working day for every machine. Red: under ' + pct(R.utilRed) + ', or hours ' + pct(R.dropRed) + ' below the 12-month average. Yellow: under ' + pct(R.utilYellow) + ', or ' + pct(R.dropYellow) + ' below.',
-    note: 'Hours are the engine-running hours the database records for each machine every day' + (hours && hours.day ? ', through ' + dayName(hours.day) : '') + '. A machine is counted in the state of its division in the database.' +
+    note: 'Hours are the engine-running hours Clue records for each machine every day' + (hours && hours.day ? ', through ' + dayName(hours.day) : '') + '. A machine is counted in the state of its division in Clue.' +
       (anyState ? '' : ' No machine has a division yet, so only the company view counts machines.') + (loose ? ' ' + many(loose, 'machine has', 'machines have') + ' no division there and ' + (loose === 1 ? 'is' : 'are') + ' counted for the company only.' : ''),
     metrics: [
       { label: 'Machine hours, last 3 months', value: h3, fmt: 'num', hint: 'monthly average over 12 months ' + count(h12 / 12) },
-      { label: 'Owned heavy machines', value: units, fmt: 'num', hint: loose ? loose + ' with no division in the database' : '' },
+      { label: 'Owned heavy machines', value: units, fmt: 'num', hint: loose ? loose + ' with no division in Clue' : '' },
       { label: 'No hours in 90 days', value: still.length, fmt: 'num', status: units && still.length / units > 0.25 ? 'yellow' : undefined },
       { label: 'Hours per machine per month', value: div(h3, units * 3), fmt: 'num' },
       { label: 'Idling, share of running hours', value: idling, fmt: 'pct', hint: 'engine running, machine not working; last 3 months' },
-      { label: 'Machines sending hours', value: sends.length + ' of ' + units, fmt: 'text', hint: quiet.length ? 'the other ' + quiet.length + ' use accounting\'s monthly hours' : 'every machine reports to the database' },
+      { label: 'Machines sending hours', value: sends.length + ' of ' + units, fmt: 'text', hint: quiet.length ? 'the other ' + quiet.length + ' use Vista\'s monthly hours' : 'every machine reports to Clue' },
     ],
     chart: { title: 'Machine hours by month', fmt: 'num', series: [{ name: 'Hours', points: m12.concat([cur]).map((m) => ({ m, v: hrs([m]) })) }] },
     table: { title: 'By type of machine, last 3 months', cols: [{ k: 'name', label: 'Type' }, { k: 'units', label: 'Machines', fmt: 'num' }, { k: 'idle', label: 'Idle 90 days', fmt: 'num' }, { k: 'hrs90', label: 'Hours', fmt: 'num' }, { k: 'per', label: 'Per machine / month', fmt: 'num' }, { k: 'util', label: 'Utilization', fmt: 'pct' }], rows: cats },
@@ -502,7 +502,7 @@ function equipmentTotals(f, scope, cur) {
   return {
     key: 'equipment', title: 'Equipment utilization', status, value: all ? util : h3, fmt: all ? 'pct' : 'num', sub: all ? 'Of available hours worked, last 3 months' : 'Machine hours on this state\'s jobs, last 3 months', why,
     how: 'Hours charged to jobs by owned heavy equipment, against ' + R.day + ' hours a working day for every machine. Red: under ' + pct(R.utilRed) + ', or hours ' + pct(R.dropRed) + ' below the 12-month average. Yellow: under ' + pct(R.utilYellow) + ', or ' + pct(R.dropYellow) + ' below.',
-    note: 'These are the hours charged to jobs in the accounting system, posted once a month. The machines\' own daily hours and each machine\'s state come from the database and have not been read yet: tap Update now.' + (all ? '' : ' Until then a state shows the hours on its jobs and nothing per machine.'),
+    note: 'These are the hours charged to jobs in Vista, posted once a month. The machines\' own daily hours and each machine\'s state come from Clue and have not been read yet: tap Update now.' + (all ? '' : ' Until then a state shows the hours on its jobs and nothing per machine.'),
     metrics: [{ label: 'Machine hours, last 3 months', value: h3, fmt: 'num', hint: 'monthly average over 12 months ' + count(h12 / 12) }].concat(all ? [
       { label: 'Owned heavy machines', value: units, fmt: 'num' },
       { label: 'No hours in 90 days', value: idle, fmt: 'num', status: units && idle / units > 0.25 ? 'yellow' : undefined },

@@ -84,7 +84,7 @@ function applyPeople(doc, users, now, by) {
   Object.keys(twins).forEach((k) => {
     if (twins[k].length < 2) return;
     twins[k].forEach((r) => { r.skip = true; });
-    out.unsure.push({ name: twins[k][0].name, why: twins[k].length + ' people in the database have this name' });
+    out.unsure.push({ name: twins[k][0].name, why: twins[k].length + ' people in Clue have this name' });
   });
   left().filter((r) => !r.skip).forEach((r) => claim(r, list.find((op) => !claimed.has(op) && nameKey(op.name) === nameKey(r.name))));
   // the looser match: only when exactly one person in Clue fits the one on the list, and

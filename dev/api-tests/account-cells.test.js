@@ -34,7 +34,7 @@ const patch = (who, body) => h.call('users', who, { method: 'PATCH', body });
     const p = planCells([acct('a', 'Bo Boss Jr'), acct('b', 'Bo Boss III'), acct('c', 'Kit Twin'), acct('d', 'No Body'), acct('e', 'Max Short')], [
       person('Bo', 'Boss', '+12145550102'), person('Kit', 'Twin', '+12145550103'), person('Kit', 'Twin', '+12145550104'), person('Max', 'Short', '555-0100', { jobTitle: 'Other' })]);
     assert.deepStrictEqual(p.found, []);
-    assert.deepStrictEqual(p.missing.map((m) => [m.name, m.why]), [['Bo Boss III', 'more than one person could be them'], ['Bo Boss Jr', 'more than one person could be them'], ['Kit Twin', 'more than one person could be them'], ['Max Short', 'no cell number in the database'], ['No Body', 'not found in the database']]);
+    assert.deepStrictEqual(p.missing.map((m) => [m.name, m.why]), [['Bo Boss III', 'more than one person could be them'], ['Bo Boss Jr', 'more than one person could be them'], ['Kit Twin', 'more than one person could be them'], ['Max Short', 'no cell number in Clue'], ['No Body', 'not found in Clue']]);
   });
   await ok('people gone from Clue, disabled accounts and shared addresses are left out', async () => {
     const p = planCells([acct('a', 'Ann Office'), acct('b', 'Old Hand', { role: 'disabled' }), acct('c', 'Cy Field')], [

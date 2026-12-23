@@ -85,7 +85,7 @@ async function refreshHours(records, day, opts) {
     return { ok: false, error };
   };
   const facts = await readDoc(records, D.DOC_ID), eqU = (facts && facts.facts && facts.facts.eqU) || [];
-  if (!eqU.length) return { ok: false, error: 'The accounting figures do not list the machines one by one yet. Tap Update now, then open the dashboard again.' };
+  if (!eqU.length) return { ok: false, error: 'The figures from Vista do not list the machines one by one yet. Tap Update now, then open the dashboard again.' };
   const assets = await read('equipment', 'idEquipment', 'equipment', 500);
   if (assets.error) return fail(assets.error);
   const { matched, missed } = matchUnits(eqU, assets.rows);

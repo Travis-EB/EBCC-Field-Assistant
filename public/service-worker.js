@@ -2,7 +2,7 @@
  * Offline-first app shell. Never caches /api/ or /.auth/ (identity + data must be live).
  * Bump CACHE_VERSION on any shell change to force clients to refresh.
  */
-const CACHE_VERSION = 'ebcc-shell-v198';
+const CACHE_VERSION = 'ebcc-shell-v199';
 const LINK_CACHE = 'ebcc-link';   // the job a tapped notification is about, until the page opens it
 const SHELL = [
   '/',

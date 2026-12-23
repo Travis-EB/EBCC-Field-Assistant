@@ -165,11 +165,11 @@ const fin = (f, scope, goals) => area(view(f, scope, { goals }), 'financial');
     assert.strictEqual(t.rows[t.rows.length - 1].job, '25-902-02', 'the oldest start is last');
     assert.deepStrictEqual([t.limit, t.all, t.rows.length], [10, 'Show all 16 jobs', 16]);
     assert.ok(t.cols.some((c) => c.k === 'retain' && c.label === 'Retention held') && t.rows[0].retain === 200000);
-    assert.deepStrictEqual([t.rows[0].link, t.rows[1].link], ['https://example.com/projects/77', undefined], 'a job links to the database when its address is known');
-    assert.ok(/open it in the database/.test(t.lead));
+    assert.deepStrictEqual([t.rows[0].link, t.rows[1].link], ['https://example.com/projects/77', undefined], 'a job links to Clue when its address is known');
+    assert.ok(/open it in Clue/.test(t.lead));
     // one address for every job (the budgets page), which is what the live site passes; no address, no links and no line about them
     const all = area(view(f, 'ALL', { links: 'https://example.com/budgets' }), 'projects').table, none = area(view(f), 'projects').table;
-    assert.ok(all.rows.length === 16 && all.rows.every((r) => r.link === 'https://example.com/budgets') && /project budgets and job cost page in the database/.test(all.lead));
+    assert.ok(all.rows.length === 16 && all.rows.every((r) => r.link === 'https://example.com/budgets') && /project budgets and job cost page in Clue/.test(all.lead));
     assert.ok(none.rows.every((r) => r.link === undefined) && !('lead' in none));
     assert.deepStrictEqual([all.title, all.limit, all.all, all.cols.length], [t.title, 10, 'Show all 16 jobs', t.cols.length]);
   });
@@ -187,16 +187,16 @@ const fin = (f, scope, goals) => area(view(f, scope, { goals }), 'financial');
     assert.strictEqual(area(view(sample(), 'ALL', { safety: [jha, Object.assign({}, near, { types: ['Near Miss', 'Property Damage'] })] }), 'safety').status, 'yellow');
     assert.strictEqual(area(view(sample(), 'ALL', { safety: [jha, Object.assign({}, near, { types: ['Injury'] })] }), 'safety').status, 'red');
   });
-  await ok('Equipment: a machine is in the state of its division, on the database\'s hours, with accounting hours for one that sends none', () => {
+  await ok('Equipment: a machine is in the state of its division, on Clue\'s hours, with Vista hours for one that sends none', () => {
     const hours = sample.hours(), all = area(view(sample(), 'ALL', { hours }), 'equipment');
-    assert.deepStrictEqual([metric(all, 'Owned heavy machines').value, metric(all, 'Owned heavy machines').hint, metric(all, 'Machines sending hours').value], [11, '1 with no division in the database', '7 of 11']);
+    assert.deepStrictEqual([metric(all, 'Owned heavy machines').value, metric(all, 'Owned heavy machines').hint, metric(all, 'Machines sending hours').value], [11, '1 with no division in Clue', '7 of 11']);
     // the seven that send hours run 1.3 times what jobs are charged; the others have no hours either way
     const run = [75, 117, 130, 125, 133, 120, 110].map((h) => Math.round(h * 1.3)), h3 = 3 * run.reduce((a, b) => a + b, 0);
     assert.strictEqual(metric(all, 'Machine hours, last 3 months').value, h3);
     assert.strictEqual(all.value, h3 / (11 * (22 + 22 + 21) * 8), 'against 8 hours a working day for every machine');
     assert.ok(Math.abs(metric(all, 'Idling, share of running hours').value - 0.2) < 0.01);
     assert.strictEqual(metric(all, 'No hours in 90 days').value, 4);
-    const quiet = all.tables.find((t) => t.title === 'Machines on accounting hours');
+    const quiet = all.tables.find((t) => t.title === 'Machines on Vista hours');
     assert.deepStrictEqual(quiet.rows.map((r) => [r.name, /^Not found/.test(r.why)]), [['657-9005 SCRAPER', false], ['657-9006 SCRAPER', false], ['657-9007 SCRAPER', false], ['D8-9011 DOZER', true]]);
     assert.ok(/through Dec 21, 2026/.test(all.note));
     // a state counts the machines whose division is that state: every fourth one is in California
@@ -206,16 +206,16 @@ const fin = (f, scope, goals) => area(view(f, scope, { goals }), 'financial');
     assert.deepStrictEqual(ca.table.rows.map((r) => [r.name, r.units]), [['Blades - 772', 1], ['Scrapers - 657', 1]]);
     assert.ok(tx.why.every((w) => !/fleet/i.test(w)));
   });
-  await ok('Equipment: before the database\'s hours are read, the accounting hours stand in and a state shows hours only', () => {
+  await ok('Equipment: before Clue\'s hours are read, the Vista hours stand in and a state shows hours only', () => {
     const all = area(view(sample()), 'equipment');
     assert.deepStrictEqual([metric(all, 'Machines sending hours').value, metric(all, 'Machine hours, last 3 months').value], ['0 of 11', 3 * (75 + 117 + 130 + 125 + 133 + 120 + 110)]);
     const tx = area(view(sample(), 'TX'), 'equipment');
     assert.deepStrictEqual([tx.fmt, tx.sub, tx.metrics.length, tx.table], ['num', 'Machine hours on this state\'s jobs, last 3 months', 1, null]);
     assert.ok(/have not been read yet: tap Update now/.test(tx.note));
-    // while the year is still being read in pieces, the database's hours are not used yet (the divisions are)
+    // while the year is still being read in pieces, Clue's hours are not used yet (the divisions are)
     const part = sample.hours(); part.hist = '2026-10';
     const half = area(view(sample(), 'ALL', { hours: part }), 'equipment');
-    assert.deepStrictEqual([metric(half, 'Machines sending hours').value, metric(half, 'Owned heavy machines').hint], ['0 of 11', '1 with no division in the database']);
+    assert.deepStrictEqual([metric(half, 'Machines sending hours').value, metric(half, 'Owned heavy machines').hint], ['0 of 11', '1 with no division in Clue']);
     assert.strictEqual(metric(area(view(sample(), 'CA', { hours: part }), 'equipment'), 'Owned heavy machines').value, 2);
     // figures from before machines came one by one: the old totals
     const old = sample(); delete old.eqU; old.v = 1;

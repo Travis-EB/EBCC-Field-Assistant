@@ -2788,7 +2788,7 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     </div>
     <div class="admin-only jb-clue" id="aj-fleet" style="display:none">
       <div style="display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center">
-        <button type="button" class="btn" id="aj-fleet-get">Sync equipment from the database</button>
+        <button type="button" class="btn" id="aj-fleet-get">Sync equipment from Clue</button>
         <button type="button" class="btn btn-primary" id="aj-fleet-save" style="display:none">Save the list</button>
         <button type="button" class="btn" id="aj-fleet-cancel" style="display:none">Cancel</button>
         <span class="jb-clue-hint" id="aj-fleet-hint"></span>
@@ -3091,10 +3091,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
       <div id="abc-form-msg" style="font-size:12.5px;font-weight:600;color:var(--red);min-height:16px;margin-top:6px"></div>
     </div>
     <div class="ewt-section aj-form" id="abc-clue">
-      <h3>Get people from the database</h3>
-      <div class="ewt-hint">Brings in foremen, grade checkers, operators and anyone with “GPS” in their job title. You see every change before anything is saved. New people come in not rated, ratings stay as they are, and nothing in the database changes. Foremen are kept for the Schedule and the contact cards; they don’t show on this tab. It also fills in the cell number and job title of everyone with an app account; they show in Manage Users.</div>
+      <h3>Get people from Clue</h3>
+      <div class="ewt-hint">Brings in foremen, grade checkers, operators and anyone with “GPS” in their job title. You see every change before anything is saved. New people come in not rated, ratings stay as they are, and nothing in Clue changes. Foremen are kept for the Schedule and the contact cards; they don’t show on this tab. It also fills in the cell number and job title of everyone with an app account; they show in Manage Users.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
-        <button type="button" class="btn btn-primary" id="abc-clue-get">Get people from the database</button>
+        <button type="button" class="btn btn-primary" id="abc-clue-get">Get people from Clue</button>
         <button type="button" class="btn btn-primary" id="abc-clue-save" style="display:none">Import</button>
         <button type="button" class="btn" id="abc-clue-cancel" style="display:none">Cancel</button>
       </div>
@@ -4018,10 +4018,10 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
     </div>
     <div class="admin-only jb-clue" id="jb-clue" style="display:none">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button type="button" class="btn" id="jb-clue-get">Sync projects from the database</button>
+        <button type="button" class="btn" id="jb-clue-get">Sync projects from Clue</button>
         <button type="button" class="btn btn-primary" id="jb-clue-save" style="display:none"></button>
         <button type="button" class="btn" id="jb-clue-cancel" style="display:none">Cancel</button>
-        <span class="jb-clue-hint">Matched by job number, so nothing is added twice. You see every change before it is saved, and nothing in the database changes.</span>
+        <span class="jb-clue-hint">Matched by job number, so nothing is added twice. You see every change before it is saved, and nothing in Clue changes.</span>
       </div>
       <div id="jb-clue-out" class="abc-import-out" aria-live="polite"></div>
     </div>
@@ -9201,7 +9201,7 @@ function jbLoadProjects() {
 // colour, the reasons, and the detail behind each. The server decides who may see it and
 // what is red or yellow (api/shared/dashboard.js); this only draws it.
 // "Update now" asks for fresh accounting figures (they arrive a few minutes later: the page
-// looks again every 15 seconds while it waits). Machine hours come from the database: when
+// looks again every 15 seconds while it waits). Machine hours come from Clue: when
 // the ones the server holds are old, the page asks it to read them again, in the background.
 (function () {
   const $ = id => document.getElementById(id);
@@ -9351,12 +9351,12 @@ function jbLoadProjects() {
     const old = v.asOf ? Math.round((Date.now() - Date.parse(v.asOf)) / 86400000) : 0, late = old > 2;
     const failed = v.refresh && !v.refresh.ok ? '<div><b class="is-old">The last update did not work' + (v.hasFacts ? ', so these are the last good figures' : '') + '.</b> ' + escHTML(v.refresh.error || '') + '</div>' : '';
     const thin = v.hasFacts && v.v < 2 ? '<div><b class="is-old">Some parts of the dashboard are waiting for new figures.</b> Tap Update now.</div>' : '';
-    const hoursBad = v.hours && v.hours.error ? '<div><b class="is-old">Machine hours could not be read from the database' + (v.hours.day ? ', so they are as of ' + escHTML(day(v.hours.day)) : '') + '.</b> ' + escHTML(v.hours.error) + '</div>' : '';
+    const hoursBad = v.hours && v.hours.error ? '<div><b class="is-old">Machine hours could not be read from Clue' + (v.hours.day ? ', so they are as of ' + escHTML(day(v.hours.day)) : '') + '.</b> ' + escHTML(v.hours.error) + '</div>' : '';
     const update = !v.canUpdate ? '' : '<div class="dash-update">' + (v.asked
       ? '<button type="button" class="btn aj-mini" disabled>Updating\u2026</button><span>Asked for ' + escHTML(when(v.asked.at)) + (v.asked.by ? ' by ' + escHTML(v.asked.by) : '') + '. New figures take a few minutes; this page shows them when they are in.</span>'
       : '<button type="button" class="btn aj-mini" id="dash-update">Update now</button><span id="dash-update-msg">' + escHTML(updateMsg) + '</span>') + '</div>';
-    $('dash-asof').innerHTML = (v.hasFacts ? 'Accounting figures updated <b' + (late ? ' class="is-old"' : '') + '>' + escHTML(when(v.loadedAt) || day(v.asOf)) + '</b>' + (late ? ' <b class="is-old">(' + old + ' days old)</b>' : '') + '. Safety is live.'
-      : '<b class="is-old">The accounting figures have not been loaded yet.</b> Safety is live.') + failed + thin + hoursBad + update;
+    $('dash-asof').innerHTML = (v.hasFacts ? 'Vista figures updated <b' + (late ? ' class="is-old"' : '') + '>' + escHTML(when(v.loadedAt) || day(v.asOf)) + '</b>' + (late ? ' <b class="is-old">(' + old + ' days old)</b>' : '') + '. Safety is live.'
+      : '<b class="is-old">The Vista figures have not been loaded yet.</b> Safety is live.') + failed + thin + hoursBad + update;
     const o = v.overall;
     $('dash-pills').innerHTML = [['red', o.red], ['yellow', o.yellow], ['green', o.green]].map(x => '<span class="dash-pill s-' + x[0] + '"><i class="dash-dot"></i>' + x[1] + ' ' + x[0] + '</span>').join('');
     const a = openKey && v.areas.find(x => x.key === openKey);
@@ -9449,14 +9449,14 @@ function jbLoadProjects() {
   const preview = (j, lead) => {
     const p = j.clue, l = p.left, any = p.add.length || p.changed.length || p.gone.length;
     const others = l.other.reduce((n, x) => n + x.n, 0);
-    show((lead || '') + '<div style="margin-top:10px">' + (p.found ? '<b>The database has ' + many(p.found, 'Off-road / Heavy machine') + '.</b> ' : '<b>The database has no Off-road / Heavy machines.</b> ') +
-      (any ? 'Nothing is saved yet. ' + [p.add.length ? p.add.length + ' new' : '', p.changed.length ? p.changed.length + ' changed' : '', p.gone.length ? p.gone.length + ' no longer in the database' : '', p.same ? p.same + ' the same' : ''].filter(Boolean).join(', ') + '.'
+    show((lead || '') + '<div style="margin-top:10px">' + (p.found ? '<b>Clue has ' + many(p.found, 'Off-road / Heavy machine') + '.</b> ' : '<b>Clue has no Off-road / Heavy machines.</b> ') +
+      (any ? 'Nothing is saved yet. ' + [p.add.length ? p.add.length + ' new' : '', p.changed.length ? p.changed.length + ' changed' : '', p.gone.length ? p.gone.length + ' no longer in Clue' : '', p.same ? p.same + ' the same' : ''].filter(Boolean).join(', ') + '.'
         : 'The list here already matches.') + '</div>' +
-      fold('New', p.add, unit) + fold('Changed in the database', p.changed, unit) +
-      fold('No longer in the database: comes off the list, stays on any schedule it is on', p.gone, unit) +
-      fold('Other asset types in the database: left out', l.other, x => escHTML(x.type) + ' · ' + x.n) +
-      (l.doubles || l.unused ? '<div style="margin-top:8px;color:var(--gray)">Also left out: ' + [l.doubles ? many(l.doubles, 'double') + ' the database has merged' : '', l.unused ? l.unused + ' with no name or named DO NOT USE' : ''].filter(Boolean).join(', ') + '.</div>' : '') +
-      (!p.found && others ? bad('None of the database\u2019s ' + many(others, 'asset') + ' has the type Off-road / Heavy, so nothing can be saved. The types it does have are listed above.') : ''),
+      fold('New', p.add, unit) + fold('Changed in Clue', p.changed, unit) +
+      fold('No longer in Clue: comes off the list, stays on any schedule it is on', p.gone, unit) +
+      fold('Other asset types in Clue: left out', l.other, x => escHTML(x.type) + ' · ' + x.n) +
+      (l.doubles || l.unused ? '<div style="margin-top:8px;color:var(--gray)">Also left out: ' + [l.doubles ? many(l.doubles, 'double') + ' Clue has merged' : '', l.unused ? l.unused + ' with no name or named DO NOT USE' : ''].filter(Boolean).join(', ') + '.</div>' : '') +
+      (!p.found && others ? bad('None of Clue\u2019s ' + many(others, 'asset') + ' has the type Off-road / Heavy, so nothing can be saved. The types it does have are listed above.') : ''),
       any && p.found ? j.sig : '');
   };
   const ask = body => {
@@ -9469,12 +9469,12 @@ function jbLoadProjects() {
     }).catch(e => { show(bad(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); return null; })
       .then(j => { btns.forEach(b => { b.disabled = false; }); return j; });
   };
-  el('get').addEventListener('click', () => { el('out').textContent = 'Reading the database…'; ask({ dryRun: true }).then(j => { if (j) preview(j); }); });
+  el('get').addEventListener('click', () => { el('out').textContent = 'Reading Clue…'; ask({ dryRun: true }).then(j => { if (j) preview(j); }); });
   el('cancel').addEventListener('click', () => show(''));
   el('save').addEventListener('click', () => {
     ask({ sig }).then(j => {
       if (!j) return;
-      if (j.stale) { preview(j, bad('The database changed since this preview, so nothing was saved. Here is the new one.')); return; }
+      if (j.stale) { preview(j, bad('Clue changed since this preview, so nothing was saved. Here is the new one.')); return; }
       const d = j.done;
       show('<div style="margin-top:10px"><b>Saved:</b> ' + many((j.equipment || []).length, 'machine') + ' on the list' + (d.added || d.removed || d.changed ? ' (' + [d.added ? d.added + ' new' : '', d.changed ? d.changed + ' changed' : '', d.removed ? d.removed + ' taken off' : ''].filter(Boolean).join(', ') + ')' : '') + '. No schedule was changed.</div>');
       ajAdoptFleet(j);
@@ -9514,11 +9514,11 @@ let jbSort = 'code';
     show((lead || '') + '<div style="margin-top:10px">' + (any ? 'Nothing is saved yet. ' : '<b>Nothing to sync.</b> ') + p.same + ' project' + (p.same === 1 ? '' : 's') + ' already match' + (p.same === 1 ? 'es' : '') + '.</div>' +
       picks('add', 'New projects', p.add, place, true) +
       picks('yard', 'Shops and yards', yards, place, false) +
-      picks('rename', 'Different name in the database', p.rename, x => '<b>' + escHTML(x.name) + '</b><small>' + escHTML(x.code + ' · now ' + x.was) + '</small>', false) +
+      picks('rename', 'Different name in Clue', p.rename, x => '<b>' + escHTML(x.name) + '</b><small>' + escHTML(x.code + ' · now ' + x.was) + '</small>', false) +
       fold('State filled in', p.states, x => row(x) + ' · ' + ST[x.state]) +
-      fold('Closed in the database, still in the app: not changed', p.closedHere, row) +
+      fold('Closed in Clue, still in the app: not changed', p.closedHere, row) +
       fold('Deleted in the app: not brought back', p.deleted, row) +
-      fold('Same job number on more than one project in the database: the latest is used', p.twice, x => '<b>' + escHTML(x.code) + '</b> · ' + escHTML(x.names.join(' / '))) +
+      fold('Same job number on more than one project in Clue: the latest is used', p.twice, x => '<b>' + escHTML(x.code) + '</b> · ' + escHTML(x.names.join(' / '))) +
       fold('No job number like 26-300-03: left out', l.noNumber, x => escHTML(x)) +
       (l.closed || l.yards ? '<div style="margin-top:8px;color:var(--gray)">Also left out: ' + [l.closed ? l.closed + ' closed' : '', l.yards ? l.yards + ' shop' + (l.yards === 1 ? '' : 's') + ' or yards with no job number' : ''].filter(Boolean).join(', ') + '.</div>' : ''), any ? j.sig : '');
   };
@@ -9533,7 +9533,7 @@ let jbSort = 'code';
     }).catch(e => { show(bad(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); return null; })
       .then(j => { btns.forEach(b => { b.disabled = false; }); return j; });
   };
-  el('get').addEventListener('click', () => { el('out').textContent = 'Reading the database…'; ask({ dryRun: true }).then(j => { if (j) preview(j); }); });
+  el('get').addEventListener('click', () => { el('out').textContent = 'Reading Clue…'; ask({ dryRun: true }).then(j => { if (j) preview(j); }); });
   el('cancel').addEventListener('click', () => show(''));
   el('out').addEventListener('change', e => { if (e.target.type === 'checkbox') count(); });
   el('out').addEventListener('click', e => {
@@ -9544,7 +9544,7 @@ let jbSort = 'code';
   el('save').addEventListener('click', () => {
     ask({ sig, add: ticked('add').concat(ticked('yard')), rename: ticked('rename') }).then(j => {
       if (!j) return;
-      if (j.stale) { preview(j, bad('The database or the project list changed since this preview, so nothing was saved. Here is the new one.')); return; }
+      if (j.stale) { preview(j, bad('Clue or the project list changed since this preview, so nothing was saved. Here is the new one.')); return; }
       const d = j.done;
       show('<div style="margin-top:10px"><b>Saved:</b> ' + d.added + ' new project' + (d.added === 1 ? '' : 's') + (d.renamed ? ', ' + d.renamed + ' renamed' : '') + (d.states ? ', ' + d.states + ' state' + (d.states === 1 ? '' : 's') + ' filled in' : '') + '.</div>');
       jbLoadProjects();
@@ -12444,8 +12444,8 @@ function ajFleetUnit(unit) { const k = ajUnitKey(unit); return k ? (AJ_FLEET || 
 function ajFleetHint() {
   const el = document.getElementById('aj-fleet-hint'); if (!el) return;
   const n = (AJ_FLEET || []).length, at = AJ_FLEET_META.syncedAt;
-  el.textContent = (at ? n + ' machine' + (n === 1 ? '' : 's') + ' from the database, synced ' + new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (AJ_FLEET_META.syncedBy ? ' by ' + AJ_FLEET_META.syncedBy : '') + '. '
-    : 'Not synced yet. ') + 'These are the machines offered when one is added to a schedule: the database\u2019s Off-road / Heavy assets. Schedules already made and the rates on tickets are not changed, and nothing in the database changes.';
+  el.textContent = (at ? n + ' machine' + (n === 1 ? '' : 's') + ' from Clue, synced ' + new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (AJ_FLEET_META.syncedBy ? ' by ' + AJ_FLEET_META.syncedBy : '') + '. '
+    : 'Not synced yet. ') + 'These are the machines offered when one is added to a schedule: Clue\u2019s Off-road / Heavy assets. Schedules already made and the rates on tickets are not changed, and nothing in Clue changes.';
 }
 ajFleetHint();
 // The unit box: Clue's unit numbers, only those of the machine in the name box once that
@@ -12479,7 +12479,7 @@ function ajFleetFollowUnit(e) {
   if (inName) unit.value = u.no;
   if (name.value.trim() !== u.as) { name.value = u.as; ajFillUnits(); }
   document.getElementById('aj-qty').value = '1';
-  note.textContent = 'In the database: ' + [u.no, [u.year > 0 ? u.year : '', u.make, u.model].filter(Boolean).join(' '), u.type].filter(Boolean).join(' \u00b7 ');
+  note.textContent = 'In Clue: ' + [u.no, [u.year > 0 ? u.year : '', u.make, u.model].filter(Boolean).join(' '), u.type].filter(Boolean).join(' \u00b7 ');
 }
 
 // What goes on a job's schedule. Machines carry a unit count, people can be linked
@@ -13953,7 +13953,7 @@ function ajRenderContacts() {
       '</div>' +
     '</div>';
   const fmCard = fm ? card({ role: 'Foreman', name: fm.name, company: 'Earth Basics' + (fm.title && !/foreman/i.test(fm.title) ? ' · ' + fm.title : ''), phone: fm.phone, email: fm.email,
-    note: fm.phone ? '' : (admin ? 'No cell on file. On the ABC Personnel Program tab, get people from the database, or add ' + fm.name + ' by hand with the title Foreman and a cell.' : '') }) : '';
+    note: fm.phone ? '' : (admin ? 'No cell on file. On the ABC Personnel Program tab, get people from Clue, or add ' + fm.name + ' by hand with the title Foreman and a cell.' : '') }) : '';
   list.innerHTML = n ? fmCard + cs.map(card).join('')
     : '<div class="empty">' + (admin ? 'No contacts yet — tap Edit contacts, or put the project information sheet (PDF or Excel) in the job book’s Project Information folder.' : 'No contacts posted yet.') + '</div>';
   // What the sheet reader is doing, and which files it has read.
@@ -14108,8 +14108,8 @@ function ajFillNames(p) {
   dl.innerHTML = Array.from(names).sort(ajFleetSort).map(n => '<option value="' + escAttr(n) + '">').join('') +
     (fleet ? ajFleetFor(p).filter(u => u.no).sort((a, b) => ajFleetSort(a.no, b.no)).map(u => '<option value="' + escAttr(u.no) + '" label="' + escAttr(u.as) + '">').join('') : '');
   const k = AJ_KIND[ajKind];
-  document.getElementById('aj-name').placeholder = fleet ? 'Machine — pick from the database list, or type one' : k.name;
-  document.getElementById('aj-unit').placeholder = fleet ? 'Unit # (optional) — one machine from the database, e.g. ' + ((AJ_FLEET.find(u => u.no) || {}).no || '657-0111') : 'Unit # (optional) — a specific blade or dozer, e.g. 772-14';
+  document.getElementById('aj-name').placeholder = fleet ? 'Machine — pick from the Clue list, or type one' : k.name;
+  document.getElementById('aj-unit').placeholder = fleet ? 'Unit # (optional) — one machine from Clue, e.g. ' + ((AJ_FLEET.find(u => u.no) || {}).no || '657-0111') : 'Unit # (optional) — a specific blade or dozer, e.g. 772-14';
   document.getElementById('aj-note').placeholder = k.note;
   document.getElementById('aj-qty-wrap').style.display = ajKind === 'machine' ? '' : 'none';
   // People come from the operator list. Until that list has anyone on it, names are typed as before.
@@ -14998,7 +14998,7 @@ function abcRender() {
     }).join('');
   };
   list.innerHTML = !all.length
-    ? '<div class="empty">' + (admin ? 'Nobody on the list yet. Add people below, or get them from the database.' : 'The list has not been filled in yet.') + '</div>'
+    ? '<div class="empty">' + (admin ? 'Nobody on the list yet. Add people below, or get them from Clue.' : 'The list has not been filled in yet.') + '</div>'
     : roles.map(section).join('') || '<div class="empty">Nobody matches.</div>';
   document.getElementById('abc-meta').textContent = all.length ? all.length + ' on the list' + (AJ_OPS_META.importedAt ? ' · last import ' + ajFmt(ajIso(new Date(AJ_OPS_META.importedAt))) + (AJ_OPS_META.importedBy ? ' by ' + AJ_OPS_META.importedBy : '') : '') : '';
 }
@@ -15085,19 +15085,19 @@ function abcFormLoad(o) {
     const list = (title, xs, line, open) => xs.length ? '<details' + (open ? ' open' : '') + '><summary>' + title + ' (' + xs.length + ')</summary><ul>' + xs.map(x => '<li>' + line(x) + '</li>').join('') + '</ul></details>' : '';
     const titles = (xs) => xs.map(t => escHTML(t.title || 'No job title') + ' (' + t.n + ')').join(', ');
     const took = p.titles.filter(t => t.take), rest = p.titles.filter(t => !t.take);
-    return '<div>' + p.found + ' active ' + (p.found === 1 ? 'person' : 'people') + ' in the database with these job titles' + (took.length ? ': ' + titles(took) : '') + '.</div>' +
+    return '<div>' + p.found + ' active ' + (p.found === 1 ? 'person' : 'people') + ' in Clue with these job titles' + (took.length ? ': ' + titles(took) : '') + '.</div>' +
       (p.added.length + p.updated.length + p.off.length
         ? '<div style="margin-top:6px"><b>' + p.added.length + ' new</b>, <b>' + p.updated.length + ' updated</b>, <b>' + p.off.length + ' no longer active</b>, ' + p.unchanged + ' already the same. Nothing is saved yet.</div>'
-        : '<div style="margin-top:6px"><b>' + (cellsOf(p).found.length ? 'No changes to the list.' : 'Nothing to import.') + '</b> The list already matches the database.</div>') +
-      list('Cell numbers and job titles for app accounts: untick anyone to leave out', cellsOf(p).found, x => '<label><input type="checkbox" data-clue-acct="' + escAttr(x.id) + '" checked> <b>' + escHTML(x.name) + '</b> · ' + escHTML([x.phone, x.title].filter(Boolean).join(' · ')) + (x.as ? ' <b>(in the database as ' + escHTML(x.as) + ')</b>' : '') + '</label>', true) +
+        : '<div style="margin-top:6px"><b>' + (cellsOf(p).found.length ? 'No changes to the list.' : 'Nothing to import.') + '</b> The list already matches Clue.</div>') +
+      list('Cell numbers and job titles for app accounts: untick anyone to leave out', cellsOf(p).found, x => '<label><input type="checkbox" data-clue-acct="' + escAttr(x.id) + '" checked> <b>' + escHTML(x.name) + '</b> · ' + escHTML([x.phone, x.title].filter(Boolean).join(' · ')) + (x.as ? ' <b>(in Clue as ' + escHTML(x.as) + ')</b>' : '') + '</label>', true) +
       list('App accounts still without a cell: type it in Manage Users', cellsOf(p).missing, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.why), true) +
-      list('Typed in by hand, different in the database: staying as typed', cellsOf(p).kept, x => escHTML(x)) +
-      list('Project managers in the database', cellsOf(p).pms, x => '<b>' + escHTML(x.name) + '</b>' + (x.state ? ' · ' + clueStates[x.state] : '')) +
+      list('Typed in by hand, different in Clue: staying as typed', cellsOf(p).kept, x => escHTML(x)) +
+      list('Project managers in Clue', cellsOf(p).pms, x => '<b>' + escHTML(x.name) + '</b>' + (x.state ? ' · ' + clueStates[x.state] : '')) +
       list('New', p.added, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML([x.title, clueStates[x.state]].filter(Boolean).join(' · ')), true) +
-      list('Updated', p.updated, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.fields.join(', ')) + (x.as ? ' (in the database as ' + escHTML(x.as) + ')' : ''), true) +
-      list('No longer active in the database: will be marked inactive', p.off, x => '<b>' + escHTML(x.name) + '</b>', true) +
+      list('Updated', p.updated, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.fields.join(', ')) + (x.as ? ' (in Clue as ' + escHTML(x.as) + ')' : ''), true) +
+      list('No longer active in Clue: will be marked inactive', p.off, x => '<b>' + escHTML(x.name) + '</b>', true) +
       list('Not clear who is who: left out, add or fix by hand', p.unsure, x => '<b>' + escHTML(x.name) + '</b> · ' + escHTML(x.why), true) +
-      list('Active in the database, marked inactive here: staying inactive', p.keptOff, x => escHTML(x)) +
+      list('Active in Clue, marked inactive here: staying inactive', p.keptOff, x => escHTML(x)) +
       (rest.length ? '<details><summary>Job titles not brought in (' + rest.length + ')</summary><div>' + titles(rest) + '</div></details>' : '');
   };
   // body -> what the server answered, or null once the reason it did not has been shown
@@ -15120,7 +15120,7 @@ function abcFormLoad(o) {
     clueEl('save').textContent = 'Import ' + n + (n === 1 ? ' change' : ' changes'); clueEl('save').disabled = !n;
   });
   clueEl('get').addEventListener('click', () => {
-    clueEl('out').innerHTML = 'Reading the database…';
+    clueEl('out').innerHTML = 'Reading Clue…';
     clueAsk({ dryRun: true }).then(j => { if (j) cluePreview(j); });
   });
   clueEl('cancel').addEventListener('click', () => clueShow(''));
@@ -15128,7 +15128,7 @@ function abcFormLoad(o) {
     const accounts = clueTicked();
     clueAsk({ sig: clueSig, accounts }).then(j => {
       if (!j) return;
-      if (j.stale) { cluePreview(j, clueBad('The database or the list changed since this preview, so nothing was saved. Here is the new one.')); return; }
+      if (j.stale) { cluePreview(j, clueBad('Clue or the list changed since this preview, so nothing was saved. Here is the new one.')); return; }
       const p = j.clue;
       clueShow('<div><b>Imported:</b> ' + p.added.length + ' new, ' + p.updated.length + ' updated, ' + p.off.length + ' marked inactive' + (accounts.length ? ', ' + accounts.length + ' app account' + (accounts.length === 1 ? '' : 's') + ' filled in' : '') + '. New people start out not rated.</div>');
       ajAdoptOperators(j);
