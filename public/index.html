@@ -1029,6 +1029,13 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .dash-top .seg { margin: 0; min-width: min(100%, 330px); }
 .dash-asof { font-size: 12.5px; color: var(--gray); margin-top: 8px; line-height: 1.45; }
 .dash-asof b.is-old { color: var(--dash-yellow); }
+.dash-asof .dash-update { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.dash-asof .dash-update .btn { margin: 0; }
+.dash-table td a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+.dash-table td a:hover { text-decoration-color: currentColor; }
+.dash-legend i.ln { height: 0; border-top: 2px solid currentColor; border-radius: 0; width: 14px; vertical-align: 3px; }
+.dash-chart .ln { color: var(--dark, #23272e); }
+[data-theme="dark"] .dash-chart .ln, [data-theme="dark"] .dash-legend i.ln { color: #e5e7eb; }
 .dash-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .dash-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; font-weight: 650; background: var(--card, #fff); }
 .dash-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; background: var(--dash-none); }
@@ -1067,7 +1074,9 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
 .dash-h { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--gray); margin: 18px 0 6px; }
 .dash-chart svg { display: block; width: 100%; height: auto; }
 .dash-chart text { font-size: 10px; fill: var(--gray); font-family: inherit; }
-.dash-legend { display: flex; gap: 14px; font-size: 12px; color: var(--gray); margin-top: 4px; }
+.dash-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--gray); margin-top: 4px; }
+.dash-legend span { white-space: nowrap; }
+.dash-table td.f { white-space: nowrap; color: var(--gray); font-size: 12px; }
 .dash-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .dash-tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; }
 .dash-table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -3318,7 +3327,6 @@ button.aj-photo { padding: 0; cursor: pointer; font: inherit; display: block; wi
   </div>
   <div class="ewt-section" id="dash-detail" style="display:none"></div>
   <div class="dash-foot" id="dash-foot"></div>
-  <input type="file" id="dash-file" accept=".json,application/json" style="display:none">
 </section>
 
 <section class="tab-content active has-rail" id="tab-calculator">
@@ -9192,11 +9200,15 @@ function jbLoadProjects() {
 // One call (/api/dashboard?scope=) brings everything a scope shows: the areas with their
 // colour, the reasons, and the detail behind each. The server decides who may see it and
 // what is red or yellow (api/shared/dashboard.js); this only draws it.
+// "Update now" asks for fresh accounting figures (they arrive a few minutes later: the page
+// looks again every 15 seconds while it waits). Machine hours come from the database: when
+// the ones the server holds are old, the page asks it to read them again, in the background.
 (function () {
   const $ = id => document.getElementById(id);
   const WORD = { green: 'GREEN', yellow: 'YELLOW', red: 'RED', none: 'NO DATA' };
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   let scope = 'ALL', view = null, openKey = '', allAlerts = false, seq = 0, goalEdit = false;
+  let openRows = {}, waitTimer = 0, waits = 0, hoursBusy = false, hoursTries = 0, updateMsg = '';
   const money = v => { const a = Math.abs(v), s = v < 0 ? '\u2212' : ''; return s + '$' + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M' : a >= 1e4 ? Math.round(a / 1e3) + 'K' : Math.round(a).toLocaleString('en-US')); };
   const day = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? MON[+m[2] - 1] + ' ' + (+m[3]) + ', ' + m[1] : (d || ''); };
   function show(v, fmt) {
@@ -9217,7 +9229,8 @@ function jbLoadProjects() {
 
   function chart(c) {
     const W = 640, H = 190, L = 6, B = 22, T = 12, pts = c.series[0].points, n = pts.length, k = c.series.length;
-    const all = [].concat.apply([], c.series.map(s => s.points.map(p => p.v || 0)));
+    const line = c.line && c.line.points.some(p => p.v != null) ? c.line : null;
+    const all = [].concat.apply([], c.series.map(s => s.points.map(p => p.v || 0))).concat(line ? line.points.filter(p => p.v != null).map(p => p.v) : []);
     const max = Math.max(1, Math.max.apply(null, all)), min = Math.min(0, Math.min.apply(null, all)), span = max - min;
     const y = v => T + (H - T - B) * (max - v) / span, slot = (W - L * 2) / n, bw = Math.min(26, (slot - 6) / k);
     const col = ['var(--orange)', 'var(--dash-green)'];
@@ -9227,10 +9240,19 @@ function jbLoadProjects() {
       out += '<rect x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + (bw - 1.5).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + (v < 0 ? 'var(--dash-red)' : col[si]) + '"><title>' + escHTML(s.name + ', ' + show(p.m, 'month') + ': ' + show(v, c.fmt)) + '</title></rect>';
     }));
     out += '<line x1="' + L + '" x2="' + (W - L) + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" stroke="var(--border)"/>';
+    if (line) {
+      // the line runs through the middle of each month; a month it has no figure for breaks it
+      const at = (p, i) => (L + slot * i + slot / 2).toFixed(1) + ',' + y(p.v).toFixed(1);
+      let run = [];
+      const flush = () => { if (run.length > 1) out += '<polyline class="ln" points="' + run.join(' ') + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'; run = []; };
+      line.points.forEach((p, i) => { if (p.v == null) flush(); else run.push(at(p, i)); });
+      flush();
+      line.points.forEach((p, i) => { if (p.v != null) out += '<circle class="ln" cx="' + (L + slot * i + slot / 2).toFixed(1) + '" cy="' + y(p.v).toFixed(1) + '" r="3" fill="currentColor"><title>' + escHTML(line.name + ', ' + show(p.m, 'month') + ': ' + show(p.v, c.fmt)) + '</title></circle>'; });
+    }
     pts.forEach((p, i) => { out += '<text x="' + (L + slot * i + slot / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + MON[+p.m.slice(5, 7) - 1] + '</text>'; });
     out += '<text x="' + L + '" y="9">' + escHTML(show(max, c.fmt)) + '</text></svg>';
     return '<div class="dash-h">' + escHTML(c.title) + '</div><div class="dash-chart">' + out + '</div>' +
-      (k > 1 ? '<div class="dash-legend">' + c.series.map((s, i) => '<span><i style="background:' + col[i] + '"></i>' + escHTML(s.name) + '</span>').join('') + '</div>' : '');
+      (k > 1 || line ? '<div class="dash-legend">' + c.series.map((s, i) => '<span><i style="background:' + col[i] + '"></i>' + escHTML(s.name) + '</span>').join('') + (line ? '<span><i class="ln"></i>' + escHTML(line.name) + '</span>' : '') + '</div>' : '');
   }
   // Goal against actual, a pair of bars a year. Drawn at the width it is shown at, so the
   // years and amounts stay readable on a phone; a year with no actual yet has one bar.
@@ -9297,15 +9319,19 @@ function jbLoadProjects() {
       .then(r => r.json().catch(() => ({}))).then(j => { if (!j.ok) throw j.error || 'Could not save the goals.'; goalEdit = false; load(); })
       .catch(x => { if ($('dash-goal-save')) $('dash-goal-save').disabled = false; if ($('dash-goal-msg')) say(typeof x === 'string' ? x : 'Could not reach the app\'s server. Check your connection and try again.'); });
   }
-  function table(t) {
+  // key = what remembers that a long list was opened (the area and the list's title)
+  function table(t, key) {
     if (!t.rows.length) return '<div class="dash-h">' + escHTML(t.title) + '</div><div class="dash-note">Nothing to list.</div>';
+    const long = key && t.limit > 0 && t.rows.length > t.limit, rows = long && !openRows[key] ? t.rows.slice(0, t.limit) : t.rows;
+    const first = r => (/^https:\/\//.test(r.link || '') ? '<a href="' + escAttr(r.link) + '" target="_blank" rel="noopener">' : '');
     const numeric = c => c.fmt && c.fmt !== 'month' && c.fmt !== 'date' && c.fmt !== 'text';
     // a row that sums up other rows (dim) or the whole table (foot) leaves empty what it has no figure for
-    const cell = (r, c, i) => '<td class="' + (numeric(c) ? 'n' : c.k === 'why' ? 'w' : '') + '">' + (i === 0 && r.status ? dot(r.status) : '') + escHTML(r[c.k] === undefined && (r.dim || r.foot) ? '' : show(r[c.k], c.fmt)) + '</td>';
+    const cell = (r, c, i) => '<td class="' + (numeric(c) ? 'n' : c.k === 'why' ? 'w' : c.k === 'flag' ? 'f' : '') + '">' + (i === 0 && r.status ? dot(r.status) : '') + (i === 0 ? first(r) : '') + escHTML(r[c.k] === undefined && (r.dim || r.foot) ? '' : show(r[c.k], c.fmt)) + (i === 0 && first(r) ? '</a>' : '') + '</td>';
     return '<div class="dash-h">' + escHTML(t.title) + '</div>' + (t.lead ? '<div class="dash-lead">' + escHTML(t.lead) + '</div>' : '') + '<div class="dash-tablewrap"><table class="dash-table"><thead><tr>' +
       t.cols.map(c => '<th' + (numeric(c) ? ' class="n"' : '') + '>' + escHTML(c.label) + '</th>').join('') + '</tr></thead><tbody>' +
-      t.rows.map(r => '<tr' + (r.dim ? ' class="dim"' : '') + '>' + t.cols.map((c, i) => cell(r, c, i)).join('') + '</tr>').join('') +
+      rows.map(r => '<tr' + (r.dim ? ' class="dim"' : '') + '>' + t.cols.map((c, i) => cell(r, c, i)).join('') + '</tr>').join('') +
       '</tbody>' + ((t.foot || []).length ? '<tfoot>' + t.foot.map(r => '<tr>' + t.cols.map((c, i) => cell(Object.assign({ foot: true }, r), c, i)).join('') + '</tr>').join('') + '</tfoot>' : '') + '</table></div>' +
+      (long ? '<button type="button" class="aj-link dash-more" data-dash-rows="' + escAttr(key) + '">' + escHTML(openRows[key] ? 'Show the first ' + t.limit : t.all || 'Show all ' + t.rows.length) + '</button>' : '') +
       (t.note ? '<div class="dash-note">' + escHTML(t.note) + '</div>' : '');
   }
   function detail(a) {
@@ -9314,18 +9340,23 @@ function jbLoadProjects() {
       '<div class="dash-card-v">' + escHTML(show(a.value, a.fmt)) + '</div><div class="dash-card-s">' + escHTML(a.sub) + '</div>' +
       ((a.why || []).length ? '<ul class="dash-why s-' + a.status + '">' + a.why.map(w => '<li>' + escHTML(w) + '</li>').join('') + '</ul>' : '') +
       metrics(a.metrics) +
-      (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table) : '') + (a.tables || []).map(table).join('') + (a.goals ? goals(a.goals) : '') +
+      (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table, a.key + '|' + a.table.title) : '') + (a.tables || []).map(t => table(t, a.key + '|' + t.title)).join('') + (a.goals ? goals(a.goals) : '') +
       '<div class="dash-h">How this is judged</div><div class="dash-note" style="margin-top:0">' + escHTML(a.how) + '</div>' +
       (a.note ? '<div class="dash-note">' + escHTML(a.note) + '</div>' : '');
   }
   function draw() {
     const v = view; if (!v) return;
     document.querySelectorAll('#dash-scope [data-dash-scope]').forEach(b => b.classList.toggle('on', b.getAttribute('data-dash-scope') === scope));
-    // Figures that update themselves every night are old after 2 days; loaded by hand, after 10.
-    const old = v.asOf ? Math.round((Date.now() - Date.parse(v.asOf)) / 86400000) : 0, limit = v.auto || v.refresh ? 2 : 10;
-    const failed = v.refresh && !v.refresh.ok ? '<div><b class="is-old">Last night\u2019s automatic update did not work' + (v.hasFacts ? ', so these are the last good figures' : '') + '.</b> ' + escHTML(v.refresh.error || '') + '</div>' : '';
-    $('dash-asof').innerHTML = (v.hasFacts ? 'Accounting figures as of <b' + (old > limit ? ' class="is-old"' : '') + '>' + escHTML(day(v.asOf)) + '</b>' + (old > limit ? ' <b class="is-old">(' + old + ' days old)</b>' : '') + (v.auto ? ', updated every night' : '') + '. Safety is live.'
-      : '<b class="is-old">The accounting figures have not been loaded yet.</b> Safety is live.') + failed;
+    // The top line says when the figures were last updated. They update themselves every night, so 2 days is old.
+    const old = v.asOf ? Math.round((Date.now() - Date.parse(v.asOf)) / 86400000) : 0, late = old > 2;
+    const failed = v.refresh && !v.refresh.ok ? '<div><b class="is-old">The last update did not work' + (v.hasFacts ? ', so these are the last good figures' : '') + '.</b> ' + escHTML(v.refresh.error || '') + '</div>' : '';
+    const thin = v.hasFacts && v.v < 2 ? '<div><b class="is-old">Some parts of the dashboard are waiting for new figures.</b> Tap Update now.</div>' : '';
+    const hoursBad = v.hours && v.hours.error ? '<div><b class="is-old">Machine hours could not be read from the database' + (v.hours.day ? ', so they are as of ' + escHTML(day(v.hours.day)) : '') + '.</b> ' + escHTML(v.hours.error) + '</div>' : '';
+    const update = !v.canUpdate ? '' : '<div class="dash-update">' + (v.asked
+      ? '<button type="button" class="btn aj-mini" disabled>Updating\u2026</button><span>Asked for ' + escHTML(when(v.asked.at)) + (v.asked.by ? ' by ' + escHTML(v.asked.by) : '') + '. New figures take a few minutes; this page shows them when they are in.</span>'
+      : '<button type="button" class="btn aj-mini" id="dash-update">Update now</button><span id="dash-update-msg">' + escHTML(updateMsg) + '</span>') + '</div>';
+    $('dash-asof').innerHTML = (v.hasFacts ? 'Accounting figures updated <b' + (late ? ' class="is-old"' : '') + '>' + escHTML(when(v.loadedAt) || day(v.asOf)) + '</b>' + (late ? ' <b class="is-old">(' + old + ' days old)</b>' : '') + '. Safety is live.'
+      : '<b class="is-old">The accounting figures have not been loaded yet.</b> Safety is live.') + failed + thin + hoursBad + update;
     const o = v.overall;
     $('dash-pills').innerHTML = [['red', o.red], ['yellow', o.yellow], ['green', o.green]].map(x => '<span class="dash-pill s-' + x[0] + '"><i class="dash-dot"></i>' + x[1] + ' ' + x[0] + '</span>').join('');
     const a = openKey && v.areas.find(x => x.key === openKey);
@@ -9342,8 +9373,33 @@ function jbLoadProjects() {
       $('dash-grid').innerHTML = v.areas.map(x => '<button type="button" class="dash-card s-' + x.status + '" data-dash-open="' + escAttr(x.key) + '"><div class="dash-card-t"><span>' + escHTML(x.title) + '</span><span class="dash-word s-' + x.status + '">' + WORD[x.status] + '</span></div>' +
         '<div class="dash-card-v">' + escHTML(x.status === 'none' && x.value == null ? '\u2014' : show(x.value, x.fmt)) + '</div><div class="dash-card-s">' + escHTML(x.sub) + '</div>' + (x.goalLine ? '<div class="dash-card-g">' + (x.goalLine.status ? dot(x.goalLine.status) : '') + '<span>' + escHTML(x.goalLine.text) + '</span></div>' : '') + ((x.why || [])[0] ? '<div class="dash-card-w">' + escHTML(x.why[0]) + '</div>' : '') + '</button>').join('');
     }
-    $('dash-foot').innerHTML = (v.loadedAt ? '<span>Figures loaded ' + escHTML(day(v.loadedAt.slice(0, 10))) + (v.loadedBy ? ' by ' + escHTML(v.loadedBy) : '') + '.</span>' : '') +
-      (v.canLoad ? '<button type="button" class="btn aj-mini" id="dash-load">Load new figures</button><span id="dash-load-msg"></span>' : '');
+    $('dash-foot').innerHTML = '';
+  }
+  // 'today at 3:02 AM', 'yesterday at 3:02 AM', 'on Dec 19 at 3:02 AM': when something happened, on this device's clock
+  function when(iso) {
+    const d = new Date(iso); if (!iso || isNaN(d)) return '';
+    const now = new Date(), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    return (days === 0 ? 'today' : days === 1 ? 'yesterday' : 'on ' + MON[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() !== now.getFullYear() ? ', ' + d.getFullYear() : '')) + ' at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  const post = body => fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json().catch(() => ({})));
+  // "Update now": leave the ask, then look again every 15 seconds until the new figures are in (10 minutes at most).
+  function askUpdate() {
+    const b = $('dash-update'); if (b) b.disabled = true;
+    updateMsg = '';
+    post({ mode: 'refresh' }).then(j => { if (!j.ok) throw j.error || ''; waits = 0; hoursTries = 0; load(); })
+      .catch(x => { updateMsg = typeof x === 'string' && x ? x : 'Could not reach the app\u2019s server. Check your connection and try again.'; draw(); });
+  }
+  function wait() {
+    clearTimeout(waitTimer);
+    if (view && view.asked && waits < 40 && $('tab-dashboard').classList.contains('active')) waitTimer = setTimeout(() => { waits++; load(); }, 15000);
+  }
+  // Machine hours: when the ones the server holds are old (or the year is not all read yet), ask it to read them
+  // again. Nothing on the page waits for it; the page is drawn again when it is done.
+  function hours() {
+    const h = view && view.hours;
+    if (!h || hoursBusy || hoursTries >= 8 || !(h.stale || h.more) || !(view.v >= 2)) return;
+    hoursBusy = true; hoursTries++;
+    post({ mode: 'hours' }).then(j => { hoursBusy = false; if (j && j.ok && !j.more) hoursTries = 8; load(); }, () => { hoursBusy = false; });
   }
   function say(html) { $('dash-home').style.display = ''; $('dash-detail').style.display = 'none'; $('dash-alerts-box').style.display = 'none'; $('dash-pills').innerHTML = ''; $('dash-asof').innerHTML = ''; $('dash-foot').innerHTML = ''; $('dash-grid').innerHTML = '<div class="empty" style="grid-column:1/-1">' + html + '</div>'; }
   function load() {
@@ -9354,7 +9410,7 @@ function jbLoadProjects() {
       // a sign-in that has run out is answered with the sign-in page, not JSON
       if (!/json/i.test(r.headers.get('content-type') || '')) throw r.ok ? 'Your sign-in has run out. Reload the app and sign in again.' : 'The app\'s server did not answer (' + r.status + '). Try again in a minute.';
       return r.json().then(j => { if (!r.ok) throw (j && j.error) || 'Server error.'; return j; });
-    }).then(j => { if (mine !== seq) return; view = j; draw(); })
+    }).then(j => { if (mine !== seq) return; view = j; draw(); wait(); hours(); })
       .catch(e => { if (mine !== seq) return; view = null; say(escHTML(typeof e === 'string' ? e : 'Could not reach the app\'s server. Check your connection and try again.')); });
   }
   const tab = $('tab-dashboard');
@@ -9366,22 +9422,13 @@ function jbLoadProjects() {
     if (e.target.id === 'dash-goal-open' || e.target.id === 'dash-goal-cancel') { goalEdit = e.target.id === 'dash-goal-open'; draw(); if (goalEdit) { goalHints(); const fm = document.querySelector('#dash-detail .dash-goalform'); if (fm) fm.scrollIntoView({ block: 'nearest' }); } return; }
     if (e.target.id === 'dash-goal-save') { saveGoals(); return; }
     if (e.target.id === 'dash-all') { allAlerts = !allAlerts; draw(); return; }
-    if (e.target.id === 'dash-load') $('dash-file').click();
+    if (e.target.id === 'dash-update') { askUpdate(); return; }
+    const more = e.target.closest('[data-dash-rows]');
+    if (more) { const k = more.getAttribute('data-dash-rows'); openRows[k] = !openRows[k]; draw(); }
   });
   tab.addEventListener('input', e => { if (e.target.closest('.dash-goalform')) goalHints(); });
-  // An executive loads a new set of accounting figures: the file dev/dashboard makes.
-  $('dash-file').addEventListener('change', e => {
-    const f = e.target.files[0], msg = () => $('dash-load-msg'); e.target.value = '';
-    if (!f) return;
-    f.text().then(t => {
-      let facts; try { facts = JSON.parse(t); } catch (x) { throw 'That file is not a figures file.'; }
-      if (!confirm('Replace the dashboard\'s accounting figures with the ones in ' + f.name + (facts && facts.asOf ? ' (as of ' + day(facts.asOf) + ')' : '') + '?')) throw '';
-      msg().textContent = 'Loading\u2026';
-      return fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'load', facts: facts }) }).then(r => r.json().catch(() => ({}))).then(j => { if (!j.ok) throw j.error || 'Could not load the figures.'; load(); });
-    }).catch(x => { if (msg()) { msg().style.color = 'var(--red)'; msg().textContent = typeof x === 'string' ? x : 'Could not load the figures.'; } });
-  });
   const btn = document.querySelector('.tab[data-tab="dashboard"]');
-  if (btn) btn.addEventListener('click', () => { openKey = ''; goalEdit = false; load(); });
+  if (btn) btn.addEventListener('click', () => { openKey = ''; goalEdit = false; openRows = {}; waits = 0; hoursTries = 0; updateMsg = ''; load(); });
 })();
 
 // ---- Sync equipment from Clue (admins; under the Schedule board) ----

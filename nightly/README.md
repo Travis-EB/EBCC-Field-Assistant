@@ -4,12 +4,19 @@ Every night at 09:00 UTC (3 or 4 in the morning in Texas) this small Azure funct
 reads the accounting figures from Vista and saves them where the CEO Dashboard reads
 them. Nothing has to be switched on anywhere. It only ever reads Vista.
 
+It does the same when an executive taps **Update now** on the dashboard. The app leaves an
+ask in its database (`dashboard-refresh-ask`); a second timer here looks for one every two
+minutes and, when the ask is newer than the last update and less than 20 minutes old, runs
+the update. Looking costs one small read. An update that fails leaves its note too, so an
+ask is tried once, not every two minutes.
+
 * `lib/queries.js`: the queries, the one place they are written.
 * `lib/facts.js`: turns their answers into the dashboard's figures.
 * `lib/refresh.js`: the night's work. All or nothing: a failed or thin pull keeps
   yesterday's figures and leaves a note the dashboard shows ("Last night's automatic
   update did not work").
-* `src/functions/refresh.js`: the timer, the connection to Vista and to the app's database.
+* `src/functions/refresh.js`: the two timers (`dashboardNightly`, `dashboardOnDemand`), the
+  connection to Vista and to the app's database.
 * Tests: `node dev/api-tests/nightly.test.js api` (stand-ins, made-up figures).
 
 Why a separate app: the Field Assistant's own server cannot run on a timer, and Vista

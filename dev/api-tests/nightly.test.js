@@ -6,7 +6,7 @@ const path = require('path');
 const root = path.resolve(process.argv[2], '..');
 const { queries, dates } = require(path.join(root, 'nightly', 'lib', 'queries'));
 const { factsFromRaw } = require(path.join(root, 'nightly', 'lib', 'facts'));
-const { refresh, plain, dayIn } = require(path.join(root, 'nightly', 'lib', 'refresh'));
+const { refresh, plain, dayIn, wanted, ASK_ID } = require(path.join(root, 'nightly', 'lib', 'refresh'));
 const D = require(path.join(root, 'api', 'shared', 'dashboard'));
 let passed = 0;
 const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; console.log('  ok  ' + name); }, (e) => { console.log('  FAIL ' + name + '\n' + (e && e.stack || e)); process.exitCode = 1; });
@@ -49,14 +49,20 @@ function world(a, opts) {
 (async () => {
   await ok('the queries only read, and every date in them is worked out from the day', async () => {
     const qs = queries('2026-12-21');
-    assert.deepStrictEqual(qs.map((q) => q.cols.join(',')), ['pl,yr', 'bal,cashTrend,ap', 'aging,late', 'jobs', 'cats,top12,hrsM,maintM', 'labor', 'glClosed,subClosed,payroll']);
+    assert.deepStrictEqual(qs.map((q) => q.cols.join(',')), ['pl,yr', 'bal,cashTrend,ap', 'aging,late', 'jobs', 'cats,top12,hrsM,maintM,units,unitM', 'labor,otJobs', 'glClosed,subClosed,payroll']);
     qs.forEach((q) => {
       assert.ok(/^(SELECT|WITH)\b/.test(q.sql), q.name + ' starts with SELECT or WITH');
       assert.ok(!/\b(INSERT|UPDATE|DELETE|MERGE|EXEC|EXECUTE|DROP|ALTER|CREATE|TRUNCATE|GRANT|INTO)\b/i.test(q.sql), q.name + ' changes nothing');
       assert.ok(!/;/.test(q.sql.replace(/'[^']*'/g, '')), q.name + ' is one statement');
       assert.ok(!/\$\{|undefined|NaN/.test(q.sql), q.name + ' has every date filled in');
     });
-    assert.deepStrictEqual(dates('2026-12-21'), { ASOF: '2026-12-21', CUR: '2026-12-01', P1: '2025-01-01', Y0: '2019-01-01', D12: '2025-12-01', Q: '2026-10-01', Q1: '2026-09-01', T90: '2026-09-22', T365: '2025-12-21' });
+    assert.deepStrictEqual(dates('2026-12-21'), { ASOF: '2026-12-21', CUR: '2026-12-01', P1: '2025-01-01', Y0: '2019-01-01', D12: '2025-12-01', PL0: '2024-12-01', Q: '2026-10-01', Q1: '2026-09-01', T90: '2026-09-22', T365: '2025-12-21' });
+    // profit and loss reaches back 24 months or to January of last year, whichever is earlier, so the rolling year is always whole
+    assert.deepStrictEqual([dates('2027-01-05').PL0, dates('2026-06-15').PL0, dates('2026-01-31').PL0], ['2025-01-01', '2024-06-01', '2024-01-01']);
+    assert.ok(/b\.Mth >= '2024-12-01' AND b\.Mth <= '2026-12-01'/.test(qs[0].sql));
+    assert.ok(/RTRIM\(a\.Part1\) = '4099' THEN -b\.NetActivity/.test(qs[0].sql) && /x\.wip,'\|',x\.sEq,'\|',x\.cEq/.test(qs[0].sql), 'the WIP adjustment and overhead by area come in the same rows');
+    assert.ok(/h\.PostDate>='2026-09-01' AND h\.PostDate<'2026-12-01'/.test(qs[5].sql) && /h\.Job NOT LIKE '00-%'/.test(qs[5].sql), 'overtime by job is for the last 3 full months, real jobs only');
+    assert.ok(!/Employee[^)]*\|/.test(qs[5].sql.split('otJobs')[0].split('FROM (SELECT TOP 40')[1]), 'overtime by job carries no person');
     assert.deepStrictEqual([dates('2027-01-05').CUR, dates('2027-01-05').P1, dates('2027-01-05').D12, dates('2027-01-05').Q], ['2027-01-01', '2026-01-01', '2026-01-01', '2026-11-01'], 'across the year end');
     assert.strictEqual(dates('2027-03-31').Q, '2027-01-01'); assert.strictEqual(dates('2028-02-29').D12, '2027-02-01');
     assert.throws(() => queries("2026-12-21'; DROP TABLE x --")); assert.throws(() => queries(''));
@@ -75,6 +81,37 @@ function world(a, opts) {
     assert.deepStrictEqual(dec, [{ m: '2026-12', s: 'CA', hrs: 900, maint: 70000 }, { m: '2026-12', s: 'TX', hrs: 3600, maint: 330000 }], 'repairs with no state are shared out by machine hours');
     assert.ok(!D.cleanFacts(f).error);
     assert.strictEqual(D.buildView(D.cleanFacts(f).facts, 'ALL', [], '2026-12-21').areas.length, 9);
+  });
+  await ok('the newer answers bring the WIP adjustment, overhead by area, every machine, shop time and overtime by job', async () => {
+    const a = answers();
+    a.pl = months.map((m) => [m + '|CA|900000|760000|30000|0|-10000|90000|80000|30000|20000|10000|0|0|0', m + '|CO|0|0|180000|-10000|0|0|0|0|0|480000|320000|30000|10000', m + '|TX|3000000|2500000|60000|-5000|100000|300000|280000|60000|40000|20000|0|0|0'].join(';')).join(';');
+    a.units = '657-9001|SCRAPER, 657G|500|150000|120000|30000|225|900|SN70001;772-9004|BLADE|700|20000|16000|4000|400|1600|';
+    a.unitM = last13.map((m) => '657-9001|' + m + '|75|25000').join(';') + ';772-9004|2026-11|133|3300';
+    a.labor = last13.map((m) => m + '|CA|3000|400|140000|22|300|80|150|0;' + m + '|TX|9000|1500|330000|70|2000|500|400|50').join(';');
+    a.otJobs = '26-901-03-|SAMPLE LOGISTICS PARK|TX|9000|3100;25-902-02-|MADE-UP INDUSTRIAL|CA|4200|380';
+    const f = factsFromRaw(Object.assign({ asOf: '2026-12-21' }, a));
+    assert.strictEqual(f.v, 2);
+    assert.deepStrictEqual(f.pl[2], { m: '2025-01', s: 'TX', rev: 3000000, cost: 2500000, ovh: 60000, oth: -5000, wip: 100000, sEq: 300000, cEq: 280000, sInd: 60000, cInd: 40000, sOvh: 20000, cOvh: 0, sHH: 0, cHH: 0 });
+    assert.deepStrictEqual([f.eqU.length, f.eqU[0].unit, f.eqU[0].name, f.eqU[0].serial, f.eqU[0].labor + f.eqU[0].parts + f.eqU[0].outside, f.eqU[0].m.length, f.eqU[1].serial, f.eqU[1].m], [2, '657-9001', 'SCRAPER, 657G', 'SN70001', 300000, 13, '', [{ m: '2026-11', hrs: 133, maint: 3300 }]]);
+    assert.deepStrictEqual(f.labor[1], { m: '2025-12', s: 'TX', reg: 9000, ot: 1500, amt: 330000, people: 70, sreg: 2000, sot: 500, xreg: 400, xot: 50 });
+    assert.deepStrictEqual(f.otJobs, [{ job: '26-901-03', name: 'SAMPLE LOGISTICS PARK', s: 'TX', reg: 9000, ot: 3100 }, { job: '25-902-02', name: 'MADE-UP INDUSTRIAL', s: 'CA', reg: 4200, ot: 380 }]);
+    const kept = D.cleanFacts(f); assert.ok(!kept.error); assert.deepStrictEqual([kept.facts.v, kept.facts.eqU.length, kept.facts.pl[2].wip], [2, 2, 100000]);
+    // answers from before all this still make figures, marked as the older kind
+    const old = factsFromRaw(Object.assign({ asOf: '2026-12-21' }, answers()));
+    assert.deepStrictEqual([old.v, old.eqU, old.otJobs, Object.keys(old.pl[0]), Object.keys(old.labor[0])], [1, [], [], ['m', 's', 'rev', 'cost', 'ovh', 'oth'], ['m', 's', 'reg', 'ot', 'amt', 'people']]);
+  });
+  await ok('"Update now": an ask is run once, when it is newer than the last update and still fresh', async () => {
+    const now = new Date('2026-12-21T15:10:00Z'), ask = { id: ASK_ID, at: '2026-12-21T15:08:30.000Z', by: 'Chris Exec' };
+    assert.strictEqual(ASK_ID, 'dashboard-refresh-ask');
+    assert.strictEqual(wanted(ask, { at: '2026-12-21T09:00:05.000Z', ok: true }, now), true, 'asked after this morning\'s update');
+    assert.strictEqual(wanted(ask, null, now), true, 'no update has ever run');
+    assert.strictEqual(wanted(ask, { at: '2026-12-21T15:09:40.000Z', ok: true }, now), false, 'already done');
+    assert.strictEqual(wanted(ask, { at: '2026-12-21T15:09:40.000Z', ok: false, error: 'x' }, now), false, 'a failed update is not tried again every two minutes');
+    assert.strictEqual(wanted(ask, { at: '2026-12-21T09:00:05.000Z' }, new Date('2026-12-21T15:40:00Z')), false, 'an ask half an hour old is nobody waiting');
+    assert.strictEqual(wanted(null, null, now), false); assert.strictEqual(wanted({ id: ASK_ID }, null, now), false);
+    // and running it is the same update as the night's
+    const w = world(answers(), {}), out = await refresh({ run: w.run, store: w.store, now });
+    assert.strictEqual(out.ok, true); assert.strictEqual(wanted(ask, w.docs.note, now), false, 'the note it leaves answers the ask');
   });
   await ok('a good night saves the figures, keeps the ones before, and notes that it worked', async () => {
     const w = world(answers(), { facts: { id: 'dashboard-facts', facts: { asOf: '2026-12-20' }, loadedAt: 'x', loadedBy: 'Chris Exec' } });

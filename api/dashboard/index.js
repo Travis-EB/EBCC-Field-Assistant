@@ -1,12 +1,20 @@
 // /api/dashboard — the CEO Dashboard (see shared/dashboard.js). Every call is refused
 // unless the account is an executive; being an admin is not enough.
 //
-// GET  ?scope=ALL|CA|TX -> the view for that scope: { scope, asOf, loadedAt, loadedBy, auto, refresh, overall,
+// GET  ?scope=ALL|CA|TX -> the view for that scope: { scope, asOf, loadedAt, loadedBy, auto, refresh, asked, hours, overall,
 //         alerts: [{ sev, area, title, text, detail }], areas: [{ key, title, status, value, fmt, … }] }
-// POST { mode:'load', facts } -> replace the accounting figures. The one before is kept (`prev`) so a bad load can be seen and undone.
+//         asked = an "Update now" still waiting ({ at, by }) or null; hours = what is known of Clue's machine hours ({ at, day, stale, more, error })
+// POST { mode:'refresh' } -> "Update now": ask the nightly function app for fresh accounting figures. It looks every couple of minutes.
+// POST { mode:'hours' }   -> read the machine hours from Clue again (shared/dashboardHours.js). { ok, more }: more = call again, the year is read in pieces.
+// POST { mode:'load', facts } -> replace the accounting figures from a file. The one before is kept (`prev`) so a bad load can be seen and undone.
+//         No button does this any more (the nightly update and Update now took its place); it stays for the day those cannot run.
 // POST { mode:'goals', goals:{ years:[{ y, goal }], growth } } -> set the company's revenue goals (growth is a fraction: 0.16).
 const { getContainers, getPrincipal, ensureUser, json } = require('../shared/auth');
-const { DOC_ID, DOC_PK, NOTE_ID, GOALS_ID, SCOPES, canSee, buildView, cleanFacts, factsDoc, cleanGoals, goalsDoc, jobState } = require('../shared/dashboard');
+const { DOC_ID, DOC_PK, NOTE_ID, GOALS_ID, HOURS_ID, ASK_ID, SCOPES, canSee, buildView, cleanFacts, factsDoc, cleanGoals, goalsDoc, askDoc, asking, jobState } = require('../shared/dashboard');
+const { refreshHours, hoursNote } = require('../shared/dashboardHours');
+
+// Today's date at the office (the server runs on UTC).
+const officeDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 async function readDoc(records, id) {
   try { return (await records.item(id || DOC_ID, DOC_PK).read()).resource || null; }
@@ -40,13 +48,15 @@ module.exports = async function (context, req) {
   try {
     if (method === 'GET') {
       const scope = SCOPES.includes(String((req.query && req.query.scope) || '').toUpperCase()) ? String(req.query.scope).toUpperCase() : 'ALL';
-      const [doc, note, safety, set] = await Promise.all([readDoc(records), readDoc(records, NOTE_ID), safetyRecords(records), readDoc(records, GOALS_ID)]);
+      const [doc, note, safety, set, hours, ask] = await Promise.all([readDoc(records), readDoc(records, NOTE_ID), safetyRecords(records), readDoc(records, GOALS_ID), readDoc(records, HOURS_ID), readDoc(records, ASK_ID)]);
       const goals = set && set.goals ? Object.assign({}, set.goals, { at: set.setAt || '', by: set.setBy || '' }) : null;
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-      const view = buildView(doc && doc.facts, scope, safety, today, goals);
+      const today = officeDay(), now = new Date().toISOString();
+      const view = buildView(doc && doc.facts, scope, safety, today, goals, hours);
       // auto = the figures come from the nightly update; refresh = what it did last (null before its first night)
-      return json(context, 200, Object.assign(view, { loadedAt: (doc && doc.loadedAt) || '', loadedBy: (doc && doc.loadedBy) || '', auto: !!(doc && doc.auto), canLoad: true,
-        refresh: note ? { at: String(note.at || ''), ok: note.ok === true, error: note.ok === true ? '' : String(note.error || '').slice(0, 300) } : null }));
+      return json(context, 200, Object.assign(view, { loadedAt: (doc && doc.loadedAt) || '', loadedBy: (doc && doc.loadedBy) || '', auto: !!(doc && doc.auto), canUpdate: true,
+        refresh: note ? { at: String(note.at || ''), ok: note.ok === true, error: note.ok === true ? '' : String(note.error || '').slice(0, 300) } : null,
+        asked: asking(ask, note, now) ? { at: String(ask.at), by: String(ask.by || '').slice(0, 80) } : null,
+        hours: hoursNote(hours, today, Date.now()) }));
     }
     if (method !== 'POST') return json(context, 405, { error: 'Method not allowed.' });
     let body = req.body;
@@ -57,6 +67,18 @@ module.exports = async function (context, req) {
       if (g.error) return json(context, 400, { error: g.error });
       await records.items.upsert(goalsDoc(g.goals, me.name || me.email, now));
       return json(context, 200, { ok: true, years: Object.keys(g.goals.years).length });
+    }
+    if (body && body.mode === 'refresh') {
+      // one ask at a time: a second tap while the first is still waiting changes nothing
+      const [ask, note] = await Promise.all([readDoc(records, ASK_ID), readDoc(records, NOTE_ID)]);
+      if (asking(ask, note, now)) return json(context, 200, { ok: true, at: String(ask.at), already: true });
+      await records.items.upsert(askDoc(me.name || me.email, now));
+      return json(context, 200, { ok: true, at: now });
+    }
+    if (body && body.mode === 'hours') {
+      const out = await refreshHours(records, officeDay());
+      if (!out.ok) context.log.warn('dashboard hours: ' + out.error);
+      return json(context, 200, out);
     }
     if (!body || body.mode !== 'load') return json(context, 400, { error: 'Unknown mode.' });
     const got = cleanFacts(body.facts);

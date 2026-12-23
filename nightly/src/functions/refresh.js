@@ -1,6 +1,8 @@
-// The timer: every night at 09:00 UTC (3 or 4 in the morning in Texas) the CEO Dashboard's
-// accounting figures are read from Vista and saved for the app. The work is in
-// lib/refresh.js; this file only connects it to Vista and to the app's database.
+// The timers. Every night at 09:00 UTC (3 or 4 in the morning in Texas) the CEO Dashboard's
+// accounting figures are read from Vista and saved for the app. And every two minutes the
+// app's database is looked at for an "Update now" an executive tapped on the dashboard: when
+// one is waiting, the same update runs then. The work is in lib/refresh.js; this file only
+// connects it to Vista and to the app's database.
 //
 // Settings (the function app's own, never in the repository):
 //   VISTA_SQL_HOST, VISTA_SQL_PORT, VISTA_SQL_USER, VISTA_SQL_PASSWORD   the read-only login
@@ -10,16 +12,19 @@
 // Vista only answers the address Trimble has allowed: this app's traffic leaves through
 // one fixed address (README.md).
 const { app } = require('@azure/functions');
-const { refresh } = require('../../lib/refresh');
+const { refresh, wanted, ASK_ID } = require('../../lib/refresh');
 
 const DB = 'ebcc', CONTAINER = 'records', PK = '__shared__', FACTS = 'dashboard-facts', NOTE = 'dashboard-refresh';
 const need = (name) => { const v = String(process.env[name] || '').trim(); if (!v) throw new Error(name + ' is not set in the function app\'s settings.'); return v; };
 
+let container = null;   // one connection for the life of the instance: the look every two minutes reuses it
 function records() {
+  if (container) return container;
   const { CosmosClient } = require('@azure/cosmos');
   const conn = String(process.env.COSMOS_CONN || '').trim();
   const client = conn ? new CosmosClient(conn) : new CosmosClient({ endpoint: need('COSMOS_ENDPOINT'), aadCredentials: new (require('@azure/identity').DefaultAzureCredential)() });
-  return client.database(DB).container(CONTAINER);
+  container = client.database(DB).container(CONTAINER);
+  return container;
 }
 const read = async (c, id) => { try { return (await c.item(id, PK).read()).resource || null; } catch (e) { if (e.code === 404) return null; throw e; } };
 
@@ -59,4 +64,19 @@ app.timer('dashboardNightly', {
   },
 });
 
-module.exports = { nightly };
+// "Update now". Looking costs one small read; the update itself only runs when somebody asked.
+// A failed update writes its note too, so an ask is tried once, not every two minutes.
+async function onDemand(context) {
+  const c = records(), [ask, note] = await Promise.all([read(c, ASK_ID), read(c, NOTE)]);
+  if (!wanted(ask, note, new Date())) return { ran: false };
+  context.log('Update now, asked at ' + ask.at);
+  const out = await nightly(context);
+  if (!out.ok) context.error('CEO Dashboard update (asked for) failed: ' + out.error);
+  return { ran: true, ok: out.ok };
+}
+app.timer('dashboardOnDemand', {
+  schedule: '0 */2 * * * *',
+  handler: async (timer, context) => { await onDemand(context); },
+});
+
+module.exports = { nightly, onDemand };

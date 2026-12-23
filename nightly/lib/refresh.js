@@ -1,4 +1,5 @@
-// THE NIGHTLY UPDATE of the CEO Dashboard's accounting figures.
+// THE NIGHTLY UPDATE of the CEO Dashboard's accounting figures. The same work is done when an
+// executive taps "Update now" on the dashboard (src/functions/refresh.js looks for the ask).
 //
 // refresh({ run, store, now, log }) reads Vista with the queries in lib/queries.js, turns
 // the answers into figures (lib/facts.js), checks them with the dashboard's own rules for
@@ -68,4 +69,8 @@ async function refresh({ run, store, now, log }) {
   }
 }
 
-module.exports = { refresh, plain, dayIn };
+// "Update now": an executive's ask is waiting when it is newer than the last update and not
+// so old that nobody is waiting for it any more (the rule is the dashboard's own: D.asking).
+const wanted = (ask, note, now) => D.asking(ask, note, (now || new Date()).toISOString());
+
+module.exports = { refresh, plain, dayIn, wanted, ASK_ID: D.ASK_ID };

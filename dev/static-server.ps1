@@ -73,6 +73,13 @@ $script:opsImportedAt = ''
 $script:dash = $true
 $script:dashNode = Join-Path $env:LOCALAPPDATA 'Programs\node\node.exe'
 $script:dashGoals = ''   # the revenue goals last saved in the preview (the posted JSON)
+# /_dash?facts=sample uses the made-up figures even when a local figures file is there (=local goes back).
+# /_dash?hours=0 is the dashboard before any machine hours were read from the database (=1 goes back).
+# "Update now" is answered as asked for; the new figures "arrive" 20 seconds later.
+$script:dashSample = $false
+$script:dashHours = $true
+$script:dashAsked = $null
+$script:dashLoaded = (Get-Date).ToUniversalTime().Date.AddHours(9).AddMinutes(2)
 # The Schedule's machine list (see api/equipment). Made-up units. Empty until "Sync equipment from Clue" is saved.
 $script:fleetAll = '[{"id":"11","name":"657-9001","make":"Caterpillar","model":"657G","year":"2006","type":"Scraper","cls":"","div":""},{"id":"12","name":"657-9002","make":"Caterpillar","model":"657G","year":"2007","type":"Scraper","cls":"","div":""},{"id":"13","name":"657-9003","make":"Caterpillar","model":"657E","year":"1988","type":"Scraper","cls":"","div":""},{"id":"14","name":"772-9004","make":"John Deere","model":"772G","year":"2019","type":"Motor Grader","cls":"","div":""},{"id":"15","name":"D8-9005","make":"CATERPILLAR","model":"D8T","year":"2019","type":"Dozer (Crawler)","cls":"","div":""},{"id":"16","name":"824H-9006","make":"Caterpillar","model":"824H","year":"2014","type":"Dozer (Wheeled)","cls":"","div":""},{"id":"17","name":"240-9007","make":"WIRTGEN","model":"WR 240I","year":"2021","type":"Recycler / Stabilizer","cls":"","div":""},{"id":"18","name":"VOLVO A40G #900008","make":"Volvo","model":"A40G","year":"","type":"Dump Truck (Articulated)","cls":"","div":"Texas"},{"id":"19","name":"84\" Smooth Roller Sample Ranch","make":"","model":"","year":"","type":"Roller / Vibratory Soil Compactor","cls":"","div":"California"},{"id":"20","name":"PT-09","make":"CATERPILLAR","model":"Other","year":"2017","type":"Other Heavy Equipment","cls":"","div":""}]' | ConvertFrom-Json
 $script:fleet = @(); $script:fleetAt = ''
@@ -277,6 +284,8 @@ while ($listener.IsListening) {
     # What "Get people from Clue" answers: GET /_clue?m=ok | stale | none | token
     if ($path -eq '/_dash') {
       $dv = [string]$req.QueryString['on']; if ($dv) { $script:dash = ($dv -eq '1') }
+      $dfx = [string]$req.QueryString['facts']; if ($dfx) { $script:dashSample = ($dfx -eq 'sample') }
+      $dhx = [string]$req.QueryString['hours']; if ($dhx) { $script:dashHours = ($dhx -eq '1') }
       $ab = [Text.Encoding]::UTF8.GetBytes('dash=' + $script:dash); $res.StatusCode = 200; $res.ContentType = 'text/plain'
       $res.OutputStream.Write($ab,0,$ab.Length); $res.Close(); continue
     }
@@ -410,11 +419,17 @@ while ($listener.IsListening) {
         elseif ($req.HttpMethod -eq 'POST') {
           $dr = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8); $dp = $dr.ReadToEnd(); $dr.Close()
           if ($dp -match '"mode"\s*:\s*"goals"') { $script:dashGoals = $dp; $dj = '{"ok":true,"years":2}' }
+          elseif ($dp -match '"mode"\s*:\s*"refresh"') { $script:dashAsked = (Get-Date).ToUniversalTime(); $dj = '{"ok":true,"at":"' + $script:dashAsked.ToString('o') + '"}' }
+          elseif ($dp -match '"mode"\s*:\s*"hours"') { $script:dashHours = $true; $dj = '{"ok":true,"more":false,"machines":10,"unmatched":1}' }
           else { $dj = '{"ok":true,"asOf":"2026-12-21","jobs":5,"months":24}' }
         }
         else {
           $env:DASH_GOALS = $script:dashGoals
-          $local = Join-Path (Get-Location) '.claude\dashboard-facts.local.json'
+          if ($script:dashAsked -and ((Get-Date).ToUniversalTime() - $script:dashAsked).TotalSeconds -ge 20) { $script:dashLoaded = (Get-Date).ToUniversalTime(); $script:dashAsked = $null }
+          $env:DASH_ASKED = $(if ($script:dashAsked) { $script:dashAsked.ToString('o') } else { '' })
+          $env:DASH_LOADED = $script:dashLoaded.ToString('o')
+          $env:DASH_HOURS = $(if ($script:dashHours) { '1' } else { '0' })
+          $local = $(if ($script:dashSample) { '' } else { Join-Path (Get-Location) '.claude\dashboard-facts.local.json' })
           $dj = (& $script:dashNode (Join-Path (Get-Location) 'dev\dashboard\mock-view.js') ([string]$req.QueryString['scope']) $local | Out-String)
         }
         $ab = [Text.Encoding]::UTF8.GetBytes($dj); $res.StatusCode = $dc; $res.ContentType = 'application/json'
