@@ -12,8 +12,8 @@ const admin = { id: 'u-admin', email: 'travis@earthbasics.net', name: 'Travis Pe
 const nick = { id: 'u-nick', email: 'ncowles@earthbasics.net', name: 'Nick Cowles', role: 'user' };
 const tony = { id: 'u-tony', email: 'tony@earthbasics.net', name: 'Tony Blood', role: 'user' };
 const CODE = '26-027-03';
-let passed = 0;
-const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; console.log('  ok  ' + name); }, (e) => { console.log('  FAIL ' + name + '\n' + (e && e.stack || e)); process.exitCode = 1; });
+let passed = 0, failed = 0;
+const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; console.log('  ok  ' + name); }, (e) => { failed++; console.log('  FAIL ' + name + '\n' + (e && e.stack || e)); process.exitCode = 1; });
 
 (async () => {
   // ---------- seed ----------
@@ -112,7 +112,8 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; conso
     assert.strictEqual(r.body.updates.length, 1);
   });
   await ok('a later push from the phone cannot change the number, the write-up or the log', async () => {
-    const tampered = Object.assign({}, orphanRec, { number: 'IR-26-999', desc: 'edited', updatedAt: '2027-01-01T00:00:00Z', updates: [] });
+    // dated ahead of the server's clock, so it is the freeze that stops it and not merely an older updatedAt
+    const tampered = Object.assign({}, orphanRec, { number: 'IR-26-999', desc: 'edited', updatedAt: new Date(Date.now() + 30 * 86400000).toISOString(), updates: [] });
     const r = await h.call('records', nick, { method: 'POST', body: { type: 'incident_reports', data: [tampered] } });
     const x = r.body.data.find((d) => d.id === ORPH_ID);
     assert.strictEqual(x.number, 'IR-26-004');
@@ -197,7 +198,10 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; conso
     assert.ok(h.jobBooks._blobs.has(CODE + '/Safety/JHA 2026-12-03 - Tony Blood.pdf'));
   });
   await ok('a later copy saved with nobody picked keeps "emailed to", and takes the newer signatures', async () => {
-    const newer = Object.assign({}, jha, { updatedAt: '2026-12-03T20:00:00Z', signoffs: jha.signoffs.concat([{ name: 'B', sig: 'data:image/png;base64,BBBB', injured: 'no' }]) });
+    // The first send stamped the stored copy with the server's clock, so "later" has to be
+    // later than that stamp — a fixed time here goes stale the day the real clock passes it.
+    const filed = (await h.records.item('u-tony:jha_records', 'u-tony').read()).resource.data[0];
+    const newer = Object.assign({}, jha, { updatedAt: new Date(Date.parse(filed.updatedAt) + 60000).toISOString(), signoffs: jha.signoffs.concat([{ name: 'B', sig: 'data:image/png;base64,BBBB', injured: 'no' }]) });
     const r = await h.call('send-jha', tony, { method: 'POST', body: { subject: 's', text: 't', recipients: [], fileName: 'JHA.pdf', pdf: PDF,
       summary: { jhaId: 'jha_1', date: '2026-12-03', projectCode: CODE }, record: newer } });
     assert.strictEqual(r.body.sent, false);
@@ -247,7 +251,7 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; conso
 
   const bad = h.logs.filter((l) => l[0] === 'error');
   const warns = h.logs.filter((l) => l[0] === 'warn' && !/subquery failed|falling back/.test(l[1]));
-  console.log('\n' + passed + ' passed; errors logged: ' + bad.length + '; warnings: ' + warns.length);
-  bad.concat(warns).slice(0, 12).forEach((l) => console.log('   ' + l[0] + ': ' + l[1].slice(0, 300)));
   if (bad.length) process.exitCode = 1;
+  console.log('\n' + (process.exitCode ? 'FAILED: ' : '') + passed + ' passed; ' + failed + ' failed; errors logged: ' + bad.length + '; warnings: ' + warns.length);
+  bad.concat(warns).slice(0, 12).forEach((l) => console.log('   ' + l[0] + ': ' + l[1].slice(0, 300)));
 })();
