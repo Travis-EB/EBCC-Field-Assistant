@@ -15,7 +15,7 @@ const { refreshHours, hoursNote } = require('../shared/dashboardHours');
 
 // Where a job's name in Project profitability leads: Clue's project budgets and job cost page (Travis, 2026-12-23).
 // It is one page for every job, the list of projects, not a job's own page.
-const JOB_PAGE = 'https://beta.getclue.com/projects-directory/budgets';
+const JOB_PAGE = 'https://beta.getclue.com/projects-directory/budgets?view=wip';
 
 // Today's date at the office (the server runs on UTC).
 const officeDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
