@@ -288,8 +288,10 @@ function judgeJob(j) {
 const activeJob = (j) => num(j.contract) > 0 && (num(j.billed) < num(j.contract) * 0.98 || num(j.cost90) > 25000);
 const rank = { red: 0, yellow: 1, green: 2 };
 
-// links = { job number: the address of that job in Clue } or nothing (see /api/dashboard).
+// links = where a job's name leads in Clue: one address for every job (the project budgets and job cost page,
+// which is what /api/dashboard passes), or { job number: that job's own address }, or nothing.
 function projects(f, scope, links) {
+  const linkOf = (j) => (typeof links === 'string' ? links : links && links[j.job]) || '';
   const R = RULES.job, jobs = (f.jobs || []).filter(inScope(scope)).filter(activeJob).map(judgeJob);
   // Travis, 2026-12-22: red and yellow first (worst, then largest), then the rest with the newest start at the top
   jobs.sort((a, b) => rank[a.status] - rank[b.status] || (a.status === 'green' ? String(b.start).localeCompare(String(a.start)) : 0) || b.contract - a.contract);
@@ -307,9 +309,10 @@ function projects(f, scope, links) {
       { label: 'Red jobs', value: red.length, fmt: 'num', status: red.length ? 'red' : undefined },
       { label: 'Yellow jobs', value: yellow.length, fmt: 'num', status: yellow.length ? 'yellow' : undefined },
     ],
-    table: { title: 'Active jobs: red and yellow first, then the newest', limit: R.show, all: 'Show all ' + jobs.length + ' jobs',
+    table: Object.assign({ title: 'Active jobs: red and yellow first, then the newest', limit: R.show, all: 'Show all ' + jobs.length + ' jobs' },
+      jobs.some(linkOf) ? { lead: typeof links === 'string' ? 'Tap a job\'s name to open the project budgets and job cost page in the database.' : 'Tap a job\'s name to open it in the database.' } : {}, {
       cols: [{ k: 'name', label: 'Job' }, { k: 'why', label: 'Why' }, { k: 'margin', label: 'Margin', fmt: 'pct' }, { k: 'orig', label: 'At bid', fmt: 'pct' }, { k: 'contract', label: 'Contract', fmt: 'usd' }, { k: 'cost', label: 'Cost to date', fmt: 'usd' }, { k: 'est', label: 'Estimate', fmt: 'usd' }, { k: 'billedPct', label: 'Billed', fmt: 'pct' }, { k: 'retain', label: 'Retention held', fmt: 'usd' }, { k: 'start', label: 'Started', fmt: 'month' }, { k: 'pm', label: 'PM' }],
-      rows: jobs.map((j) => Object.assign({}, j, { name: j.job + ' ' + j.name }, links && links[j.job] ? { link: links[j.job] } : {})) },
+      rows: jobs.map((j) => Object.assign({}, j, { name: j.job + ' ' + j.name }, linkOf(j) ? { link: linkOf(j) } : {})) }),
     alerts: red.concat(yellow).map((j) => ({ sev: j.status, text: j.name + ' (' + j.job + ')', detail: j.why.charAt(0).toUpperCase() + j.why.slice(1) + '.' })),
   };
 }
@@ -683,7 +686,7 @@ function safety(records, scope, today) {
 
 // Everything one scope shows. today = 'YYYY-MM-DD' (defaults to the day the facts are from).
 // goals = the revenue goals ({ years, growth, at, by }) or nothing. hours = Clue's machine hours (the
-// 'dashboard-hours' document) or nothing. links = { job number: its address in Clue } or nothing.
+// 'dashboard-hours' document) or nothing. links = where job names lead in Clue (see projects) or nothing.
 function buildView(facts, scope, safetyRecords, today, goals, hours, links) {
   const f = facts || {}, day = today || f.asOf || new Date().toISOString().slice(0, 10), cur = (f.asOf || day).slice(0, 7);
   const areas = [financial(f, scope, cur, goals), projects(f, scope, links), cash(f, scope, cur), backlog(f, scope, cur), production(f, scope, cur), labor(f, scope, cur), equipment(f, scope, cur, hours), maintenance(f, scope, cur, hours), safety(safetyRecords, scope, day)];

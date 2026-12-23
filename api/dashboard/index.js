@@ -13,6 +13,10 @@ const { getContainers, getPrincipal, ensureUser, json } = require('../shared/aut
 const { DOC_ID, DOC_PK, NOTE_ID, GOALS_ID, HOURS_ID, ASK_ID, SCOPES, canSee, buildView, cleanFacts, factsDoc, cleanGoals, goalsDoc, askDoc, asking, jobState } = require('../shared/dashboard');
 const { refreshHours, hoursNote } = require('../shared/dashboardHours');
 
+// Where a job's name in Project profitability leads: Clue's project budgets and job cost page (Travis, 2026-12-23).
+// It is one page for every job, the list of projects, not a job's own page.
+const JOB_PAGE = 'https://beta.getclue.com/projects-directory/budgets';
+
 // Today's date at the office (the server runs on UTC).
 const officeDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
@@ -51,7 +55,7 @@ module.exports = async function (context, req) {
       const [doc, note, safety, set, hours, ask] = await Promise.all([readDoc(records), readDoc(records, NOTE_ID), safetyRecords(records), readDoc(records, GOALS_ID), readDoc(records, HOURS_ID), readDoc(records, ASK_ID)]);
       const goals = set && set.goals ? Object.assign({}, set.goals, { at: set.setAt || '', by: set.setBy || '' }) : null;
       const today = officeDay(), now = new Date().toISOString();
-      const view = buildView(doc && doc.facts, scope, safety, today, goals, hours);
+      const view = buildView(doc && doc.facts, scope, safety, today, goals, hours, JOB_PAGE);
       // auto = the figures come from the nightly update; refresh = what it did last (null before its first night)
       return json(context, 200, Object.assign(view, { loadedAt: (doc && doc.loadedAt) || '', loadedBy: (doc && doc.loadedBy) || '', auto: !!(doc && doc.auto), canUpdate: true,
         refresh: note ? { at: String(note.at || ''), ok: note.ok === true, error: note.ok === true ? '' : String(note.error || '').slice(0, 300) } : null,

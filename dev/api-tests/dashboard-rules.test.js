@@ -166,6 +166,12 @@ const fin = (f, scope, goals) => area(view(f, scope, { goals }), 'financial');
     assert.deepStrictEqual([t.limit, t.all, t.rows.length], [10, 'Show all 16 jobs', 16]);
     assert.ok(t.cols.some((c) => c.k === 'retain' && c.label === 'Retention held') && t.rows[0].retain === 200000);
     assert.deepStrictEqual([t.rows[0].link, t.rows[1].link], ['https://example.com/projects/77', undefined], 'a job links to the database when its address is known');
+    assert.ok(/open it in the database/.test(t.lead));
+    // one address for every job (the budgets page), which is what the live site passes; no address, no links and no line about them
+    const all = area(view(f, 'ALL', { links: 'https://example.com/budgets' }), 'projects').table, none = area(view(f), 'projects').table;
+    assert.ok(all.rows.length === 16 && all.rows.every((r) => r.link === 'https://example.com/budgets') && /project budgets and job cost page in the database/.test(all.lead));
+    assert.ok(none.rows.every((r) => r.link === undefined) && !('lead' in none));
+    assert.deepStrictEqual([all.title, all.limit, all.all, all.cols.length], [t.title, 10, 'Show all 16 jobs', t.cols.length]);
   });
   await ok('Safety: reports are counted by type, and a near miss alone does not turn it yellow', () => {
     const ago = (n) => new Date(Date.parse(DAY) - n * 86400000).toISOString().slice(0, 10), jha = { kind: 'jha', date: ago(1), s: 'TX', job: '', name: '' };

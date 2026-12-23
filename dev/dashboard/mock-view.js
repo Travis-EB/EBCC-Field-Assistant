@@ -25,8 +25,8 @@ let goals = null;
 try { const g = D.cleanGoals(JSON.parse(process.env.DASH_GOALS || '{}').goals); if (g.goals && Object.keys(g.goals.years).length) goals = Object.assign(g.goals, { at: today + 'T16:00:00Z', by: 'Travis Pecoy' }); } catch (e) { /* nothing posted */ }
 const hours = process.env.DASH_HOURS === '0' ? null : sample.hours();
 const asked = process.env.DASH_ASKED ? { at: process.env.DASH_ASKED, by: 'Travis Pecoy' } : null;
-// a made-up address for each job, the way the server adds the database's (the preview has no database to link to)
-const links = {}; ((got.facts && got.facts.jobs) || []).forEach((j) => { links[j.job] = 'https://example.com/projects/' + encodeURIComponent(j.job); });
+// a made-up address, one for every job the way the server passes the database's budgets page (the preview has no database to link to)
+const links = 'https://example.com/projects-directory/budgets';
 process.stdout.write(JSON.stringify(Object.assign(D.buildView(got.facts, scope, safety, today, goals, hours, process.env.DASH_LINKS === '0' ? null : links), {
   loadedAt: process.env.DASH_LOADED || today + 'T09:02:00Z', loadedBy: 'the nightly update', auto: true, canUpdate: true, asked,
   hours: hours ? { at: hours.at, day: hours.day, stale: false, more: false, error: '' } : { at: '', day: '', stale: true, more: false, error: '' },
