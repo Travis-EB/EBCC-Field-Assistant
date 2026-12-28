@@ -64,14 +64,19 @@ const fin = (f, scope, goals) => area(view(f, scope, { goals }), 'financial');
     assert.ok(/made less than 8% of its own revenue/.test(tx.how) && !/revenue goal/.test(tx.how));
     assert.strictEqual(fin(books({ '2026-11': 400000 }), 'TX', goals).status, 'green');
   });
-  await ok('Financial: the reason says how much of the month was the WIP adjustment, and when the month is not closed', () => {
-    const a = fin(books({ '2026-11': -1700000 }, { '2026-11': -2200000 }));
-    assert.strictEqual(a.why[0], 'November lost $1.70M. That is after a WIP adjustment of -$2.20M; before it the month made $500K.');
+  await ok('Financial: the opened area says how much of the month was the WIP adjustment, the main view does not; both say when the month is not closed', () => {
+    const wipped = books({ '2026-11': -1700000 }, { '2026-11': -2200000 }), a = fin(wipped);
+    assert.deepStrictEqual([a.why, a.whyMore], [['November lost $1.70M.'], ['November lost $1.70M. That is after a WIP adjustment of -$2.20M; before it the month made $500K.']]);
+    assert.deepStrictEqual(view(wipped).alerts.filter((x) => x.area === 'financial').map((x) => x.text), ['November lost $1.70M.'], 'Needs attention says it the short way too');
     assert.strictEqual(metric(a, 'Net income, Nov 2026').hint, 'after a WIP adjustment of -$2.20M');
     const up = fin(books({ '2026-11': 100000 }, { '2026-11': 300000 }));
-    assert.ok(/That is after a WIP adjustment of \+\$300K; before it the month lost \$200K\.$/.test(up.why[0]));
+    assert.ok(/That is after a WIP adjustment of \+\$300K; before it the month lost \$200K\.$/.test(up.whyMore[0]) && !/WIP/.test(up.why[0]));
+    const reds = fin(books({ '2026-09': -10000, '2026-10': -20000, '2026-11': -30000 }, { '2026-10': -50000 }));
+    assert.deepStrictEqual([reds.why, reds.whyMore], [['Each of the last 3 months lost money: September $10K, October $20K, November $30K.'], ['Each of the last 3 months lost money: September $10K, October $20K, November $30K. WIP adjustments over those months came to -$50K.']]);
     const open = books({ '2026-11': -30000 }); open.books.subClosed = '2026-10';
-    assert.strictEqual(fin(open).why[0], 'November lost $30K. November is not closed in the books yet, so this can change.');
+    assert.deepStrictEqual([fin(open).why[0], fin(open).whyMore], ['November lost $30K. November is not closed in the books yet, so this can change.', undefined], 'with no WIP adjustment there is one way to say it');
+    const both = books({ '2026-11': -1700000 }, { '2026-11': -2200000 }); both.books.subClosed = '2026-10';
+    assert.deepStrictEqual([fin(both).why[0], fin(both).whyMore[0]], ['November lost $1.70M. November is not closed in the books yet, so this can change.', 'November lost $1.70M. That is after a WIP adjustment of -$2.20M; before it the month made $500K. November is not closed in the books yet, so this can change.']);
     assert.ok(fin(open).table.rows.find((r) => r.m === '2026-11').flag === 'not closed yet' && fin(open).table.rows[0].flag === 'month in progress');
     const three = books({ '2026-09': -1, '2026-10': -1, '2026-11': -1 }); three.books.subClosed = '2026-09';
     assert.ok(/October and November are not closed in the books yet, so this can change\.$/.test(fin(three).why[0]));

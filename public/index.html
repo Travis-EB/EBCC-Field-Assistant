@@ -9338,7 +9338,7 @@ function jbLoadProjects() {
     return '<div class="dash-top"><button type="button" class="btn" id="dash-back">&larr; Dashboard</button><span class="dash-word s-' + a.status + '">' + WORD[a.status] + '</span></div>' +
       '<h3 style="margin:14px 0 0">' + escHTML(a.title) + ' \u00b7 ' + escHTML(view.scopeName) + '</h3>' +
       '<div class="dash-card-v">' + escHTML(show(a.value, a.fmt)) + '</div><div class="dash-card-s">' + escHTML(a.sub) + '</div>' +
-      ((a.why || []).length ? '<ul class="dash-why s-' + a.status + '">' + a.why.map(w => '<li>' + escHTML(w) + '</li>').join('') + '</ul>' : '') +
+      ((a.whyMore || a.why || []).length ? '<ul class="dash-why s-' + a.status + '">' + (a.whyMore || a.why).map(w => '<li>' + escHTML(w) + '</li>').join('') + '</ul>' : '') +
       metrics(a.metrics) +
       (a.chart ? chart(a.chart) : '') + (a.table ? table(a.table, a.key + '|' + a.table.title) : '') + (a.tables || []).map(t => table(t, a.key + '|' + t.title)).join('') + (a.goals ? goals(a.goals) : '') +
       '<div class="dash-h">How this is judged</div><div class="dash-note" style="margin-top:0">' + escHTML(a.how) + '</div>' +

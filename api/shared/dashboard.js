@@ -205,18 +205,20 @@ function financial(f, scope, cur, goals) {
   const gy = +L.slice(0, 4), goal = scope === 'ALL' ? goalFor(goals, gy) : null, line = goal != null ? goal / 12 * R.line : last.rev * R.line;
   const lineIs = goal != null ? pct(R.line) + ' of one month\'s share of the ' + gy + ' revenue goal' : pct(R.line) + ' of the month\'s revenue';
   const wipSay = (o) => (split && Math.abs(o.wip) >= 1000 ? ' That is after a WIP adjustment of ' + signed(o.wip) + '; before it the month ' + (o.net - o.wip >= 0 ? 'made ' : 'lost ') + usd(Math.abs(o.net - o.wip)) + '.' : '');
-  const why = [];
+  // why = the reasons as the main view gives them (the tile and Needs attention). more = the same reasons as the opened
+  // area gives them, with what the WIP adjustment did to the month. Travis, 2026-12-28: the WIP part is not on the main view.
+  const why = [], more = [], say = (t, wip) => { why.push(t); more.push(t + (wip || '')); };
   let status = 'green', soft = [];
   if (one.every((o) => o.any && o.net < 0)) {
     status = 'red'; soft = last3.filter((m) => open.includes(m));
-    why.push('Each of the last ' + R.run + ' months lost money' + co + ': ' + last3.map((m, i) => monthLong(m) + ' ' + usd(-one[i].net)).join(', ') + '.' +
-      (split && Math.abs(sum(one, (o) => o.wip)) >= 1000 ? ' WIP adjustments over those months came to ' + signed(sum(one, (o) => o.wip)) + '.' : ''));
-  } else if (last.any && last.net < 0) { status = 'yellow'; soft = [L].filter((m) => open.includes(m)); why.push(monthLong(L) + ' lost ' + usd(-last.net) + co + '.' + wipSay(last)); }
-  else if (last.any && last.net < line) { status = 'yellow'; soft = [L].filter((m) => open.includes(m)); why.push(monthLong(L) + ' made ' + usd(last.net) + co + ', under the ' + usd(line) + ' line (' + lineIs + ').' + wipSay(last)); }
-  if (why.length && soft.length) why[0] += ' ' + (soft.length === 1 ? monthLong(soft[0]) + ' is' : soft.length === last3.length ? 'Those months are' : soft.map(monthLong).join(' and ') + ' are') + ' not closed in the books yet, so this can change.';
+    say('Each of the last ' + R.run + ' months lost money' + co + ': ' + last3.map((m, i) => monthLong(m) + ' ' + usd(-one[i].net)).join(', ') + '.',
+      split && Math.abs(sum(one, (o) => o.wip)) >= 1000 ? ' WIP adjustments over those months came to ' + signed(sum(one, (o) => o.wip)) + '.' : '');
+  } else if (last.any && last.net < 0) { status = 'yellow'; soft = [L].filter((m) => open.includes(m)); say(monthLong(L) + ' lost ' + usd(-last.net) + co + '.', wipSay(last)); }
+  else if (last.any && last.net < line) { status = 'yellow'; soft = [L].filter((m) => open.includes(m)); say(monthLong(L) + ' made ' + usd(last.net) + co + ', under the ' + usd(line) + ' line (' + lineIs + ').', wipSay(last)); }
+  if (why.length && soft.length) { const t = ' ' + (soft.length === 1 ? monthLong(soft[0]) + ' is' : soft.length === last3.length ? 'Those months are' : soft.map(monthLong).join(' and ') + ' are') + ' not closed in the books yet, so this can change.'; why[0] += t; more[0] += t; }
   // the revenue goals are the company's; behind them is worth a discussion (yellow), never red by itself
   const g = scope === 'ALL' ? revenueGoals(f, cur, goals) : null;
-  if (g && g.behind) { why.push(g.why); if (status === 'green') status = 'yellow'; }
+  if (g && g.behind) { say(g.why); if (status === 'green') status = 'yellow'; }
   if (!rows.length) status = 'none';
   // the tile's revenue line: against the goal for the company, the figure itself for a state (same months, so the states add up)
   const sp = revenueSpan(cur), got = rows.length ? revenueSoFar(f, cur, scope) : null, all = scope === 'ALL' ? null : revenueSoFar(f, cur);
@@ -235,7 +237,8 @@ function financial(f, scope, cur, goals) {
   const areas = OVERHEAD.map((a) => { const r = rows.filter((x) => ytdM.includes(x.m)), spent = sum(r, (x) => x[a.s]), charged = sum(r, (x) => x[a.c]); return { name: a.name, spent, charged, gap: spent - charged }; }).filter((a) => a.spent || a.charged);
   return {
     key: 'financial', title: 'Financial performance', status, value: ytd.net, fmt: 'usd', sub: 'Net income, ' + year + ' so far' + (scope === 'ALL' ? '' : ', before corporate overhead'),
-    why, how: 'Judged month by month on ' + (scope === 'ALL' ? 'net income' : 'income before corporate overhead') + ', the books\' own figure. Red: each of the last ' + R.run + ' full months lost money. Yellow: the last full month lost money, or made less than ' +
+    why, whyMore: more.some((t, i) => t !== why[i]) ? more : undefined,
+    how: 'Judged month by month on ' + (scope === 'ALL' ? 'net income' : 'income before corporate overhead') + ', the books\' own figure. Red: each of the last ' + R.run + ' full months lost money. Yellow: the last full month lost money, or made less than ' +
       (scope === 'ALL' ? pct(R.line) + ' of one month\'s share of the year\'s revenue goal (' + pct(R.line) + ' of its own revenue when no goal is set)' : pct(R.line) + ' of its own revenue') + '. A month that is not closed yet still counts, and the reason says so.' +
       (g && g.set ? ' Also yellow when revenue is more than ' + pct(R.goal) + ' behind the goal, once ' + R.goalMonths + ' full months of the year are in.' : ''),
     goalLine: g && g.card ? g.card : got != null ? { text: 'Revenue ' + usd2(got) + ', ' + sp.name } : undefined,
