@@ -271,8 +271,8 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 .aj-today-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--orange); pointer-events: none; }
 .aj-toolbar .seg { margin: 0; width: 190px; }
 .aj-toolbar .seg button { padding: 6px 8px; font-size: 12.5px; }
-.aj-tjob .aj-track { height: 56px; }
-.aj-tkid .aj-track { height: 44px; }
+.aj-tjob .aj-track { min-height: 56px; }
+.aj-tkid .aj-track { min-height: 44px; }
 .aj-tjob .aj-bar { top: 15px; }
 .aj-tgroup { background: var(--light-gray); }
 .aj-tgroup .aj-tname { background: var(--light-gray); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--gray); padding: 5px 8px; }
@@ -287,6 +287,31 @@ body.nav-open #nav-scrim { opacity: 1; pointer-events: auto; }
 .aj-tkid .aj-tname { padding-left: 16px; }
 .aj-tkid.is-linked .aj-tname { padding-left: 34px; }
 .aj-tkid.is-linked .aj-tname::before { content: '↳'; color: var(--gray); font-size: 12px; margin-right: -2px; }
+/* The foreman's name on a line of its own: phones only (below). Wider screens keep it in the line under the job's name. */
+.aj-tjw { display: none; }
+/* On a phone the name column is narrow so more of the schedule shows, and the foreman's full name
+   is never cut short (Travis, 2026-12-29): the status dot sits over the open arrow in a thin strip,
+   the job's name can take three lines, the foreman has a line of their own that wraps, and the job
+   number is the last line. A row grows to fit its name. The wall display is left as it is. */
+@media (max-width: 699px) {
+  body:not(.tv-mode) .aj-board { --aj-namew: 112px; }
+  body:not(.tv-mode) .aj-tname { padding: 6px 6px 6px 4px; gap: 5px; }
+  body:not(.tv-mode) .aj-thead .aj-tname { padding: 0 6px; }
+  body:not(.tv-mode) .aj-tjob .aj-tname { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 4px; align-items: start; }
+  body:not(.tv-mode) .aj-tjob .aj-st { grid-column: 1; grid-row: 1; justify-self: center; margin-top: 2px; }
+  body:not(.tv-mode) .aj-tjob .aj-tog { grid-column: 1; grid-row: 2; width: 20px; height: 28px; }
+  body:not(.tv-mode) .aj-tjob .aj-tjt { grid-column: 2; grid-row: 1 / span 2; }
+  body:not(.tv-mode) .aj-tjn { font-size: 11.5px; -webkit-line-clamp: 3; }
+  body:not(.tv-mode) .aj-tjw { display: block; font-size: 11px; font-weight: 600; line-height: 1.2; color: var(--dark); margin-top: 3px; overflow-wrap: anywhere; }
+  body:not(.tv-mode) .aj-tjf, body:not(.tv-mode) .aj-tjm { display: none; }
+  body:not(.tv-mode) .aj-tjs { margin-top: 1px; }
+  body:not(.tv-mode) .aj-tkn { font-size: 12px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  /* an entry's dates wrap instead of being cut ("Dec 28 – Jan 1…" read as the wrong day) */
+  body:not(.tv-mode) .aj-tkid .aj-tjs { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; line-height: 1.25; margin-top: 2px; }
+  body:not(.tv-mode) .aj-tkid .aj-tname { padding-left: 8px; }
+  body:not(.tv-mode) .aj-tkid.is-linked .aj-tname { padding-left: 16px; }
+  body:not(.tv-mode) .aj-tgroup .aj-tname { white-space: nowrap; overflow: visible; border-right-color: transparent; }
+}
 .aj-form select {
   width: 100%; box-sizing: border-box; font-family: inherit; font-size: 16px; padding: 10px 12px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); color: var(--dark); margin-bottom: 8px;
@@ -12671,6 +12696,8 @@ function ajOnSiteToday(p) {
 // ---- Timeline board (shared by the Active Jobs list and the job page) ----
 // rows: { group } | { cls, big, dot:'machine'|'person'|'material'|'scope'|'', tog:{key,open,enabled}, name, sub, attrs, bar:{start,end,label,cls,attrs} }
 // tag:'A'|'B'|'C' puts an operator's rating after the name.
+// who (the job's foreman) and more (what follows it) belong to the line under the name: sub + who + more.
+// On a phone who is a line of its own, in full, and more is left off (it never fitted there).
 // A job row carries st ('green'|'yellow'|'red') and, instead of bar,
 // job:{start,end,st,label,attrs,moves:[{start,end,label}],lanes:[{type,color,segs:[{start,end,title}]}]}.
 function ajBoardHtml(rows, nameHead) {
@@ -12763,11 +12790,12 @@ function ajBoardHtml(rows, nameHead) {
     const dot = r.st ? '<span class="aj-st st-' + r.st + '"></span>' : r.dot ? '<span class="aj-dot"></span>' : '';
     const jb = r.job ? jobBar(r.job) : null;
     // a bar with lanes is taller than the row's usual track: keep the same margin above and below it
-    const trackH = jb && jb.h ? ';height:' + (jb.h + (tv ? 40 : 30)) + 'px' : '';
+    const trackH = jb && jb.h ? ';min-height:' + (jb.h + (tv ? 40 : 30)) + 'px' : '';
     return '<div class="aj-trow ' + r.cls + (r.dot ? ' is-' + r.dot : '') + '">' +
       '<div class="aj-tname">' + tog + dot +
         '<div class="aj-tjt" ' + (r.attrs || '') + ' role="button" tabindex="0"><div class="' + (r.big ? 'aj-tjn' : 'aj-tkn') + '">' + escHTML(r.name) + (r.tag ? '<b class="aj-rt rt-' + r.tag + '" title="' + r.tag + ' operator">' + r.tag + '</b>' : '') + '</div>' +
-        (r.sub ? '<div class="aj-tjs">' + escHTML(r.sub) + '</div>' : '') + '</div>' +
+        (r.who ? '<div class="aj-tjw">' + escHTML(r.who) + '</div>' : '') +
+        (r.sub ? '<div class="aj-tjs">' + escHTML(r.sub) + (r.who ? '<span class="aj-tjf"> · ' + escHTML(r.who) + '</span>' : '') + (r.more ? '<span class="aj-tjm">' + escHTML(r.more) + '</span>' : '') + '</div>' : '') + '</div>' +
       '</div>' +
       '<div class="aj-track" style="width:' + trackW + 'px' + trackH + '">' + dayCells(true) + (jb ? jb.html : r.bar ? bar(r.bar) : '') + '</div>' +
     '</div>';
@@ -12821,7 +12849,7 @@ function ajRenderHome() {
       const mvNote = mv && st.text.indexOf(BOARD_MOVE_KEYS[mv - 1]) < 0 ? ' · ' + BOARD_MOVE_KEYS[mv - 1] : '';
       rows.push({
         cls: 'aj-tjob', big: true, st: st.color, tog: { key: p.code, open: open, enabled: sched.length > 0 },
-        name: p.name, sub: p.code + (p.foreman && p.foreman.name ? ' · ' + p.foreman.name : '') + ' · ' + st.text + mvNote +
+        name: p.name, who: (p.foreman && p.foreman.name) || '', sub: p.code, more: ' · ' + st.text + mvNote +
           (sched.some(e => ajClashNote(e, p.code)) ? ' · ⚠ unit on two jobs' : '') +
           (p.board && p.board.open ? ' · ' + p.board.open + ' open item' + (p.board.open === 1 ? '' : 's') : '') +
           (function () { const ts = [p.board && p.board.updatedAt, p.scheduleSetAt, p.datesSetAt].filter(Boolean).sort().pop(); return ts ? ' · updated ' + ajAgo(ts) : ''; })(), attrs: openAttr,

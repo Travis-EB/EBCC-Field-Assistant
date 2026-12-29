@@ -367,6 +367,9 @@
     '.ajm-scroll{overflow-x:auto}',
     '.ajm-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}',
     '.ajm-fine{font-size:11px;color:var(--gray);margin-top:8px;line-height:1.4}',
+    '.ajm-dir{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin:8px 0 2px}',
+    '.ajm-dir a.btn{text-decoration:none;flex:none}',
+    '.ajm-dir .ajm-note{margin:0;flex:1 1 200px}',
     '.ajm-ph{width:30px;height:30px;transform:translate(-15px,-15px);border-radius:50%;background:#2563eb;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;cursor:pointer;box-sizing:border-box}',
     '.ajm-ph svg{width:16px;height:16px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}',
     '.ajm-ph.is-move{background:#ea580c;cursor:grab;width:38px;height:38px;transform:translate(-19px,-19px)}',
@@ -438,6 +441,7 @@
       '<div class="ewt-section">' +
         '<div class="aj-tasks-sum"><h3 style="margin:0">Job map</h3><span class="aj-tjs" id="ajm-sum"></span></div>' +
         '<div class="ewt-hint">Drawn from the KMZ / KML files in this job’s Takeoffs folder in Job Books. Use Layers to switch parts of the file on and off, tap a boring to see what the soils report recorded there, and tap a photo pin to see the photo.</div>' +
+        '<div id="ajm-dir"></div>' +
         '<div class="ajm-filebar" id="ajm-filebar"></div>' +
         '<div id="ajm-moved"></div>' +
         '<div id="ajm-msg"></div>' +
@@ -870,22 +874,51 @@
   function selectFile(f) {
     M.sel = f; M.parsed = null; M.fileErr = '';
     renderFileBar();
-    if (!f) { drawParsed(); renderLayerPanel(); return; }
+    if (!f) { drawParsed(); renderLayerPanel(); renderDirections(); return; }
     var code = M.code, key = fileKey(f);
     M.loadingFile = key;
+    renderDirections();
     msg('ajm-msg', 'Loading ' + esc(f.name) + '…');
     ensureLibs().then(function () { return loadMapFile(code, f); }).then(function (parsed) {
       if (M.code !== code || M.loadingFile !== key) return;
       M.loadingFile = ''; M.parsed = parsed;
-      initMap(); drawParsed(); renderLayerPanel(); fit(false);
+      initMap(); drawParsed(); renderLayerPanel(); fit(false); renderDirections();
       var n = parsed.layers.length;
       msg('ajm-msg', n ? '' : 'That file has nothing this map can draw (no lines, areas, points or image sheets).', 'warn');
     }).catch(function (e) {
       if (M.code !== code || M.loadingFile !== key) return;
       M.loadingFile = ''; M.fileErr = e && e.message ? e.message : 'Could not open the file.';
       msg('ajm-msg', esc(M.fileErr), 'err');
-      renderLayerPanel();
+      renderLayerPanel(); renderDirections();
     });
+  }
+
+  // ------------------------------------------------------------------ directions
+  // "Get directions" above the map opens Apple Maps with driving directions to the job
+  // (Travis, 2026-12-29: the foremen carry iPhones). Apple Maps starts from where the phone
+  // is. The job's spot is the middle of the site drawn from the map file; a job with no site
+  // drawn uses the job address off the project information sheet (the project's `info`).
+  function jobSpot() {
+    var b = M.parsed && M.parsed.bounds;
+    if (b) {
+      var lat = (b[0][0] + b[1][0]) / 2, lon = (b[0][1] + b[1][1]) / 2;
+      if (isFinite(lat) && isFinite(lon)) return { to: lat.toFixed(6) + ',' + lon.toFixed(6), site: true };
+    }
+    var p = (window.EBCC_PROJECTS || []).find(function (x) { return x && x.code === M.code; });
+    var i = (p && p.info) || {}, street = String(i.address || '').trim();
+    if (!street) return null;
+    var parts = [street, String(i.city || '').trim(), String(i.state || (p && p.state) || '').trim()].filter(Boolean);
+    return { to: parts.join(', '), site: false };
+  }
+  function directionsUrl(s) { return 'https://maps.apple.com/?daddr=' + (s.site ? s.to : encodeURIComponent(s.to)) + '&dirflg=d'; }
+  function renderDirections() {
+    var el = $('ajm-dir'); if (!el) return;
+    if (!M.code || M.loading || M.loadingFile) { el.innerHTML = ''; return; }
+    var s = jobSpot();
+    el.innerHTML = s
+      ? '<div class="ajm-dir"><a class="btn btn-primary aj-mini" id="ajm-dir-go" href="' + escA(directionsUrl(s)) + '" target="_blank" rel="noopener">Get directions</a>' +
+        '<span class="ajm-note">Opens Apple Maps with driving directions to ' + (s.site ? 'the middle of the site drawn on this map' : esc(s.to) + ', the job address on the project information sheet') + '.</span></div>'
+      : '<div class="ajm-note">No directions for this job yet. They need a map file in its Takeoffs folder, or the job address on its project information sheet.</div>';
   }
   function setDefaultFile() {
     if (!M.sel) return;
@@ -1722,6 +1755,7 @@
     M.photos = []; M.photoPlacing = null; M.photoPick = false;
     msg('ajm-msg', ''); var fb = $('ajm-filebar'); if (fb) fb.innerHTML = ''; var sm = $('ajm-sum'); if (sm) sm.textContent = '';
     var mv = $('ajm-moved'); if (mv) mv.innerHTML = '';
+    var dr = $('ajm-dir'); if (dr) dr.innerHTML = '';
   }
   // Called by the job page whenever the Map tab is showing.
   window.ajmRender = function (code) {
@@ -1732,6 +1766,7 @@
     if (M.code === code && (M.loading || $('ajm-stage').style.display !== 'none')) {
       if (M.map) setTimeout(function () { M.map.invalidateSize(); }, 30);
       schedulePoll();
+      renderDirections();
       // photos may have been added, captioned or placed on the Photos tab since
       if (!M.loading) loadPhotos(code).then(function () { if (M.code !== code || !M.map) return; drawPhotos(); renderLayerPanel(); takePendingPhoto(); });
       return;
@@ -1744,7 +1779,7 @@
     Promise.all([loadFiles(code), loadState(code), ensureLibs().catch(function () { return 'nolib'; }), loadPhotos(code)]).then(function (res) {
       if (M.code !== code) return;
       M.loading = false;
-      renderGeo();
+      renderGeo(); renderDirections();
       renderMoved(M.movedNote || '', M.movedNote ? 'warn' : ''); M.movedNote = '';
       if (res[2] === 'nolib') { msg('ajm-msg', 'The map needs an internet connection the first time it opens. Check your signal and try again.', 'err'); return; }
       var hasBorings = boringsPlaced().length > 0;
@@ -1792,4 +1827,6 @@
   // For tests / debugging in the console.
   window.ajmState = M;
   window.ajmParseKml = parseKml;
+  window.ajmJobSpot = jobSpot;
+  window.ajmDirectionsUrl = directionsUrl;
 })();
